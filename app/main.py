@@ -566,6 +566,7 @@ async def api_run_video_editor(
     logo_file: Optional[UploadFile] = File(default=None),
     bgm_file: Optional[UploadFile] = File(default=None),
     vault_bgm_path: str = Form(default=""),
+    bg_file: Optional[UploadFile] = File(default=None),
 ):
     opts = VideoEditOptions.model_validate_json(options_json)
     prep_dir = EDITS_DIR / f"prep_{uuid.uuid4().hex[:6]}"
@@ -602,10 +603,16 @@ async def api_run_video_editor(
         if cand_a.exists():
             bgm_path = cand_a
 
+    bg_image_path: Optional[Path] = None
+    if bg_file and bg_file.filename:
+        ext = Path(bg_file.filename).suffix.lower() or ".jpg"
+        bg_image_path = prep_dir / f"custom_bg{ext}"
+        await _stream_upload_to_disk(bg_file, bg_image_path)
+
     if not opts.title or opts.title in ("Video Đã Chỉnh Sửa", "Video_Da_Edit_Xoa_Logo"):
         opts.title = f"{src_video.stem}_Edited"
 
-    return editor_manager.start_edit(src_video, opts, logo_path, bgm_path)
+    return editor_manager.start_edit(src_video, opts, logo_path, bgm_path, bg_image_path)
 
 
 @app.post("/api/editor/{edit_id}/cancel")

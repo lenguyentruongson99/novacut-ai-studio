@@ -49,7 +49,15 @@ class VideoNarrateRequest(BaseModel):
     orig_audio_mode: Literal["duck", "mute_orig", "bgm_warm", "bgm_cinematic", "bgm_upbeat"] = "duck"
     orig_duck_vol: float = Field(default=0.16, ge=0.0, le=1.0)
     voice_vol: float = Field(default=1.15, ge=0.5, le=2.0)
-    aspect_mode: Literal["original", "9:16_blur", "16:9_blur"] = "original"
+    aspect_mode: Literal[
+        "original",
+        "9:16_blur",
+        "16:9_blur",
+        "16:9_yt_inset",
+        "1:1_blur",
+        "4:5_blur",
+        "21:9_blur",
+    ] = "original"
     color_preset: str = "none"
 
 
@@ -441,7 +449,15 @@ class VideoNarratorManager:
                 srt_path = jdir / "narrated.srt"
                 srt_path.write_text("\n".join(srt_lines), encoding="utf-8")
 
-                out_w, out_h = (720, 1280) if req.aspect_mode == "9:16_blur" else ((1280, 720) if req.aspect_mode == "16:9_blur" else (orig_w, orig_h))
+                nar_dims = {
+                    "9:16_blur": (1080, 1920),
+                    "16:9_blur": (1920, 1080),
+                    "16:9_yt_inset": (1920, 1080),
+                    "1:1_blur": (1080, 1080),
+                    "4:5_blur": (1080, 1350),
+                    "21:9_blur": (1920, 822),
+                }
+                out_w, out_h = nar_dims.get(req.aspect_mode, (orig_w, orig_h))
                 ass_path: Optional[Path] = None
                 if req.burn_subtitles:
                     ass_path = _write_narrator_ass(timed_subs, jdir / "narrated.ass", out_w, out_h, req)
@@ -458,11 +474,33 @@ class VideoNarratorManager:
                 fc_parts.append(f"{v_cur}setpts={pts:.5f}*PTS[vspd]")
                 v_cur = "[vspd]"
 
-            if req.aspect_mode in ("9:16_blur", "16:9_blur"):
-                tw, th = (720, 1280) if req.aspect_mode == "9:16_blur" else (1280, 720)
+            nar_dims_map = {
+                "9:16_blur": (1080, 1920),
+                "16:9_blur": (1920, 1080),
+                "1:1_blur": (1080, 1080),
+                "4:5_blur": (1080, 1350),
+                "21:9_blur": (1920, 822),
+            }
+            if req.aspect_mode == "16:9_yt_inset":
+                tw, th, vw, vh = 1920, 1080, 1536, 864
                 fc_parts.append(
                     f"{v_cur}split[va][vb];"
-                    f"[va]scale={tw}:{th}:force_original_aspect_ratio=increase,crop={tw}:{th},boxblur=24:4,eq=brightness=-0.08[vbg];"
+                    f"[va]scale=160:90:force_original_aspect_ratio=increase,crop=160:90,boxblur=6:2,"
+                    f"scale={tw}:{th}:flags=bilinear,eq=brightness=-0.16:saturation=1.22,"
+                    f"drawbox=x={(tw - vw)//2 + 8}:y={(th - vh)//2 + 10}:w={vw}:h={vh}:color=0x000000@0.55:t=fill[vbg];"
+                    f"[vb]scale={vw}:{vh}:force_original_aspect_ratio=decrease,"
+                    f"pad={vw}:{vh}:(ow-iw)/2:(oh-ih)/2:black,"
+                    f"drawbox=x=0:y=0:w=iw:h=ih:color=0xfacc5c@0.92:t=3[vfg];"
+                    f"[vbg][vfg]overlay=(W-w)/2:(H-h)/2[vref]"
+                )
+                v_cur = "[vref]"
+            elif req.aspect_mode in nar_dims_map:
+                tw, th = nar_dims_map[req.aspect_mode]
+                bg_w, bg_h = max(64, (tw // 12) // 2 * 2), max(64, (th // 12) // 2 * 2)
+                fc_parts.append(
+                    f"{v_cur}split[va][vb];"
+                    f"[va]scale={bg_w}:{bg_h}:force_original_aspect_ratio=increase,crop={bg_w}:{bg_h},boxblur=4:2,"
+                    f"scale={tw}:{th}:flags=bilinear,eq=brightness=-0.10[vbg];"
                     f"[vb]scale={tw}:{th}:force_original_aspect_ratio=decrease[vfg];"
                     f"[vbg][vfg]overlay=(W-w)/2:(H-h)/2[vref]"
                 )

@@ -1490,6 +1490,17 @@
         cropTop: document.getElementById("edCropTop").value,
         cropBot: document.getElementById("edCropBot").value,
         aspect: document.getElementById("edAspectSelect").value,
+        outRes: document.getElementById("edOutResSelect").value,
+        customW: document.getElementById("edCustomWidthInput").value,
+        customH: document.getElementById("edCustomHeightInput").value,
+        vidScale: document.getElementById("edVidScaleRange").value,
+        vidPos: document.getElementById("edVidPosSelect").value,
+        frameStyle: document.getElementById("edFrameStyleSelect").value,
+        borderStyle: document.getElementById("edBorderStyleSelect").value,
+        cornerRad: document.getElementById("edCornerRange").value,
+        shadowStr: document.getElementById("edShadowRange").value,
+        frameTopTxt: document.getElementById("edFrameTopTextInput").value,
+        frameBotTxt: document.getElementById("edFrameBotTextInput").value,
         color: document.getElementById("edColorSelect").value,
         bright: document.getElementById("edBrightRange").value,
         contrast: document.getElementById("edContrastRange").value,
@@ -1538,6 +1549,20 @@
     document.getElementById("edCropTop").value = snap.cropTop || "0";
     document.getElementById("edCropBot").value = snap.cropBot || "0";
     document.getElementById("edAspectSelect").value = snap.aspect || "original";
+    document.getElementById("edOutResSelect").value = snap.outRes || "auto";
+    document.getElementById("edCustomWidthInput").value = snap.customW || "1920";
+    document.getElementById("edCustomHeightInput").value = snap.customH || "1080";
+    document.getElementById("edVidScaleRange").value = snap.vidScale || "100";
+    document.getElementById("edVidScaleLbl").textContent = `${snap.vidScale || "100"}%`;
+    document.getElementById("edVidPosSelect").value = snap.vidPos || "center";
+    document.getElementById("edFrameStyleSelect").value = snap.frameStyle || "ambient_blur";
+    document.getElementById("edBorderStyleSelect").value = snap.borderStyle || "gold";
+    document.getElementById("edCornerRange").value = snap.cornerRad || "0";
+    document.getElementById("edCornerLbl").textContent = `${snap.cornerRad || "0"}px`;
+    document.getElementById("edShadowRange").value = snap.shadowStr ?? "75";
+    document.getElementById("edShadowLbl").textContent = `${snap.shadowStr ?? "75"}%`;
+    document.getElementById("edFrameTopTextInput").value = snap.frameTopTxt || "";
+    document.getElementById("edFrameBotTextInput").value = snap.frameBotTxt || "";
     document.getElementById("edColorSelect").value = snap.color || "none";
     document.getElementById("edBrightRange").value = snap.bright ?? "0";
     document.getElementById("edBrightLbl").textContent = `${parseInt(snap.bright ?? "0", 10) >= 0 ? "+" : ""}${snap.bright ?? "0"}%`;
@@ -1655,6 +1680,18 @@
     document.getElementById("edCropTop").value = "0";
     document.getElementById("edCropBot").value = "0";
     document.getElementById("edAspectSelect").value = "original";
+    document.getElementById("edOutResSelect").value = "auto";
+    document.getElementById("edVidScaleRange").value = "100";
+    document.getElementById("edVidScaleLbl").textContent = "100%";
+    document.getElementById("edVidPosSelect").value = "center";
+    document.getElementById("edFrameStyleSelect").value = "ambient_blur";
+    document.getElementById("edBorderStyleSelect").value = "gold";
+    document.getElementById("edCornerRange").value = "0";
+    document.getElementById("edCornerLbl").textContent = "0px";
+    document.getElementById("edShadowRange").value = "75";
+    document.getElementById("edShadowLbl").textContent = "75%";
+    document.getElementById("edFrameTopTextInput").value = "";
+    document.getElementById("edFrameBotTextInput").value = "";
     document.getElementById("edColorSelect").value = "none";
     document.getElementById("edBrightRange").value = "0";
     document.getElementById("edBrightLbl").textContent = "0%";
@@ -1727,17 +1764,207 @@
     }
   });
 
-  // Flip & Rotate Live Preview
+  // Flip, Rotate & Shrunk YouTube Frame Live Stage Preview!
+  let _customBgBlobUrl = "";
   function updateFlipPreviewUI() {
     document.getElementById("edMirrorBtn").classList.toggle("active", state.edMirror);
     document.getElementById("edVertFlipBtn").classList.toggle("active", state.edVertFlip);
     document.getElementById("edRotateBtn").textContent = `🔄 Xoay Góc (${state.edRotate}°)`;
     document.getElementById("edRotateBtn").classList.toggle("active", state.edRotate !== 0);
 
-    const sx = state.edMirror ? -1 : 1;
-    const sy = state.edVertFlip ? -1 : 1;
-    edPreviewVideo.style.transform = `scale(${sx}, ${sy}) rotate(${state.edRotate}deg)`;
+    const aspect = document.getElementById("edAspectSelect").value;
+    const fStyle = document.getElementById("edFrameStyleSelect").value;
+    document.getElementById("edCustomWhBox").classList.toggle("hidden", aspect !== "custom");
+    document.getElementById("edCustomBgUploadBox").classList.toggle("hidden", fStyle !== "custom_bg");
+
+    const vScale = parseInt(document.getElementById("edVidScaleRange").value || "100", 10) / 100.0;
+    const posMode = document.getElementById("edVidPosSelect").value;
+    const bStyle = document.getElementById("edBorderStyleSelect").value;
+    const cornerPx = parseInt(document.getElementById("edCornerRange").value || "0", 10);
+    const shPct = parseInt(document.getElementById("edShadowRange").value || "75", 10);
+    const topTxt = document.getElementById("edFrameTopTextInput").value.trim();
+    const botTxt = document.getElementById("edFrameBotTextInput").value.trim();
+
+    const sx = (state.edMirror ? -1 : 1) * vScale;
+    const sy = (state.edVertFlip ? -1 : 1) * vScale;
+    let tx = 0;
+    let ty = 0;
+    const slack = (1 - vScale) * 42;
+    if (posMode === "top_bias") ty = -slack;
+    else if (posMode === "bottom_bias") ty = slack;
+    else if (posMode === "left_focus") tx = -slack;
+    else if (posMode === "right_focus") tx = slack;
+
+    edPreviewVideo.style.transform = `translate(${tx.toFixed(1)}%, ${ty.toFixed(1)}%) scale(${sx.toFixed(3)}, ${sy.toFixed(3)}) rotate(${state.edRotate}deg)`;
+    edPreviewVideo.style.borderRadius = cornerPx > 0 ? `${Math.round(cornerPx * 0.55)}px` : "0px";
+
+    const hasMargin = vScale < 0.99 || aspect !== "original" || topTxt || botTxt;
+    const bColors = {
+      gold: "2.5px solid rgba(250, 204, 92, 0.95)",
+      white_glass: "2px solid rgba(255, 255, 255, 0.85)",
+      neon_cyan: "2.5px solid rgba(34, 211, 238, 0.95)",
+      rose_pink: "2.5px solid rgba(251, 113, 133, 0.95)",
+      silver: "2px solid rgba(203, 213, 225, 0.9)",
+      none: "none",
+    };
+    edPreviewVideo.style.border = hasMargin ? bColors[bStyle] || "none" : "none";
+    edPreviewVideo.style.boxShadow =
+      hasMargin && shPct > 0 ? `0 12px ${Math.round(shPct * 0.42)}px rgba(0,0,0,${(shPct / 115).toFixed(2)})` : "none";
+
+    const wrap = document.getElementById("edStageWrap");
+    const stageBgs = {
+      ambient_blur: "radial-gradient(circle at center, #334155 0%, #0f172a 85%)",
+      yt_cinema_gold: "radial-gradient(circle at center, #523e1c 0%, #221c16 55%, #0e111a 100%)",
+      yt_modern_glass: "linear-gradient(135deg, #475569 0%, #1e293b 100%)",
+      yt_news_studio: "radial-gradient(circle at center, #1c4e8a 0%, #102444 60%, #0a1224 100%)",
+      yt_cyber_neon: "linear-gradient(135deg, #0e4a66 0%, #1c0e34 50%, #4a1248 100%)",
+      yt_warm_lounge: "radial-gradient(circle at center, #603e28 0%, #301f18 65%, #18100e 100%)",
+      split_3panel: "linear-gradient(90deg, #1e293b 0%, #334155 50%, #1e293b 100%)",
+      solid_dark: "#0e1014",
+    };
+    if (fStyle === "custom_bg" && _customBgBlobUrl) {
+      wrap.style.background = `url("${_customBgBlobUrl}") center/cover no-repeat`;
+    } else {
+      wrap.style.background = hasMargin ? stageBgs[fStyle] || "#000" : "#000";
+    }
+
+    const arCss = {
+      "16:9": "16 / 9",
+      "9:16": "9 / 16",
+      "1:1": "1 / 1",
+      "4:5": "4 / 5",
+      "4:3": "4 / 3",
+      "3:4": "3 / 4",
+      "21:9": "21 / 9",
+    };
+    wrap.style.aspectRatio = arCss[aspect] || "";
+
+    const topLbl = document.getElementById("edFrameTopPreviewLbl");
+    const botLbl = document.getElementById("edFrameBotPreviewLbl");
+    topLbl.textContent = topTxt;
+    topLbl.classList.toggle("hidden", !topTxt);
+    botLbl.textContent = botTxt;
+    botLbl.classList.toggle("hidden", !botTxt);
+
+    setTimeout(syncCanvasSize, 40);
   }
+
+  // 1-Click YouTube Shrunk-Frame & Multi-Aspect Presets!
+  document.querySelectorAll(".ed-fpreset").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      pushEditorUndo();
+      const p = btn.dataset.fpreset;
+      if (p === "yt_ambient_80") {
+        document.getElementById("edAspectSelect").value = "16:9";
+        document.getElementById("edOutResSelect").value = "1080p";
+        document.getElementById("edVidScaleRange").value = "80";
+        document.getElementById("edVidPosSelect").value = "center";
+        document.getElementById("edFrameStyleSelect").value = "ambient_blur";
+        document.getElementById("edBorderStyleSelect").value = "white_glass";
+        document.getElementById("edCornerRange").value = "22";
+        document.getElementById("edShadowRange").value = "82";
+      } else if (p === "yt_gold_76") {
+        document.getElementById("edAspectSelect").value = "16:9";
+        document.getElementById("edOutResSelect").value = "1080p";
+        document.getElementById("edVidScaleRange").value = "76";
+        document.getElementById("edVidPosSelect").value = "center";
+        document.getElementById("edFrameStyleSelect").value = "yt_cinema_gold";
+        document.getElementById("edBorderStyleSelect").value = "gold";
+        document.getElementById("edCornerRange").value = "20";
+        document.getElementById("edShadowRange").value = "88";
+      } else if (p === "yt_news_78") {
+        document.getElementById("edAspectSelect").value = "16:9";
+        document.getElementById("edOutResSelect").value = "1080p";
+        document.getElementById("edVidScaleRange").value = "78";
+        document.getElementById("edVidPosSelect").value = "center";
+        document.getElementById("edFrameStyleSelect").value = "yt_news_studio";
+        document.getElementById("edBorderStyleSelect").value = "white_glass";
+        document.getElementById("edCornerRange").value = "14";
+        document.getElementById("edShadowRange").value = "80";
+        if (!document.getElementById("edFrameTopTextInput").value.trim()) {
+          document.getElementById("edFrameTopTextInput").value = "TIÊU ĐỀ NỔI BẬT • CHUYÊN MỤC TỔNG HỢP";
+        }
+        if (!document.getElementById("edFrameBotTextInput").value.trim()) {
+          document.getElementById("edFrameBotTextInput").value = "Nhấn Đăng Ký Kênh & Bật Chuông Để Đón Xem Video Mới!";
+        }
+      } else if (p === "yt_neon_80") {
+        document.getElementById("edAspectSelect").value = "16:9";
+        document.getElementById("edOutResSelect").value = "1080p";
+        document.getElementById("edVidScaleRange").value = "80";
+        document.getElementById("edVidPosSelect").value = "center";
+        document.getElementById("edFrameStyleSelect").value = "yt_cyber_neon";
+        document.getElementById("edBorderStyleSelect").value = "neon_cyan";
+        document.getElementById("edCornerRange").value = "24";
+        document.getElementById("edShadowRange").value = "85";
+      } else if (p === "tt_card_88") {
+        document.getElementById("edAspectSelect").value = "9:16";
+        document.getElementById("edOutResSelect").value = "1080p";
+        document.getElementById("edVidScaleRange").value = "88";
+        document.getElementById("edVidPosSelect").value = "top_bias";
+        document.getElementById("edFrameStyleSelect").value = "ambient_blur";
+        document.getElementById("edBorderStyleSelect").value = "gold";
+        document.getElementById("edCornerRange").value = "26";
+        document.getElementById("edShadowRange").value = "80";
+      } else if (p === "sq_1_1") {
+        document.getElementById("edAspectSelect").value = "1:1";
+        document.getElementById("edOutResSelect").value = "1080p";
+        document.getElementById("edVidScaleRange").value = "86";
+        document.getElementById("edFrameStyleSelect").value = "ambient_blur";
+        document.getElementById("edCornerRange").value = "20";
+      } else {
+        document.getElementById("edAspectSelect").value = "original";
+        document.getElementById("edOutResSelect").value = "auto";
+        document.getElementById("edVidScaleRange").value = "100";
+        document.getElementById("edVidPosSelect").value = "center";
+        document.getElementById("edCornerRange").value = "0";
+        document.getElementById("edFrameTopTextInput").value = "";
+        document.getElementById("edFrameBotTextInput").value = "";
+      }
+      document.getElementById("edVidScaleLbl").textContent = `${document.getElementById("edVidScaleRange").value}%`;
+      document.getElementById("edCornerLbl").textContent = `${document.getElementById("edCornerRange").value}px`;
+      document.getElementById("edShadowLbl").textContent = `${document.getElementById("edShadowRange").value}%`;
+      updateFlipPreviewUI();
+    });
+  });
+
+  ["edAspectSelect", "edOutResSelect", "edVidPosSelect", "edFrameStyleSelect", "edBorderStyleSelect"].forEach((sid) => {
+    document.getElementById(sid).addEventListener("change", () => {
+      pushEditorUndo();
+      updateFlipPreviewUI();
+    });
+  });
+  ["edCustomWidthInput", "edCustomHeightInput"].forEach((iid) => {
+    document.getElementById(iid).addEventListener("focus", pushEditorUndo);
+  });
+
+  document.getElementById("edVidScaleRange").addEventListener("change", pushEditorUndo);
+  document.getElementById("edVidScaleRange").addEventListener("input", (e) => {
+    document.getElementById("edVidScaleLbl").textContent = `${e.target.value}%`;
+    updateFlipPreviewUI();
+  });
+  document.getElementById("edCornerRange").addEventListener("change", pushEditorUndo);
+  document.getElementById("edCornerRange").addEventListener("input", (e) => {
+    document.getElementById("edCornerLbl").textContent = `${e.target.value}px`;
+    updateFlipPreviewUI();
+  });
+  document.getElementById("edShadowRange").addEventListener("change", pushEditorUndo);
+  document.getElementById("edShadowRange").addEventListener("input", (e) => {
+    document.getElementById("edShadowLbl").textContent = `${e.target.value}%`;
+    updateFlipPreviewUI();
+  });
+  ["edFrameTopTextInput", "edFrameBotTextInput"].forEach((tid) => {
+    const el = document.getElementById(tid);
+    el.addEventListener("focus", pushEditorUndo);
+    el.addEventListener("input", updateFlipPreviewUI);
+  });
+  document.getElementById("edCustomBgInput").addEventListener("change", (e) => {
+    const f = e.target.files?.[0];
+    if (f) {
+      _customBgBlobUrl = URL.createObjectURL(f);
+      document.getElementById("edFrameStyleSelect").value = "custom_bg";
+      updateFlipPreviewUI();
+    }
+  });
 
   document.getElementById("edMirrorBtn").addEventListener("click", () => {
     pushEditorUndo();
@@ -2524,6 +2751,17 @@
       mirror_flip: state.edMirror,
       vertical_flip: state.edVertFlip,
       aspect_mode: document.getElementById("edAspectSelect").value,
+      output_res: document.getElementById("edOutResSelect").value,
+      custom_width: parseInt(document.getElementById("edCustomWidthInput").value || "1920", 10),
+      custom_height: parseInt(document.getElementById("edCustomHeightInput").value || "1080", 10),
+      video_scale_pct: parseInt(document.getElementById("edVidScaleRange").value || "100", 10),
+      video_pos_mode: document.getElementById("edVidPosSelect").value,
+      frame_style: document.getElementById("edFrameStyleSelect").value,
+      corner_radius: parseInt(document.getElementById("edCornerRange").value || "0", 10),
+      border_style: document.getElementById("edBorderStyleSelect").value,
+      shadow_strength: parseInt(document.getElementById("edShadowRange").value || "75", 10),
+      frame_top_text: document.getElementById("edFrameTopTextInput").value.trim(),
+      frame_bottom_text: document.getElementById("edFrameBotTextInput").value.trim(),
       color_preset: document.getElementById("edColorSelect").value,
       brightness: parseInt(document.getElementById("edBrightRange").value || "0", 10) / 100.0,
       contrast: parseInt(document.getElementById("edContrastRange").value || "100", 10) / 100.0,
@@ -2561,6 +2799,8 @@
     const bgmF = document.getElementById("edBgmFileInput").files[0];
     if (bgmF) fd.append("bgm_file", bgmF);
     fd.append("vault_bgm_path", edVaultAudioSelect.value);
+    const bgImgF = document.getElementById("edCustomBgInput").files?.[0];
+    if (bgImgF) fd.append("bg_file", bgImgF);
 
     try {
       const r = await fetch("/api/editor/run", { method: "POST", body: fd });

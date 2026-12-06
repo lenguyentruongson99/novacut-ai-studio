@@ -7,7 +7,16 @@ from pydantic import BaseModel, Field
 OutputMode = Literal["dub_and_sub", "dub_only", "sub_only"]
 TranslationEngine = Literal["free", "gemini", "openai"]
 VoiceModeType = Literal["single", "auto_gender", "alternating"]
-TargetAspectType = Literal["original", "9:16_blur", "16:9_blur"]
+TargetAspectType = Literal[
+    "original",
+    "9:16_blur",
+    "16:9_blur",
+    "16:9_yt_inset",
+    "1:1_blur",
+    "4:5_blur",
+    "4:3_blur",
+    "21:9_blur",
+]
 
 
 class SegmentItem(BaseModel):
@@ -169,7 +178,44 @@ class VideoEditOptions(BaseModel):
     rotate: Literal[0, 90, 180, 270] = 0
     mirror_flip: bool = False
     vertical_flip: bool = False
-    aspect_mode: Literal["original", "9:16_blur", "16:9_blur", "1:1_blur"] = "original"
+    aspect_mode: Literal[
+        "original",
+        "16:9",
+        "16:9_blur",
+        "9:16",
+        "9:16_blur",
+        "1:1",
+        "1:1_blur",
+        "4:5",
+        "4:3",
+        "3:4",
+        "21:9",
+        "custom",
+    ] = "original"
+    output_res: Literal["auto", "720p", "1080p", "1440p", "2160p"] = "auto"
+    custom_width: int = Field(default=1920, ge=256, le=3840)
+    custom_height: int = Field(default=1080, ge=256, le=3840)
+
+    # Shrunk-Video / YouTube Surround Frame & Border Designer
+    video_scale_pct: int = Field(default=100, ge=42, le=100)
+    video_pos_mode: Literal["center", "top_bias", "bottom_bias", "left_focus", "right_focus"] = "center"
+    frame_style: Literal[
+        "ambient_blur",
+        "yt_cinema_gold",
+        "yt_modern_glass",
+        "yt_news_studio",
+        "yt_cyber_neon",
+        "yt_warm_lounge",
+        "split_3panel",
+        "solid_dark",
+        "custom_bg",
+    ] = "ambient_blur"
+    corner_radius: int = Field(default=0, ge=0, le=60)
+    border_style: Literal["gold", "white_glass", "neon_cyan", "rose_pink", "silver", "none"] = "gold"
+    shadow_strength: int = Field(default=75, ge=0, le=100)
+    frame_top_text: str = ""
+    frame_bottom_text: str = ""
+
     color_preset: str = "none"
 
     # Pro Fine-Grained Color Grading & Cinema FX

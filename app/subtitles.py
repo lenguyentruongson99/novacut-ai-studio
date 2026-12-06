@@ -267,21 +267,35 @@ def _build_video_filter_complex(options: JobOptions, ass_file: Optional[Path]) -
         )
         cur = "[vdehard]"
 
-    # 4. Optional aspect ratio conversion with blurred background fill (e.g. 16:9 -> 9:16 TikTok)
-    if options.target_aspect == "9:16_blur":
-        tw, th = 720, 1280
+    # 4. Optional multi-aspect ratio & YouTube shrunk-frame conversion
+    aspect_dims = {
+        "9:16_blur": (1080, 1920),
+        "16:9_blur": (1920, 1080),
+        "1:1_blur": (1080, 1080),
+        "4:5_blur": (1080, 1350),
+        "4:3_blur": (1440, 1080),
+        "21:9_blur": (1920, 822),
+    }
+    if options.target_aspect == "16:9_yt_inset":
+        tw, th, vw, vh = 1920, 1080, 1536, 864
         chain.append(
             f"{cur}split[vbg0][vfg0];"
-            f"[vbg0]scale={tw}:{th}:force_original_aspect_ratio=increase,crop={tw}:{th},boxblur=24:4,eq=brightness=-0.08[vbg];"
-            f"[vfg0]scale={tw}:{th}:force_original_aspect_ratio=decrease[vfg];"
+            f"[vbg0]scale=160:90:force_original_aspect_ratio=increase,crop=160:90,boxblur=6:2,"
+            f"scale={tw}:{th}:flags=bilinear,eq=brightness=-0.16:saturation=1.22,"
+            f"drawbox=x={(tw - vw)//2 + 8}:y={(th - vh)//2 + 10}:w={vw}:h={vh}:color=0x000000@0.55:t=fill[vbg];"
+            f"[vfg0]scale={vw}:{vh}:force_original_aspect_ratio=decrease,"
+            f"pad={vw}:{vh}:(ow-iw)/2:(oh-ih)/2:black,"
+            f"drawbox=x=0:y=0:w=iw:h=ih:color=0xfacc5c@0.92:t=3[vfg];"
             f"[vbg][vfg]overlay=(W-w)/2:(H-h)/2[vreframe]"
         )
         cur = "[vreframe]"
-    elif options.target_aspect == "16:9_blur":
-        tw, th = 1280, 720
+    elif options.target_aspect in aspect_dims:
+        tw, th = aspect_dims[options.target_aspect]
+        bg_w, bg_h = max(64, (tw // 12) // 2 * 2), max(64, (th // 12) // 2 * 2)
         chain.append(
             f"{cur}split[vbg0][vfg0];"
-            f"[vbg0]scale={tw}:{th}:force_original_aspect_ratio=increase,crop={tw}:{th},boxblur=24:4,eq=brightness=-0.08[vbg];"
+            f"[vbg0]scale={bg_w}:{bg_h}:force_original_aspect_ratio=increase,crop={bg_w}:{bg_h},boxblur=4:2,"
+            f"scale={tw}:{th}:flags=bilinear,eq=brightness=-0.10[vbg];"
             f"[vfg0]scale={tw}:{th}:force_original_aspect_ratio=decrease[vfg];"
             f"[vbg][vfg]overlay=(W-w)/2:(H-h)/2[vreframe]"
         )

@@ -11,6 +11,7 @@ import yt_dlp
 
 from .config import SUBTITLE_THEMES, SUBTITLE_THEME_MAP, WORKSPACE_DIR, ensure_ffmpeg
 from .downloader import _headers_for_url, _parse_timecode_to_sec, extract_url
+from .frame_designer import build_frame_layout_and_assets
 from .media_utils import ffmpeg_has_encoder, get_media_info, run_cmd, run_ffmpeg_with_progress
 from .schemas import EditJobStatus, EraseRegion, LogoLayerItem, VideoEditOptions
 from .storage_manager import save_to_output_folder
@@ -192,17 +193,23 @@ def _clamp_box(reg: EraseRegion, frame_w: int, frame_h: int) -> tuple[int, int, 
     return x, y, w, h
 
 
-def _has_any_visual_change(opts: VideoEditOptions, has_logos: bool) -> bool:
+def _has_any_visual_change(opts: VideoEditOptions, has_logos: bool, has_bg_img: bool = False) -> bool:
     return any(
         [
             bool(opts.erase_regions),
             has_logos,
+            has_bg_img,
             opts.crop_top_pct > 0,
             opts.crop_bottom_pct > 0,
             opts.rotate != 0,
             opts.mirror_flip,
             opts.vertical_flip,
             opts.aspect_mode != "original",
+            opts.output_res != "auto",
+            opts.video_scale_pct < 100,
+            opts.corner_radius > 0,
+            bool(opts.frame_top_text.strip()),
+            bool(opts.frame_bottom_text.strip()),
             opts.color_preset != "none",
             abs(opts.brightness) > 0.01,
             abs(opts.contrast - 1.0) > 0.02,
@@ -228,6 +235,7 @@ def process_video_edit(
     bgm_audio: Optional[Path] = None,
     progress_cb: Optional[Callable[[int, str], None]] = None,
     cancel_event: Optional[threading.Event] = None,
+    bg_image: Optional[Path] = None,
 ) -> Path:
     ffmpeg, _ = ensure_ffmpeg()
     info = get_media_info(input_video)
@@ -289,7 +297,7 @@ def process_video_edit(
         )
 
     out_mp4 = work_dir / "edited.mp4"
-    visual_needed = _has_any_visual_change(opts, bool(resolved_logos))
+    visual_needed = _has_any_visual_change(opts, bool(resolved_logos), bool(bg_image and bg_image.exists()))
     video_already_h264 = (info["vcodec"] == "h264") and (cur_w % 2 == 0) and (cur_h % 2 == 0)
 
     # ULTRA-FAST LOSSLESS STREAM-COPY PATH FOR 10GB+ VIDEOS WHEN ONLY TRIMMING OR CHANGING/MUTING MUSIC!
@@ -469,23 +477,105 @@ def process_video_edit(
         v_cur = vn
         cur_h = new_h
 
-    # 7. Aspect Ratio Reframe with Blurred Background
-    if opts.aspect_mode != "original":
-        if opts.aspect_mode == "9:16_blur":
-            tw, th = 720, 1280
-        elif opts.aspect_mode == "16:9_blur":
-            tw, th = 1280, 720
+    # 7. Multi-Aspect Ratio, Multi-Resolution (720p..4K) & YouTube Shrunk-Video Surround Frame Studio!
+    plan = build_frame_layout_and_assets(
+        work_dir=work_dir,
+        src_w=cur_w,
+        src_h=cur_h,
+        aspect_mode=opts.aspect_mode,
+        output_res=opts.output_res,
+        custom_w=opts.custom_width,
+        custom_h=opts.custom_height,
+        video_scale_pct=opts.video_scale_pct,
+        video_pos_mode=opts.video_pos_mode,
+        frame_style=opts.frame_style,
+        corner_radius=opts.corner_radius,
+        border_style=opts.border_style,
+        shadow_strength=opts.shadow_strength,
+        frame_top_text=opts.frame_top_text,
+        frame_bottom_text=opts.frame_bottom_text,
+        custom_bg_image=bg_image,
+    )
+
+    if plan.needs_framing:
+        if (
+            plan.vid_w == plan.out_w
+            and plan.vid_h == plan.out_h
+            and plan.overlay_png is None
+            and plan.mask_png is None
+        ):
+            vn = _next_v()
+            fc.append(f"{v_cur}scale={plan.out_w}:{plan.out_h}:flags=lanczos{vn}")
+            v_cur = vn
+            cur_w, cur_h = plan.out_w, plan.out_h
         else:
-            tw, th = 1080, 1080
-        va, vb, vbg, vfg, vn = _next_v(), _next_v(), _next_v(), _next_v(), _next_v()
-        fc.append(
-            f"{v_cur}split{va}{vb};"
-            f"{va}scale={tw}:{th}:force_original_aspect_ratio=increase,crop={tw}:{th},boxblur=24:4,eq=brightness=-0.08{vbg};"
-            f"{vb}scale={tw}:{th}:force_original_aspect_ratio=decrease{vfg};"
-            f"{vbg}{vfg}overlay=(W-w)/2:(H-h)/2{vn}"
-        )
-        v_cur = vn
-        cur_w, cur_h = tw, th
+            backdrop_idx: Optional[int] = None
+            mask_idx: Optional[int] = None
+            overlay_idx: Optional[int] = None
+
+            if plan.backdrop_png is not None:
+                backdrop_idx = next_input_idx
+                next_input_idx += 1
+                extra_inputs += ["-i", str(plan.backdrop_png)]
+            if plan.mask_png is not None:
+                mask_idx = next_input_idx
+                next_input_idx += 1
+                extra_inputs += ["-i", str(plan.mask_png)]
+            if plan.overlay_png is not None:
+                overlay_idx = next_input_idx
+                next_input_idx += 1
+                extra_inputs += ["-i", str(plan.overlay_png)]
+
+            if plan.is_motion_bg:
+                va, vb, vbg = _next_v(), _next_v(), _next_v()
+                bg_w = max(64, (plan.out_w // 12) // 2 * 2)
+                bg_h = max(64, (plan.out_h // 12) // 2 * 2)
+                if opts.frame_style == "yt_modern_glass":
+                    tint_eq = "eq=brightness=0.05:saturation=1.10:contrast=0.92"
+                    blur_p = "6:2"
+                elif opts.frame_style == "split_3panel":
+                    bg_w = max(128, (plan.out_w // 6) // 2 * 2)
+                    bg_h = max(128, (plan.out_h // 6) // 2 * 2)
+                    tint_eq = "eq=brightness=-0.12:saturation=1.18"
+                    blur_p = "3:1"
+                else:
+                    tint_eq = "eq=brightness=-0.16:saturation=1.26"
+                    blur_p = "6:2"
+                fc.append(
+                    f"{v_cur}split=2{va}{vb};"
+                    f"{va}scale={bg_w}:{bg_h}:force_original_aspect_ratio=increase,crop={bg_w}:{bg_h},"
+                    f"boxblur={blur_p},scale={plan.out_w}:{plan.out_h}:flags=bilinear,{tint_eq}{vbg}"
+                )
+                v_bg_lbl = vbg
+                v_vid_in = vb
+            else:
+                assert backdrop_idx is not None
+                vbg = _next_v()
+                fc.append(f"[{backdrop_idx}:v]loop=-1:size=1:start=0{vbg}")
+                v_bg_lbl = vbg
+                v_vid_in = v_cur
+
+            if mask_idx is not None:
+                vfg0, vms, vfg = _next_v(), _next_v(), _next_v()
+                fc.append(
+                    f"{v_vid_in}scale={plan.vid_w}:{plan.vid_h}:flags=lanczos,format=rgba{vfg0};"
+                    f"[{mask_idx}:v]format=gray,loop=-1:size=1:start=0{vms};"
+                    f"{vfg0}{vms}alphamerge{vfg}"
+                )
+            else:
+                vfg = _next_v()
+                fc.append(f"{v_vid_in}scale={plan.vid_w}:{plan.vid_h}:flags=lanczos{vfg}")
+
+            vcomp = _next_v()
+            fc.append(f"{v_bg_lbl}{vfg}overlay={plan.vid_x}:{plan.vid_y}:shortest=1:format=auto{vcomp}")
+            v_cur = vcomp
+
+            if overlay_idx is not None:
+                vn = _next_v()
+                fc.append(f"{v_cur}[{overlay_idx}:v]overlay=0:0:eof_action=repeat:format=auto{vn}")
+                v_cur = vn
+
+            cur_w, cur_h = plan.out_w, plan.out_h
 
     # 8. Brand Text, Top Hook Banner, Bottom Ticker & Custom Aligned Subtitles via Unicode ASS
     ass_file = _write_editor_overlay_ass(
@@ -659,6 +749,7 @@ class VideoEditorManager:
         opts: VideoEditOptions,
         logo_path: Optional[Path] = None,
         bgm_path: Optional[Path] = None,
+        bg_image_path: Optional[Path] = None,
     ) -> EditJobStatus:
         edit_id = f"{int(time.time() * 1000)}-{uuid.uuid4().hex[:5]}"
         wdir = EDITS_DIR / edit_id
@@ -671,13 +762,13 @@ class VideoEditorManager:
             edit_id=edit_id,
             status="running",
             progress=2,
-            message="Đang chuẩn bị luồng video & áp dụng các lớp Logo / Làm mờ...",
+            message="Đang thiết kế khung viền & chuẩn bị luồng xử lý GPU...",
             title=opts.title or source_video.stem,
             source_video_path=str(source_video),
         )
         self.jobs[edit_id] = job
         self._save(job)
-        asyncio.create_task(self._run(edit_id, wdir, source_video, opts, logo_path, bgm_path, cancel_ev))
+        asyncio.create_task(self._run(edit_id, wdir, source_video, opts, logo_path, bgm_path, bg_image_path, cancel_ev))
         return job
 
     async def _run(
@@ -688,6 +779,7 @@ class VideoEditorManager:
         opts: VideoEditOptions,
         logo_path: Optional[Path],
         bgm_path: Optional[Path],
+        bg_image_path: Optional[Path],
         cancel_ev: threading.Event,
     ) -> None:
         job = self.jobs[edit_id]
@@ -701,7 +793,7 @@ class VideoEditorManager:
 
         try:
             out_mp4 = await asyncio.to_thread(
-                process_video_edit, source_video, wdir, opts, logo_path, bgm_path, _prog, cancel_ev
+                process_video_edit, source_video, wdir, opts, logo_path, bgm_path, _prog, cancel_ev, bg_image_path
             )
             saved_disk = await asyncio.to_thread(save_to_output_folder, out_mp4, "edited", job.title)
             ts_q = int(time.time())

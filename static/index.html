@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>NovaCut AI Studio — Tải 4K • Dịch Đa Ngữ • Giọng Đọc TTS • Edit Logo & Làm Mờ • Tạo Phim AI</title>
-  <link rel="stylesheet" href="/style.css?v=6.3" />
+  <link rel="stylesheet" href="/style.css?v=6.4" />
 </head>
 <body>
   <div class="bg-glow bg-glow-pink"></div>
@@ -41,7 +41,7 @@
       <button type="button" class="ws-btn active" data-ws="downloader">⬇️ 1. Tải Video 4K/Web</button>
       <button type="button" class="ws-btn" data-ws="translator">🌐 2. Dịch & Gắn Sub</button>
       <button type="button" class="ws-btn" data-ws="tts">🎙️ 3. Đọc Vào Video & TTS</button>
-      <button type="button" class="ws-btn" data-ws="editor">✂️ 4. Edit • Logo • Mờ • Màu</button>
+      <button type="button" class="ws-btn" data-ws="editor">✂️ 4. Edit • Khung Viền • Logo • Màu</button>
       <button type="button" class="ws-btn" data-ws="creator">🎬 5. Tạo Phim AI & Nữ Nhảy</button>
       <button type="button" class="ws-btn" data-ws="livepub">📡 6. Tiếp Sóng Live & Đăng Kênh</button>
       <button type="button" class="ws-btn" data-ws="vault">📂 7. Kho Tệp Máy Mac</button>
@@ -191,8 +191,12 @@
             <label class="field-label">📱 Đổi Khung Hình</label>
             <select id="targetAspectSelect">
               <option value="original">📐 Giữ nguyên gốc</option>
-              <option value="9:16_blur">📱 Dọc 9:16 TikTok (Nền mờ)</option>
-              <option value="16:9_blur">🖥️ Ngang 16:9 YouTube</option>
+              <option value="16:9_yt_inset">🖥️ Đăng YouTube 16:9 (Thu nhỏ 80% + Viền Vàng 3D)</option>
+              <option value="16:9_blur">🖥️ Ngang 16:9 YouTube (Đầy khung)</option>
+              <option value="9:16_blur">📱 Dọc 9:16 TikTok / Shorts (Nền mờ)</option>
+              <option value="1:1_blur">🟦 Vuông 1:1 Facebook / IG</option>
+              <option value="4:5_blur">📲 Dọc 4:5 FB / IG Quảng cáo</option>
+              <option value="21:9_blur">🎬 Điện ảnh 21:9 CinemaScope</option>
             </select>
           </div>
           <div class="pro-toggles">
@@ -410,8 +414,12 @@
               <div class="clip-range-pair">
                 <select id="narAspectSelect">
                   <option value="original">Giữ nguyên tỷ lệ gốc</option>
-                  <option value="9:16_blur">Dọc 9:16 TikTok / Shorts</option>
-                  <option value="16:9_blur">Ngang 16:9 YouTube</option>
+                  <option value="16:9_yt_inset">🖥️ Đăng YouTube 16:9 (Thu nhỏ 80% + Viền 3D)</option>
+                  <option value="16:9_blur">🖥️ Ngang 16:9 YouTube</option>
+                  <option value="9:16_blur">📱 Dọc 9:16 TikTok / Shorts</option>
+                  <option value="1:1_blur">🟦 Vuông 1:1 FB / IG</option>
+                  <option value="4:5_blur">📲 Dọc 4:5 FB / IG Ads</option>
+                  <option value="21:9_blur">🎬 Điện ảnh 21:9</option>
                 </select>
                 <label class="check-item"><input type="checkbox" id="narBurnSubCheck" checked /><span>Hiện Sub cứng trong Video</span></label>
               </div>
@@ -587,9 +595,11 @@
               </div>
             </div>
 
-            <div class="canvas-stage-wrap" id="edStageWrap">
-              <video id="edPreviewVideo" controls playsinline></video>
+            <div class="canvas-stage-wrap" id="edStageWrap" style="position:relative;transition:all 0.2s ease;">
+              <div id="edFrameTopPreviewLbl" class="hidden" style="position:absolute;top:8px;left:50%;transform:translateX(-50%);z-index:6;padding:4px 14px;border-radius:99px;background:rgba(12,18,32,0.88);border:1.5px solid rgba(250,204,92,0.8);color:#fef3c7;font-size:12px;font-weight:700;pointer-events:none;white-space:nowrap;"></div>
+              <video id="edPreviewVideo" controls playsinline style="transition:all 0.18s ease;"></video>
               <canvas id="edOverlayCanvas"></canvas>
+              <div id="edFrameBotPreviewLbl" class="hidden" style="position:absolute;bottom:8px;left:50%;transform:translateX(-50%);z-index:6;padding:3px 14px;border-radius:99px;background:rgba(15,23,42,0.88);border:1px solid rgba(255,255,255,0.35);color:#e2e8f0;font-size:11.5px;font-weight:600;pointer-events:none;white-space:nowrap;"></div>
             </div>
 
             <!-- CHỌN CÔNG CỤ THAO TÁC TRÊN MẶT VIDEO -->
@@ -675,7 +685,114 @@
               <input type="text" id="edBotBannerInput" placeholder="Dòng chữ chạy dưới đáy (tuỳ chọn)" style="margin-top:6px;" />
             </div>
 
-            <!-- 2. LẬT VIDEO, XOAY, CẮT ĐOẠN & KHUNG HÌNH -->
+            <!-- 1B. ĐA KHUNG HÌNH, KÍCH CỠ (720p -> 4K) & VIỀN THU NHỎ ĐĂNG YOUTUBE -->
+            <div class="subpanel" style="margin-top:12px;border-color:rgba(250,204,92,0.42);">
+              <h4>📐 Đa Khung Hình • Kích Cỡ (720p→4K) • Thiết Kế Viền Xung Quanh Khi Thu Nhỏ Đăng YouTube</h4>
+              <div class="small-note" style="margin-top:4px;color:#fde68a;">Chọn nhanh mẫu khung thu nhỏ đẹp chuẩn đăng YouTube / TikTok (xem trước trực tiếp bên trái):</div>
+              <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:6px;">
+                <button type="button" class="btn-ghost-sm ed-fpreset" data-fpreset="yt_ambient_80">✨ YT Thu Nhỏ 80% + Nền Mờ Bóng 3D</button>
+                <button type="button" class="btn-ghost-sm ed-fpreset" data-fpreset="yt_gold_76">🏆 YT Khung Rạp Vàng 76%</button>
+                <button type="button" class="btn-ghost-sm ed-fpreset" data-fpreset="yt_news_78">📺 YT Bản Tin / Review 78%</button>
+                <button type="button" class="btn-ghost-sm ed-fpreset" data-fpreset="yt_neon_80">🌃 YT Neon Cyber 80%</button>
+                <button type="button" class="btn-ghost-sm ed-fpreset" data-fpreset="tt_card_88">📱 TikTok 9:16 Bo Góc 88%</button>
+                <button type="button" class="btn-ghost-sm ed-fpreset" data-fpreset="sq_1_1">🟦 Vuông 1:1</button>
+                <button type="button" class="btn-ghost-sm ed-fpreset" data-fpreset="reset_100" style="color:#93c5fd;">🔄 Đầy Khung 100%</button>
+              </div>
+
+              <div class="grid-2-gap" style="margin-top:10px;">
+                <div class="form-group">
+                  <label class="field-label">1. Tỷ lệ Khung Hình Đích</label>
+                  <select id="edAspectSelect">
+                    <option value="original">📐 Giữ nguyên tỷ lệ gốc</option>
+                    <option value="16:9">🖥️ 16:9 Ngang Chuẩn Đăng YouTube / TV</option>
+                    <option value="9:16">📱 9:16 Dọc TikTok / Shorts / Reels</option>
+                    <option value="1:1">🟦 1:1 Vuông Facebook / Instagram</option>
+                    <option value="4:5">📲 4:5 Chân Dung FB / IG Quảng Cáo</option>
+                    <option value="4:3">📺 4:3 Cổ Điển / iPad</option>
+                    <option value="3:4">📕 3:4 Tiểu Hồng Thư (Xiaohongshu)</option>
+                    <option value="21:9">🎬 21:9 Điện Ảnh Màn Rộng CinemaScope</option>
+                    <option value="custom">⚙️ Tự nhập Kích cỡ Rộng × Cao (px)</option>
+                  </select>
+                </div>
+                <div class="form-group">
+                  <label class="field-label">2. Độ phân giải / Kích cỡ xuất</label>
+                  <select id="edOutResSelect">
+                    <option value="auto" selected>⚡ Tự động giữ nét gốc (Chuẩn HD/FHD)</option>
+                    <option value="720p">HD 720p (Nhẹ, xuất cực nhanh)</option>
+                    <option value="1080p">💎 Full HD 1080p (Chuẩn sắc nét YT / TikTok)</option>
+                    <option value="1440p">🔥 2K QHD 1440p (Mở codec VP9 nét cao trên YT)</option>
+                    <option value="2160p">🏆 4K Ultra HD 2160p (Siêu nét TV / YouTube 4K)</option>
+                  </select>
+                </div>
+              </div>
+
+              <div id="edCustomWhBox" class="grid-2-gap hidden" style="margin-top:8px;">
+                <div class="form-group"><label class="field-label">Chiều Rộng (px)</label><input type="text" id="edCustomWidthInput" value="1920" /></div>
+                <div class="form-group"><label class="field-label">Chiều Cao (px)</label><input type="text" id="edCustomHeightInput" value="1080" /></div>
+              </div>
+
+              <div class="grid-2-gap" style="margin-top:8px;">
+                <div class="form-group">
+                  <label class="field-label">🔍 Thu nhỏ / Phóng to Video chính: <strong id="edVidScaleLbl">100%</strong></label>
+                  <input type="range" id="edVidScaleRange" min="45" max="100" value="100" />
+                </div>
+                <div class="form-group">
+                  <label class="field-label">📍 Vị trí đặt Video khi thu nhỏ</label>
+                  <select id="edVidPosSelect">
+                    <option value="center" selected>🎯 Chính giữa cân đối</option>
+                    <option value="top_bias">⬆️ Dịch nhẹ lên (Chừa đáy rộng cho Sub)</option>
+                    <option value="bottom_bias">⬇️ Dịch nhẹ xuống (Chừa đầu cho Tiêu đề)</option>
+                    <option value="left_focus">⬅️ Lệch sang Trái</option>
+                    <option value="right_focus">➡️ Lệch sang Phải</option>
+                  </select>
+                </div>
+                <div class="form-group">
+                  <label class="field-label">🎨 Thiết kế Viền & Nền xung quanh Video</label>
+                  <select id="edFrameStyleSelect">
+                    <option value="ambient_blur" selected>✨ Nền Mờ Chuyển Động Ambient + Bóng 3D</option>
+                    <option value="yt_cinema_gold">🏆 Khung Rạp Phim YouTube Vàng Hoàng Gia</option>
+                    <option value="yt_modern_glass">💎 Khung Kính Mờ Hiện Đại Apple / Podcast</option>
+                    <option value="yt_news_studio">📺 Khung Bản Tin / Review Chuyên Nghiệp</option>
+                    <option value="yt_cyber_neon">🌃 Khung Neon Gaming / Công Nghệ</option>
+                    <option value="yt_warm_lounge">☕ Khung Kể Chuyện / Nhạc Chill Nâu Ấm</option>
+                    <option value="split_3panel">🪞 Nền Ghép Mảng Chuyển Động (Đưa 9:16 lên YT)</option>
+                    <option value="solid_dark">⬛ Nền Đen Studio Tối Giản</option>
+                    <option value="custom_bg">🖼️ Dùng Ảnh Nền / Khung Thiết Kế Riêng Từ Máy</option>
+                  </select>
+                </div>
+                <div class="form-group">
+                  <label class="field-label">✨ Màu đường viền bao quanh Video</label>
+                  <select id="edBorderStyleSelect">
+                    <option value="gold" selected>🟡 Viền Kép Vàng Kim Sang Trọng</option>
+                    <option value="white_glass">⚪ Viền Trắng Kính Mờ Tinh Tế</option>
+                    <option value="neon_cyan">💎 Viền Xanh Hồng Neon Nổi Bật</option>
+                    <option value="rose_pink">🌸 Viền Hồng Đỏ Thời Trang</option>
+                    <option value="silver">🔘 Viền Bạc Titan Hiện Đại</option>
+                    <option value="none">🚫 Không kẻ đường viền (Chỉ đổ bóng 3D)</option>
+                  </select>
+                </div>
+                <div class="form-group">
+                  <label class="field-label">🔘 Bo tròn 4 góc Video: <strong id="edCornerLbl">0px</strong></label>
+                  <input type="range" id="edCornerRange" min="0" max="48" value="0" />
+                </div>
+                <div class="form-group">
+                  <label class="field-label">🌑 Độ sâu bóng đổ nổi 3D: <strong id="edShadowLbl">75%</strong></label>
+                  <input type="range" id="edShadowRange" min="0" max="100" value="75" />
+                </div>
+              </div>
+
+              <div id="edCustomBgUploadBox" class="form-group hidden" style="margin-top:8px;">
+                <label class="field-label">🖼️ Tải Ảnh Nền / Khung Viền Thiết Kế Riêng (.PNG / .JPG)</label>
+                <input type="file" id="edCustomBgInput" accept="image/*" />
+              </div>
+
+              <div class="grid-2-gap" style="margin-top:8px;">
+                <input type="text" id="edFrameTopTextInput" placeholder="Chữ trên lề Viền Trên (VD: TẬP 1 • BÍ ẨN VŨ TRỤ)" />
+                <input type="text" id="edFrameBotTextInput" placeholder="Chữ trên lề Viền Dưới (VD: 🔔 Đăng ký kênh để đón xem tập mới)" />
+              </div>
+            </div>
+
+            <!-- 2. LẬT VIDEO, XOAY, CẮT ĐOẠN & MÀU SẮC -->
             <div class="subpanel" style="margin-top:12px;">
               <h4>🪞 Lật Video • Xoay • Cắt Đoạn • Tốc Độ & Màu Sắc</h4>
               <div style="display:flex;gap:7px;flex-wrap:wrap;margin-top:8px;">
@@ -696,21 +813,12 @@
                   <label class="field-label">⚡ Tốc độ Video: <strong id="edSpeedLabel">1.00x</strong></label>
                   <input type="range" id="edSpeedRange" min="50" max="200" step="5" value="100" />
                 </div>
-                <div class="form-group">
-                  <label class="field-label">Cắt viền Trên / Dưới (%)</label>
+                <div class="form-group" style="grid-column:1/-1;">
+                  <label class="field-label">Cắt bớt mép viền gốc Trên / Dưới của Video (%)</label>
                   <div class="clip-range-pair">
                     <input type="text" id="edCropTop" value="0" placeholder="Trên %" />
                     <input type="text" id="edCropBot" value="0" placeholder="Dưới %" />
                   </div>
-                </div>
-                <div class="form-group">
-                  <label class="field-label">Đổi Khung Hình</label>
-                  <select id="edAspectSelect">
-                    <option value="original">Giữ nguyên gốc</option>
-                    <option value="9:16_blur">Dọc 9:16 TikTok nền mờ</option>
-                    <option value="16:9_blur">Ngang 16:9 YouTube</option>
-                    <option value="1:1_blur">Vuông 1:1</option>
-                  </select>
                 </div>
                 <div class="form-group" style="grid-column:1/-1;">
                   <div style="display:flex;justify-content:space-between;align-items:center;">
@@ -1352,6 +1460,6 @@
     </div>
   </main>
 
-  <script src="/app.js?v=6.3"></script>
+  <script src="/app.js?v=6.4"></script>
 </body>
 </html>
