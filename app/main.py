@@ -57,6 +57,7 @@ from .config import (
     WHISPER_MODELS,
     ensure_ffmpeg,
 )
+from .continuity_memory import BatchContinuityRequest, continuity_manager
 from .download_manager import download_manager
 from .downloader import probe_video_url
 from .livestream_engine import StartLiveRequest, livestream_manager
@@ -509,6 +510,29 @@ async def api_creator_prompts(req: PromptDirectorRequest):
     return res
 
 
+@app.get("/api/memory/profiles")
+async def api_list_memory_profiles():
+    return continuity_manager.list_profiles()
+
+
+@app.get("/api/memory/batches")
+async def api_list_memory_batches():
+    return continuity_manager.list_batches()
+
+
+@app.post("/api/memory/batch-generate")
+async def api_generate_seamless_batch(req: BatchContinuityRequest):
+    return await asyncio.to_thread(continuity_manager.generate_seamless_batch, req)
+
+
+@app.delete("/api/memory/profiles/{profile_id}")
+async def api_delete_memory_profile(profile_id: str):
+    ok = continuity_manager.delete_profile(profile_id)
+    if not ok:
+        raise HTTPException(status_code=404, detail="Không tìm thấy hồ sơ lịch sử.")
+    return {"deleted": profile_id}
+
+
 @app.get("/api/creator/jobs")
 async def api_creator_list_jobs():
     return sorted(AI_JOBS.values(), key=lambda j: j.job_id, reverse=True)[:25]
@@ -542,6 +566,13 @@ async def api_creator_story(req: StoryVideoRequest):
             res = await create_seamless_story_movie(req, pdir, uploaded_clips=None, progress_cb=_cb)
             saved_disk = await asyncio.to_thread(save_to_output_folder, res["output_mp4"], "ai_created", req.story_title)
             job.saved_disk_path = str(saved_disk)
+            first_prev = (pdir / res["preview_images"][0]) if res.get("preview_images") else None
+            continuity_manager.record_rendered_video(
+                req.profile_id,
+                req.story_title,
+                str(saved_disk),
+                str(first_prev) if (first_prev and first_prev.exists()) else None,
+            )
             ts_q = int(time.time())
             job.output_video_url = f"/api/creator/jobs/{job_id}/media/output.mp4?v={ts_q}"
             job.srt_url = f"/api/creator/jobs/{job_id}/media/story.srt?v={ts_q}"

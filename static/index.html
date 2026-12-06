@@ -431,27 +431,73 @@
         <button type="button" class="tab-btn" data-ctab="c-stitch">🔗 Nối Các Clip Có Sẵn</button>
       </div>
 
-      <!-- 4A: Phim Câu Chuyện Liền Mạch -->
+      <!-- 4A: Phim Câu Chuyện Liền Mạch & Tạo Prompt Hàng Loạt Không Lệch -->
       <div class="ctab-pane active card" id="c-story">
-        <h3>🎬 Đạo Diễn AI Tạo Phim Câu Chuyện Liền Mạch (Kết nối Veo 3 • Muse • Kling • Luma • Wan & Điện Ảnh Miễn Phí)</h3>
+        <div class="dl-hero-head">
+          <div>
+            <h3>🎬 Gõ 1 Ý Tưởng → Tạo Prompt Hàng Loạt Liền Mạch (Không Bị Lệch) & Nhớ Lịch Sử Cho Các Tập Sau</h3>
+            <p class="field-hint">Tự động khóa cứng <strong>DNA Khuôn Mặt + Trang Phục + Ánh Sáng + Cầu Nối Đầu/Cuối Cảnh (Match-Cut Bridge)</strong> xuyên suốt hàng loạt video và lưu vào Bộ Nhớ Lịch Sử!</p>
+          </div>
+        </div>
+
         <div class="preset-pills" id="storyPresetPills" style="margin:10px 0;"></div>
+
+        <!-- KHỐI BỘ NHỚ LỊCH SỬ & NHẬN DIỆN TỰ ĐỘNG -->
+        <div class="subpanel" style="margin-bottom:12px;border-color:rgba(0,174,236,0.35);">
+          <div class="grid-2-gap">
+            <div class="form-group">
+              <label class="field-label">🧠 Chế độ Nhận Biết Lịch Sử & Đồng Nhất Nhân Vật</label>
+              <select id="memoryModeSelect">
+                <option value="auto_recognize" selected>🧠 Tự động nhận biết Lịch sử (Gõ "Phần 2 / Làm tiếp" hoặc trùng chủ đề là tự khớp!)</option>
+                <option value="continue_story">🔗 Nối tiếp Tập Tiếp Theo từ Hồ sơ Lịch sử đã chọn bên phải</option>
+                <option value="reuse_character_new_topic">👤 Giữ nguyên Nhân vật cũ để làm Video / Chủ đề khác mới hoàn toàn</option>
+                <option value="new_profile">🆕 Tạo Vũ trụ & Nhân vật mới tinh (Tự lưu vào Lịch sử)</option>
+              </select>
+            </div>
+            <div class="form-group">
+              <label class="field-label">📚 Hồ sơ Vũ trụ / Nhân vật đã lưu trong Lịch sử</label>
+              <select id="memoryProfileSelect">
+                <option value="">-- Tự động dò tìm từ Lịch sử --</option>
+              </select>
+            </div>
+          </div>
+          <div id="memoryMatchBanner" class="hidden" style="margin-top:10px;padding:9px 12px;border-radius:9px;background:rgba(16,185,129,0.14);border:1px solid rgba(16,185,129,0.38);color:#34d399;font-size:13px;font-weight:600;"></div>
+        </div>
+
         <div class="grid-2-gap">
           <div class="form-group" style="grid-column:1/-1;">
-            <label class="field-label">Nhập ý tưởng câu chuyện (tiếng Việt)</label>
-            <textarea id="storyIdeaInput" rows="2"></textarea>
+            <label class="field-label">💡 Gõ Ý Tưởng Của Bạn (có thể gõ ý tưởng mới hoặc gõ "Làm tiếp phần 2 cô ấy đi vào..." để AI tự hiểu lịch sử!)</label>
+            <textarea id="storyIdeaInput" rows="2" placeholder="VD: Cô gái trẻ đi dưới cơn mưa đêm Sài Gòn tương lai gặp chú mèo phát sáng... (hoặc: Làm tiếp phần 2 hai người bước lên khu vườn trên mây)"></textarea>
           </div>
-          <div class="form-group"><label class="field-label">Mô tả nhân vật (để trống AI tự thiết kế)</label><input type="text" id="storyCharInput" placeholder="VD: Cô gái Việt 22 tuổi tóc dài đen..." /></div>
           <div class="form-group">
-            <label class="field-label">Số cảnh & Ngôn ngữ kể chuyện</label>
+            <label class="field-label">Ngoại hình nhân vật / Trang phục (bỏ trống nếu kế thừa từ Lịch sử hoặc để AI tự tạo)</label>
             <div class="clip-range-pair">
-              <select id="sceneCountSelect"><option value="3">3 cảnh</option><option value="4" selected>4 cảnh</option><option value="5">5 cảnh</option></select>
+              <input type="text" id="storyCharInput" placeholder="Ngoại hình nhân vật..." />
+              <input type="text" id="storyOutfitInput" placeholder="Trang phục cố định..." />
+            </div>
+          </div>
+          <div class="form-group">
+            <label class="field-label">Số lượng Prompt Video Hàng Loạt (<strong id="batchClipCountLbl">5 video/cảnh</strong>) & Ngôn ngữ</label>
+            <div class="clip-range-pair">
+              <input type="range" id="sceneCountSelect" min="2" max="16" value="5" />
               <select id="storyLangSelect"><option value="vi" selected>Tiếng Việt</option><option value="en">English</option><option value="th">Tiếng Thái</option><option value="es">Tây Ban Nha</option><option value="zh">Tiếng Trung</option></select>
             </div>
           </div>
         </div>
-        <button type="button" class="btn-probe" style="margin-top:10px;width:100%;" id="generatePromptsBtn">🪄 AI Tự Viết Kịch Bản Phân Cảnh, Đối Thoại Đa Vai & Prompt Veo 3 / Muse</button>
 
-        <div class="form-group" style="margin-top:12px;"><label class="field-label">Character Continuity Bible (Giữ khuôn mặt & trang phục xuyên suốt)</label><input type="text" id="characterBibleInput" /></div>
+        <div style="display:flex;gap:10px;flex-wrap:wrap;margin-top:12px;">
+          <button type="button" class="btn-probe" style="flex:2;padding:12px;" id="generatePromptsBtn">
+            🪄 Tạo Hàng Loạt Prompt Liền Mạch (Không Lệch) & Lưu Vào Lịch Sử
+          </button>
+          <button type="button" class="btn-ghost" id="copyAllBatchPromptsBtn">📋 Copy Tất Cả Prompt</button>
+          <button type="button" class="btn-ghost" id="downloadBatchTxtBtn">📥 Tải Gói Prompt (.TXT)</button>
+        </div>
+
+        <div class="form-group" style="margin-top:12px;">
+          <label class="field-label">🔒 Khóa Cứng DNA Nhân Vật & Phong Cách Xuyên Suốt Mọi Video (Immutable DNA Lock)</label>
+          <input type="text" id="characterBibleInput" readonly />
+        </div>
+
         <div class="dl-items-list" id="scenesContainer" style="margin-top:10px;"></div>
 
         <div class="quick-row-4" style="margin-top:14px;">
@@ -482,7 +528,16 @@
           <div class="form-group"><label class="field-label">Model / Endpoint tuỳ chỉnh</label><input type="text" id="creatorEndpointInput" value="veo-3.0-generate-preview" /></div>
         </div>
 
-        <button type="button" class="btn-primary" id="createStoryMovieBtn">🎬 Dựng Phim Câu Chuyện Liền Mạch & Lưu Tệp</button>
+        <button type="button" class="btn-primary" id="createStoryMovieBtn">🎬 Dựng Phim Liền Mạch Từ Loạt Prompt Trên & Lưu Tệp</button>
+
+        <!-- KHO LỊCH SỬ VŨ TRỤ & NHÂN VẬT ĐÃ LƯU ĐỂ DÙNG CHO CÁC VIDEO KHÁC -->
+        <div class="subpanel" style="margin-top:18px;">
+          <div class="history-header">
+            <h4>🗄️ Kho Lịch Sử Nhân Vật & Vũ Trụ Đã Ghi Nhớ (Bấm 1 chạm để làm tiếp Tập mới hoặc Chủ đề khác!)</h4>
+            <button type="button" class="btn-ghost-sm" id="refreshMemoryBtn">Làm mới</button>
+          </div>
+          <div class="dl-items-list" id="savedMemoryProfilesGrid" style="margin-top:10px;"></div>
+        </div>
       </div>
 
       <!-- 4B: Nhân Vật Nữ Nhảy Theo Nhạc -->

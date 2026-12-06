@@ -43,6 +43,7 @@ class PromptDirectorResponse(BaseModel):
 
 class StoryVideoRequest(BaseModel):
     story_title: str = "Phim AI Liền Mạch"
+    profile_id: Optional[str] = None
     character_bible: str = ""
     scenes: list[ScenePlan]
     video_engine: VideoEngineType = "free_cinema"

@@ -327,16 +327,19 @@ async def create_seamless_story_movie(
             )
             prev_last_frame = extract_last_frame(raw_clip, proj_dir / f"last_{idx + 1:02d}.png")
         else:
-            # Free Instant AI Cinema Engine (100% free photorealistic Flux + smooth sub-pixel camera glide)
+            # Free Instant AI Cinema Engine (uses locked character seed if present in prompt for cross-episode consistency!)
+            import re as _re
+            seed_m = _re.search(r"seed:(\d+)", sc.veo3_prompt)
+            base_seed = int(seed_m.group(1)) if seed_m else 2026
             if progress_cb:
-                progress_cb(pct_base, f"AI đang vẽ & dựng chuyển động điện ảnh cảnh #{idx + 1}/{n_scenes}...")
+                progress_cb(pct_base, f"AI đang vẽ & dựng chuyển động điện ảnh đồng nhất cảnh #{idx + 1}/{n_scenes}...")
             await asyncio.to_thread(
                 fetch_photorealistic_image,
                 sc.veo3_prompt,
                 frame_img,
                 width,
                 height,
-                2026 + idx * 31,
+                base_seed + idx,
             )
             await asyncio.to_thread(
                 render_cinematic_motion_clip,

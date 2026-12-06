@@ -914,43 +914,182 @@
     document.getElementById("danceDurLabel").textContent = `${e.target.value}s`;
   });
 
+  const sceneCountRange = document.getElementById("sceneCountSelect");
+  const batchClipCountLbl = document.getElementById("batchClipCountLbl");
+  sceneCountRange.addEventListener("input", () => {
+    batchClipCountLbl.textContent = `${sceneCountRange.value} video/cảnh`;
+  });
+
+  state.activeProfileId = null;
+  state.lastBatchClips = [];
+
+  async function loadMemoryProfiles() {
+    const r = await fetch("/api/memory/profiles");
+    if (!r.ok) return;
+    const profiles = await r.json();
+    const sel = document.getElementById("memoryProfileSelect");
+    const prev = sel.value;
+    sel.innerHTML = `<option value="">-- Tự động dò tìm từ Lịch sử --</option>`;
+    profiles.forEach((p) => {
+      const o = document.createElement("option");
+      o.value = p.profile_id;
+      o.textContent = `${p.name} (Đã lưu ${p.episodes.length} tập • Seed ${p.face_seed})`;
+      if (p.profile_id === prev) o.selected = true;
+      sel.appendChild(o);
+    });
+
+    const grid = document.getElementById("savedMemoryProfilesGrid");
+    if (!profiles.length) {
+      grid.innerHTML = `<p class="empty-text">Chưa có hồ sơ lịch sử nào. Hãy bấm Tạo Hàng Loạt Prompt ở trên để lưu Vũ trụ đầu tiên!</p>`;
+      return;
+    }
+    grid.innerHTML = "";
+    profiles.forEach((p) => {
+      const card = document.createElement("div");
+      card.className = "dl-card";
+      const epTitles = (p.episodes || []).slice(-3).map((ep) => `• Tập ${ep.episode_num}: ${ep.title} (${ep.clip_count} cảnh)`).join("<br/>");
+      card.innerHTML = `
+        <div class="dl-card-top">
+          <span class="dl-plat-tag">Seed #${p.face_seed}</span>
+          <span class="dl-res-tag">${p.episodes.length} tập đã lưu</span>
+        </div>
+        <div class="dl-title"></div>
+        <div class="small-note" style="color:#94a3b8;">${epTitles || "Mới khởi tạo"}</div>
+        <div class="dl-btn-row">
+          <button type="button" class="btn-send-tr mem-next-ep">➕ Làm Tập ${p.episodes.length + 1} Nối Tiếp</button>
+          <button type="button" class="btn-ghost-sm mem-new-topic">🔄 Dùng Nhân Vật Này Làm Chủ Đề Khác</button>
+        </div>
+      `;
+      card.querySelector(".dl-title").textContent = p.name;
+      card.querySelector(".mem-next-ep").addEventListener("click", () => {
+        document.getElementById("memoryModeSelect").value = "continue_story";
+        sel.value = p.profile_id;
+        const ideaEl = document.getElementById("storyIdeaInput");
+        ideaEl.value = `Làm tiếp Tập ${p.episodes.length + 1} nối tiếp từ ${p.name}: nhân vật khám phá thử thách bất ngờ mới`;
+        ideaEl.focus();
+        generateCreatorPrompts();
+      });
+      card.querySelector(".mem-new-topic").addEventListener("click", () => {
+        document.getElementById("memoryModeSelect").value = "reuse_character_new_topic";
+        sel.value = p.profile_id;
+        const ideaEl = document.getElementById("storyIdeaInput");
+        ideaEl.value = "";
+        ideaEl.placeholder = `Nhập chủ đề hoàn toàn mới cho nhân vật của '${p.name}' (giữ nguyên 100% khuôn mặt & giọng nói)...`;
+        ideaEl.focus();
+      });
+      grid.appendChild(card);
+    });
+  }
+
+  document.getElementById("refreshMemoryBtn").addEventListener("click", loadMemoryProfiles);
+
   async function generateCreatorPrompts() {
     const btn = document.getElementById("generatePromptsBtn");
     btn.disabled = true;
+    const origTxt = btn.textContent;
+    btn.textContent = "⏳ AI đang khóa DNA nhân vật, đối chiếu Lịch sử & tạo hàng loạt Prompt liền mạch...";
     try {
-      const r = await fetch("/api/creator/prompts", {
+      const selProf = document.getElementById("memoryProfileSelect").value || null;
+      const r = await fetch("/api/memory/batch-generate", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           idea: document.getElementById("storyIdeaInput").value.trim(),
-          scene_count: parseInt(document.getElementById("sceneCountSelect").value, 10),
-          narration_lang: document.getElementById("storyLangSelect").value,
-          dialogue_mode: true,
+          clip_count: parseInt(sceneCountRange.value, 10),
+          memory_mode: document.getElementById("memoryModeSelect").value,
+          profile_id: selProf,
           character_desc: document.getElementById("storyCharInput").value.trim(),
+          outfit_desc: document.getElementById("storyOutfitInput").value.trim(),
+          narration_lang: document.getElementById("storyLangSelect").value,
+          voice_id: document.getElementById("storyVoiceSelect").value || "vi-VN-HoaiMyNeural",
+          dialogue_mode: true,
         }),
       });
       const d = await r.json();
-      document.getElementById("characterBibleInput").value = d.character_bible || "";
-      state.aiScenes = d.scenes || [];
+      if (!r.ok) throw new Error(d.detail || "Lỗi tạo hàng loạt prompt.");
+
+      state.activeProfileId = d.profile.profile_id;
+      state.lastBatchClips = d.clips || [];
+      state.aiScenes = d.scenes_for_render || [];
+
+      document.getElementById("characterBibleInput").value =
+        `${d.profile.immutable_character_dna} | ${d.profile.immutable_outfit_dna} | Seed:${d.profile.face_seed}`;
+
+      const banner = document.getElementById("memoryMatchBanner");
+      banner.textContent = `🧠 ${d.match_reason}`;
+      banner.classList.remove("hidden");
+
       const box = document.getElementById("scenesContainer");
       box.innerHTML = "";
-      state.aiScenes.forEach((sc, idx) => {
+      state.lastBatchClips.forEach((cl, idx) => {
         const card = document.createElement("div");
         card.className = "dl-card";
         card.innerHTML = `
-          <div class="dl-card-top"><span class="dl-plat-tag">Cảnh #${idx + 1} (${sc.speaker_role})</span></div>
+          <div class="dl-card-top">
+            <span class="dl-plat-tag">${cl.clip_title}</span>
+            <button type="button" class="btn-ghost-sm cp-one">📋 Copy Prompt</button>
+          </div>
+          <div class="small-note" style="color:#38bdf8;">🔗 Khớp đầu cảnh: ${cl.entry_bridge.slice(0, 68)}...</div>
+          <label class="small-note">Lời dẫn / Thoại (${cl.speaker_role}):</label>
           <textarea rows="2" class="ai-sc-narr" data-idx="${idx}"></textarea>
+          <label class="small-note">Prompt Khóa DNA Liền Mạch (Veo 3 / Muse / Kling):</label>
           <textarea rows="3" class="ai-sc-veo" data-idx="${idx}"></textarea>
+          <div class="small-note" style="color:#34d399;">➡️ Khớp sang cảnh sau: ${cl.exit_bridge.slice(0, 68)}...</div>
         `;
-        card.querySelector(".ai-sc-narr").value = sc.narration;
-        card.querySelector(".ai-sc-veo").value = sc.veo3_prompt;
+        card.querySelector(".ai-sc-narr").value = cl.narration;
+        card.querySelector(".ai-sc-veo").value = cl.veo3_prompt;
+        card.querySelector(".cp-one").addEventListener("click", async (ev) => {
+          await navigator.clipboard.writeText(card.querySelector(".ai-sc-veo").value);
+          ev.target.textContent = "✓ Đã Copy";
+          setTimeout(() => (ev.target.textContent = "📋 Copy Prompt"), 1200);
+        });
         box.appendChild(card);
       });
+
+      await loadMemoryProfiles();
+    } catch (err) {
+      alert(err.message);
     } finally {
       btn.disabled = false;
+      btn.textContent = origTxt;
     }
   }
   document.getElementById("generatePromptsBtn").addEventListener("click", generateCreatorPrompts);
+
+  document.getElementById("copyAllBatchPromptsBtn").addEventListener("click", async (e) => {
+    const allPrompts = Array.from(document.querySelectorAll(".ai-sc-veo"))
+      .map((el, i) => `=== VIDEO #${i + 1} ===\n${el.value}`)
+      .join("\n\n");
+    if (!allPrompts) return;
+    await navigator.clipboard.writeText(allPrompts);
+    e.target.textContent = "✓ Đã Copy Trọn Bộ!";
+    setTimeout(() => (e.target.textContent = "📋 Copy Tất Cả Prompt"), 1500);
+  });
+
+  document.getElementById("downloadBatchTxtBtn").addEventListener("click", () => {
+    const lines = [
+      `=== BỘ PROMPT HÀNG LOẠT LIỀN MẠCH KHÔNG LỆCH ===`,
+      `DNA Khóa Cứng: ${document.getElementById("characterBibleInput").value}`,
+      ``,
+    ];
+    state.lastBatchClips.forEach((cl, i) => {
+      const veoVal = document.querySelector(`.ai-sc-veo[data-idx='${i}']`)?.value || cl.veo3_prompt;
+      const narVal = document.querySelector(`.ai-sc-narr[data-idx='${i}']`)?.value || cl.narration;
+      lines.push(`--- ${cl.clip_title} ---`);
+      lines.push(`Lời thoại: ${narVal}`);
+      lines.push(`Entry Match-Cut: ${cl.entry_bridge}`);
+      lines.push(`Exit Match-Cut : ${cl.exit_bridge}`);
+      lines.push(`Veo 3 Prompt   : ${veoVal}`);
+      lines.push(`Muse Prompt    : ${cl.muse_prompt}`);
+      lines.push(`Kling Prompt   : ${cl.kling_prompt}`);
+      lines.push(``);
+    });
+    const blob = new Blob([lines.join("\n")], { type: "text/plain;charset=utf-8" });
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(blob);
+    a.download = "bo-prompt-hang-loat-lien-mach.txt";
+    a.click();
+  });
 
   function watchAiJob(jobId) {
     const panel = document.getElementById("aiCreatorResultCard");
@@ -1008,6 +1147,7 @@
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
         story_title: (document.getElementById("storyIdeaInput").value.trim() || "Phim AI").slice(0, 50),
+        profile_id: state.activeProfileId,
         character_bible: document.getElementById("characterBibleInput").value.trim(),
         scenes,
         video_engine: eng,
@@ -1324,6 +1464,7 @@
     await refreshVaultData();
     await loadDownloadsList();
     await loadTranslateHistory();
+    await loadMemoryProfiles();
     await generateCreatorPrompts();
   }
 
