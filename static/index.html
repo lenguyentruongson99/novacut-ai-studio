@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>NovaCut AI Studio — Tải 4K • Dịch Đa Ngữ • Giọng Đọc TTS • Edit Logo & Làm Mờ • Tạo Phim AI</title>
-  <link rel="stylesheet" href="/style.css?v=7.1" />
+  <link rel="stylesheet" href="/style.css?v=7.2" />
 </head>
 <body>
   <div class="bg-glow bg-glow-pink"></div>
@@ -42,7 +42,7 @@
       <button type="button" class="ws-btn" data-ws="translator">🌐 2. Dịch & Gắn Sub</button>
       <button type="button" class="ws-btn" data-ws="tts">🎙️ 3. Đọc Vào Video & TTS</button>
       <button type="button" class="ws-btn" data-ws="splicer">🎞️ 4. Cắt Ghép Video</button>
-      <button type="button" class="ws-btn" data-ws="editor">✂️ 5. Edit • TikTok/FB • Tách Giọng</button>
+      <button type="button" class="ws-btn" data-ws="editor">✂️ 5. Lật/Xoay • Gắn Logo/Ảnh • Edit</button>
       <button type="button" class="ws-btn" data-ws="creator">🎬 6. Tạo Phim AI & Nữ Nhảy</button>
       <button type="button" class="ws-btn" data-ws="livepub">📡 7. Live • Đăng Kênh • Telegram</button>
       <button type="button" class="ws-btn" data-ws="vault">📂 8. Kho Tệp Máy Mac</button>
@@ -220,12 +220,53 @@
           <div class="lang-chips" id="extraSubChips"></div>
         </div>
 
+        <!-- THANH LẬT VIDEO, XOAY VIDEO & THÊM LOGO ẢNH NGAY KHI DỊCH / LÀM SUB -->
+        <div class="subpanel" style="margin-top:12px;margin-bottom:10px;border-color:rgba(56,189,248,0.42);">
+          <h4>🪞 Lật Video • 🔄 Xoay Video • 🏷️ Thêm Logo Ảnh Khi Dịch & Gắn Sub</h4>
+          <div class="quick-row-4" style="margin-top:8px;">
+            <div class="form-group checkbox-stack" style="justify-content:center;">
+              <label class="check-item"><input type="checkbox" id="mirrorFlipCheck" /><span>↔️ Lật Ngang (Mirror)</span></label>
+              <label class="check-item"><input type="checkbox" id="trVertFlipCheck" /><span>↕️ Lật Dọc (Flip)</span></label>
+            </div>
+            <div class="form-group">
+              <label class="field-label">🔄 Xoay Video</label>
+              <select id="trRotateSelect">
+                <option value="0" selected>0° (Giữ nguyên hướng)</option>
+                <option value="90">↻ Xoay Phải 90°</option>
+                <option value="180">🔄 Xoay Ngược 180°</option>
+                <option value="270">↺ Xoay Trái 90° (270°)</option>
+              </select>
+            </div>
+            <div class="form-group">
+              <label class="field-label">🏷️ Chèn Ảnh Logo lên Video</label>
+              <div style="display:flex;gap:5px;align-items:center;">
+                <button type="button" class="btn-probe" id="trPickLogoBtn" style="padding:6px 10px;font-size:12px;flex:1;">➕ Chọn Ảnh Logo</button>
+                <input type="file" id="trLogoFileInput" accept="image/*" hidden />
+                <button type="button" class="btn-ghost-sm hidden" id="trClearLogoBtn">✖</button>
+              </div>
+              <div class="small-note" id="trLogoNameLbl" style="color:#6ee7b7;margin-top:3px;"></div>
+            </div>
+            <div class="form-group">
+              <label class="field-label">Vị trí & Cỡ Logo (<span id="trLogoScaleLbl">15%</span>)</label>
+              <div class="clip-range-pair">
+                <select id="trLogoPosSelect">
+                  <option value="top_right" selected>↗ Trên phải</option>
+                  <option value="top_left">↖ Trên trái</option>
+                  <option value="bottom_right">↘ Dưới phải</option>
+                  <option value="bottom_left">↙ Dưới trái</option>
+                  <option value="center">🎯 Giữa</option>
+                </select>
+                <input type="range" id="trLogoScaleRange" min="5" max="45" value="15" />
+              </div>
+            </div>
+          </div>
+        </div>
+
         <details class="advanced-panel">
-          <summary>⚙️ Đóng dấu Watermark, Lật gương, Whisper & AI API Key...</summary>
+          <summary>⚙️ Chữ Watermark, Phụ đề Song ngữ, Whisper & AI API Key...</summary>
           <div class="advanced-grid">
-            <div class="form-group"><label class="field-label">🏷️ Watermark góc phải</label><input type="text" id="watermarkInput" placeholder="@TenKenhCuaBan" /></div>
+            <div class="form-group"><label class="field-label">🏷️ Chữ Watermark góc phải</label><input type="text" id="watermarkInput" placeholder="@TenKenhCuaBan" /></div>
             <div class="form-group checkbox-stack">
-              <label class="check-item"><input type="checkbox" id="mirrorFlipCheck" /><span>🪞 Lật gương khung hình</span></label>
               <label class="check-item"><input type="checkbox" id="colorBoostCheck" /><span>✨ Tăng tươi màu</span></label>
               <label class="check-item"><input type="checkbox" id="bilingualCheck" /><span>📖 Phụ đề Song ngữ</span></label>
               <label class="check-item"><input type="checkbox" id="preferCcCheck" checked /><span>⚡ Ưu tiên lấy Sub CC gốc</span></label>
@@ -766,6 +807,26 @@
                 </label>
               </div>
 
+              <!-- ĐÓNG DẤU ẢNH LOGO LÊN TOÀN BỘ VIDEO CẮT GHÉP -->
+              <div style="margin-top:10px;padding:10px;border-radius:10px;background:rgba(56,189,248,0.06);border:1px solid rgba(56,189,248,0.28);">
+                <label class="field-label">🏷️ Thêm Ảnh Logo Đóng Dấu Xuyên Suốt Video Ghép (Tuỳ chọn)</label>
+                <div style="display:flex;gap:7px;flex-wrap:wrap;align-items:center;margin-top:6px;">
+                  <button type="button" class="btn-probe" id="spPickLogoBtn" style="padding:6px 11px;font-size:12px;">➕ Tải Ảnh Logo</button>
+                  <input type="file" id="spLogoFileInput" accept="image/*" hidden />
+                  <select id="spLogoPosSelect" style="max-width:135px;">
+                    <option value="top_right" selected>↗ Trên phải</option>
+                    <option value="top_left">↖ Trên trái</option>
+                    <option value="bottom_right">↘ Dưới phải</option>
+                    <option value="bottom_left">↙ Dưới trái</option>
+                    <option value="center">🎯 Chính giữa</option>
+                  </select>
+                  <span class="small-note">Cỡ: <strong id="spLogoScaleLbl">15%</strong></span>
+                  <input type="range" id="spLogoScaleRange" min="5" max="45" value="15" style="width:90px;" />
+                  <button type="button" class="btn-ghost-sm hidden" id="spClearLogoBtn">✖ Bỏ Logo</button>
+                </div>
+                <div class="small-note" id="spLogoNameLbl" style="color:#6ee7b7;margin-top:4px;"></div>
+              </div>
+
               <button type="button" class="btn-primary" id="spRunMergeBtn" style="margin-top:12px;">
                 🎬 Cắt & Ghép Nối Xuất Video Hoàn Chỉnh (Có Thanh %) Ngay
               </button>
@@ -912,6 +973,17 @@
               <div id="edFrameBotPreviewLbl" class="hidden" style="position:absolute;bottom:8px;left:50%;transform:translateX(-50%);z-index:6;padding:3px 14px;border-radius:99px;background:rgba(15,23,42,0.88);border:1px solid rgba(255,255,255,0.35);color:#e2e8f0;font-size:11.5px;font-weight:600;pointer-events:none;white-space:nowrap;"></div>
             </div>
 
+            <!-- THANH NHANH NỔI BẬT NGAY DƯỚI VIDEO: LẬT NGANG/DỌC • XOAY TRÁI/PHẢI/180° • CHÈN LOGO ẢNH -->
+            <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin-top:8px;padding:9px 10px;border-radius:11px;background:rgba(14,30,56,0.9);border:1.5px solid rgba(56,189,248,0.45);">
+              <button type="button" class="tool-pill" id="edQuickMirrorBtn" title="Lật gương trái ↔ phải">↔️ Lật Ngang</button>
+              <button type="button" class="tool-pill" id="edQuickVFlipBtn" title="Lật ngược trên ↕ dưới">↕️ Lật Dọc</button>
+              <button type="button" class="tool-pill" id="edQuickRotLeftBtn" title="Xoay ngược kim đồng hồ 90°">↺ Xoay Trái 90°</button>
+              <button type="button" class="tool-pill" id="edQuickRotRightBtn" title="Xoay thuận kim đồng hồ 90°">↻ Xoay Phải 90°</button>
+              <button type="button" class="tool-pill" id="edQuickRot180Btn" title="Xoay lộn ngược 180°">🔄 Xoay 180°</button>
+              <button type="button" class="btn-probe" id="edQuickAddLogoBtn" style="padding:6px 11px;font-size:12px;border-color:#34d399;color:#a7f3d0;">➕ Thêm Logo / Ảnh Vào Video</button>
+              <button type="button" class="btn-save-dl" id="edQuickExportNowBtn" style="padding:6px 12px;font-size:12px;margin-left:auto;">⚡ Xuất Lưu Ngay</button>
+            </div>
+
             <!-- CHỌN CÔNG CỤ THAO TÁC TRÊN MẶT VIDEO -->
             <div class="tool-mode-bar" id="edCanvasToolBar">
               <button type="button" class="tool-pill active" data-etool="blur">🌫️ Khoanh Vùng Làm Mờ (Blur)</button>
@@ -962,9 +1034,9 @@
           <div class="editor-controls-col">
             <!-- 1. THÊM & TUỲ CHỈNH ĐA LOGO TRÊN VIDEO -->
             <div class="subpanel">
-              <h4>🏷️ Thêm Logo Vào Video (Tuỳ Chỉnh Vị Trí Bất Kỳ • Sửa / Đổi / Xoá Nếu Gắn Sai)</h4>
+              <h4>🏷️ Thêm Đa Lớp Logo & Hình Ảnh Vào Video (Kéo Thả Tự Do • Xoay Ảnh • Hẹn Giờ Hiện/Ẩn • Xoá Nền AI)</h4>
               <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px;">
-                <button type="button" class="btn-probe" id="edAddLogoBtn" style="flex:1;">➕ Tải Ảnh Logo Mới (PNG/JPG/WebP) Lên Video</button>
+                <button type="button" class="btn-probe" id="edAddLogoBtn" style="flex:1;">➕ Tải Logo / Hình Ảnh Mới (PNG/JPG/WebP) Lên Video</button>
                 <input type="file" id="edLogoFileInput" accept="image/*" hidden />
                 <button type="button" class="btn-ghost-sm" id="edRemoveLogoBgBtn" disabled style="color:#6ee7b7;border-color:#34d399;" title="GitHub: danielgatis/rembg — Tự xoá phông trắng/màu của Logo thành trong suốt!">🪄 Xoá Nền Logo AI (Rembg)</button>
                 <button type="button" class="btn-ghost-sm" id="edReplaceLogoBtn" disabled>🔄 Đổi ảnh Logo</button>
@@ -983,12 +1055,23 @@
                 </div>
                 <div class="grid-2-gap">
                   <div class="form-group">
-                    <label class="field-label">Cỡ Logo: <strong id="edLogoScaleLabel">16%</strong></label>
-                    <input type="range" id="edLogoScaleRange" min="4" max="55" value="16" />
+                    <label class="field-label">Cỡ Logo / Ảnh: <strong id="edLogoScaleLabel">16%</strong></label>
+                    <input type="range" id="edLogoScaleRange" min="4" max="80" value="16" />
                   </div>
                   <div class="form-group">
                     <label class="field-label">Độ rõ (Opacity): <strong id="edLogoOpacityLbl">95%</strong></label>
                     <input type="range" id="edLogoOpacityRange" min="15" max="100" value="95" />
+                  </div>
+                  <div class="form-group">
+                    <label class="field-label">🔄 Xoay góc Ảnh/Logo: <strong id="edLogoRotLbl">0°</strong></label>
+                    <input type="range" id="edLogoRotRange" min="-180" max="180" value="0" />
+                  </div>
+                  <div class="form-group">
+                    <label class="field-label">⏱️ Hẹn giờ hiện (Từ → Đến giây, 0 = suốt video)</label>
+                    <div class="clip-range-pair">
+                      <input type="number" step="0.5" min="0" id="edLogoStartSecInput" value="0" placeholder="Từ 0s" />
+                      <input type="number" step="0.5" min="0" id="edLogoEndSecInput" value="0" placeholder="0 = suốt video" />
+                    </div>
                   </div>
                 </div>
               </div>
@@ -1136,7 +1219,12 @@
               <div style="display:flex;gap:7px;flex-wrap:wrap;margin-top:8px;">
                 <button type="button" class="tool-pill" id="edMirrorBtn">↔️ Lật Ngang (Mirror)</button>
                 <button type="button" class="tool-pill" id="edVertFlipBtn">↕️ Lật Dọc (Flip)</button>
-                <button type="button" class="tool-pill" id="edRotateBtn">🔄 Xoay Góc (0°)</button>
+                <button type="button" class="tool-pill" id="edRotateBtn">🔄 Xoay Góc Vuông (0°)</button>
+                <button type="button" class="btn-ghost-sm" id="edResetAngleBtn">↺ Về thẳng 0°</button>
+              </div>
+              <div class="form-group" style="margin-top:8px;">
+                <label class="field-label">📐 Xoay Nghiêng Tự Do Cân Đường Chân Trời / Lách Quét: <strong id="edFreeAngleLbl">0.0°</strong></label>
+                <input type="range" id="edFreeAngleRange" min="-45" max="45" step="0.5" value="0" />
               </div>
 
               <div class="grid-2-gap" style="margin-top:10px;">
@@ -2036,6 +2124,6 @@
     </div>
   </div>
 
-  <script src="/app.js?v=7.1"></script>
+  <script src="/app.js?v=7.2"></script>
 </body>
 </html>

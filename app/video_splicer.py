@@ -155,6 +155,8 @@ class SpliceClipItem(BaseModel):
     volume: float = Field(default=1.0, ge=0.0, le=2.5)
     muted: bool = False
     mirror: bool = False
+    vertical_flip: bool = False
+    rotate_deg: Literal[0, 90, 180, 270] = 0
 
 
 class SplicerRenderRequest(BaseModel):
@@ -178,6 +180,10 @@ class SplicerRenderRequest(BaseModel):
     bgm_path: str = ""
     bgm_volume: float = Field(default=0.35, ge=0.0, le=2.0)
     normalize_audio: bool = True
+    logo_path: str = ""
+    logo_position: Literal["top_right", "top_left", "bottom_right", "bottom_left", "center"] = "top_right"
+    logo_scale_pct: int = Field(default=15, ge=3, le=60)
+    logo_opacity: float = Field(default=0.92, ge=0.1, le=1.0)
 
 
 class BatchSplitRequest(BaseModel):
@@ -246,10 +252,20 @@ def _build_video_fit_filter(
     fit_mode: str,
     mirror: bool,
     speed: float,
+    vertical_flip: bool = False,
+    rotate_deg: int = 0,
 ) -> str:
     ops: list[str] = []
+    if rotate_deg == 90:
+        ops.append("transpose=1")
+    elif rotate_deg == 180:
+        ops.append("transpose=1,transpose=1")
+    elif rotate_deg == 270:
+        ops.append("transpose=2")
     if mirror:
         ops.append("hflip")
+    if vertical_flip:
+        ops.append("vflip")
     if abs(speed - 1.0) > 0.01:
         ops.append(f"setpts={1.0 / speed:.5f}*PTS")
 
@@ -297,7 +313,7 @@ def _build_atempo_chain(speed: float) -> str:
 def _can_use_fast_lossless(req: SplicerRenderRequest, metas: list[dict[str, object]]) -> bool:
     if req.engine_mode == "pro_normalized":
         return False
-    if req.transition != "none" or bool(req.bgm_path.strip()):
+    if req.transition != "none" or bool(req.bgm_path.strip()) or bool(req.logo_path.strip()):
         return False
     if req.engine_mode == "auto_smart":
         # Only use stream-copy automatically when user requested original aspect & single or identical H.264 streams without sub-second speed/volume edits
@@ -306,7 +322,7 @@ def _can_use_fast_lossless(req: SplicerRenderRequest, metas: list[dict[str, obje
     for c, m in zip(req.clips, metas):
         if m.get("is_image"):
             return False
-        if abs(c.speed - 1.0) > 0.01 or abs(c.volume - 1.0) > 0.01 or c.muted or c.mirror:
+        if abs(c.speed - 1.0) > 0.01 or abs(c.volume - 1.0) > 0.01 or c.muted or c.mirror or c.vertical_flip or c.rotate_deg != 0:
             return False
     if len(metas) > 1:
         ref = (metas[0].get("width"), metas[0].get("height"), metas[0].get("vcodec"), metas[0].get("has_audio"))
@@ -518,7 +534,7 @@ def execute_splicer_job(
 
         if is_img:
             dur = max(0.5, float(clip.image_duration or 4.0))
-            v_flt = _build_video_fit_filter(out_w, out_h, req.fit_mode, clip.mirror, 1.0)
+            v_flt = _build_video_fit_filter(out_w, out_h, req.fit_mode, clip.mirror, 1.0, clip.vertical_flip, clip.rotate_deg)
             cmd = [
                 ffmpeg, "-y", "-threads", "0",
                 "-loop", "1", "-t", f"{dur:.3f}", "-i", str(src),
@@ -558,7 +574,7 @@ def execute_splicer_job(
         spd = max(0.25, min(4.0, float(clip.speed or 1.0)))
         out_seg_dur = max(0.25, raw_dur / spd)
 
-        v_flt = _build_video_fit_filter(out_w, out_h, req.fit_mode, clip.mirror, spd)
+        v_flt = _build_video_fit_filter(out_w, out_h, req.fit_mode, clip.mirror, spd, clip.vertical_flip, clip.rotate_deg)
         has_aud = bool(meta.get("has_audio")) and not clip.muted and clip.volume > 0.001
 
         seek_args = ["-ss", f"{st:.3f}", "-t", f"{raw_dur:.3f}", "-i", str(src)]
@@ -629,15 +645,42 @@ def execute_splicer_job(
         cancel_event=cancel_event,
     )
 
+    # Stage 2B: Optional Persistent Image Logo Stamp Across Merged Video
+    cur_master = joined_mp4
+    if req.logo_path and Path(req.logo_path).exists():
+        progress_cb(95, "🏷️ Đang đóng dấu Ảnh Logo lên toàn video cắt ghép...")
+        logo_stamped = work_dir / "joined_with_logo.mp4"
+        lw = max(32, int(round(out_w * req.logo_scale_pct / 100.0)))
+        pos_map = {
+            "top_right": "W-w-28:28",
+            "top_left": "28:28",
+            "bottom_right": "W-w-28:H-h-36",
+            "bottom_left": "28:H-h-36",
+            "center": "(W-w)/2:(H-h)/2",
+        }
+        ov_xy = pos_map.get(req.logo_position, "W-w-28:28")
+        run_cmd([
+            ffmpeg, "-y", "-threads", "0",
+            "-i", str(cur_master),
+            "-i", str(Path(req.logo_path)),
+            "-filter_complex",
+            f"[1:v]scale={lw}:-1,format=rgba,colorchannelmixer=aa={req.logo_opacity:.2f}[lg];"
+            f"[0:v][lg]overlay={ov_xy}:format=auto,format=yuv420p[vlg]",
+            "-map", "[vlg]", "-map", "0:a:0",
+            *v_enc, "-c:a", "copy", "-movflags", "+faststart",
+            str(logo_stamped),
+        ])
+        cur_master = logo_stamped
+
     # Stage 3: Optional Global Background Music Mix (0 video re-encode!)
-    final_mp4 = joined_mp4
+    final_mp4 = cur_master
     if req.bgm_path and Path(req.bgm_path).exists():
-        progress_cb(96, "🎵 Đang hoà trộn nhạc nền xuyên suốt toàn video...")
+        progress_cb(97, "🎵 Đang hoà trộn nhạc nền xuyên suốt toàn video...")
         bgm_mixed = work_dir / "joined_with_bgm.mp4"
         bv = max(0.02, min(2.0, float(req.bgm_volume)))
         run_cmd([
             ffmpeg, "-y", "-threads", "0",
-            "-i", str(joined_mp4),
+            "-i", str(cur_master),
             "-stream_loop", "-1", "-i", str(Path(req.bgm_path)),
             "-filter_complex",
             f"[1:a]volume={bv:.3f},aresample=44100[bgm];"

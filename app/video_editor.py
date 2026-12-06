@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import math
 from pathlib import Path
 import threading
 import time
@@ -224,6 +225,7 @@ def _has_any_visual_change(opts: VideoEditOptions, has_logos: bool, has_bg_img: 
             opts.sharpness > 0,
             opts.vignette,
             opts.fade_in_out,
+            abs(opts.free_angle) >= 0.2,
             abs(opts.speed - 1.0) > 0.02,
             bool(opts.brand_text.strip()),
             bool(opts.top_hook_banner.strip()),
@@ -371,6 +373,15 @@ def process_video_edit(
         fc.append(f"{v_cur}vflip{vn}")
         v_cur = vn
 
+    if abs(opts.free_angle) >= 0.2:
+        rad = opts.free_angle * math.pi / 180.0
+        zoom = 1.0 + abs(math.sin(2.0 * rad)) * 0.16
+        zw = max(64, int(round(cur_w * zoom)) // 2 * 2)
+        zh = max(64, int(round(cur_h * zoom)) // 2 * 2)
+        vn = _next_v()
+        fc.append(f"{v_cur}scale={zw}:{zh}:flags=lanczos,rotate={rad:.5f}:ow={cur_w}:oh={cur_h}:c=black@1:bilinear=1{vn}")
+        v_cur = vn
+
     # 2. Custom Blur / Mosaic / Delogo / Solid Cover Regions (up to 15 regions!)
     for reg in opts.erase_regions[:15]:
         bx, by, bw, bh = _clamp_box(reg, cur_w, cur_h)
@@ -492,17 +503,24 @@ def process_video_edit(
         fc.append(f"{v_cur}vignette=PI/4.5{vn}")
         v_cur = vn
 
-    # 5. Overlay all draggable Logo Layers in exact visual coordinate space (preserving vibrant logo colors!)
+    # 5. Overlay all draggable Logo / Image Layers in exact visual coordinate space (supports rotation & timed display!)
     for inp_idx, lyr in logo_input_indices:
         lw = max(24, int(round(cur_w * lyr.scale_pct / 100.0)))
         px = max(0, min(cur_w - 8, int(round(lyr.x * cur_w))))
         py = max(0, min(cur_h - 8, int(round(lyr.y * cur_h))))
         v_lg = _next_v()
         vn = _next_v()
+        rot_part = ""
+        if abs(int(lyr.rotate_deg)) >= 1:
+            l_rad = float(lyr.rotate_deg) * math.pi / 180.0
+            rot_part = f",rotate={l_rad:.5f}:c=none:ow='rotw({l_rad:.5f})':oh='roth({l_rad:.5f})'"
+        enable_part = ""
+        if lyr.end_sec > lyr.start_sec + 0.05:
+            enable_part = f":enable='between(t,{lyr.start_sec:.2f},{lyr.end_sec:.2f})'"
         fc.append(
             f"[{inp_idx}:v]scale={lw}:-1,format=rgba,"
-            f"colorchannelmixer=aa={lyr.opacity:.2f}{v_lg};"
-            f"{v_cur}{v_lg}overlay={px}:{py}:format=auto,format=yuv420p{vn}"
+            f"colorchannelmixer=aa={lyr.opacity:.2f}{rot_part}{v_lg};"
+            f"{v_cur}{v_lg}overlay={px}:{py}:format=auto{enable_part},format=yuv420p{vn}"
         )
         v_cur = vn
 

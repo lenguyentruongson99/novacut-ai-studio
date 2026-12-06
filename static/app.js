@@ -35,6 +35,9 @@
     edMirror: false,
     edVertFlip: false,
     edRotate: 0,
+    edFreeAngle: 0.0,
+    trUploadedLogoPath: "",
+    spUploadedLogoPath: "",
     edUndoStack: [],
     edRedoStack: [],
     edRenderHistory: [], // [{label, videoPath, streamUrl, downloadUrl}]
@@ -950,6 +953,35 @@
     document.getElementById("apiBaseUrlGroup").classList.toggle("hidden", e.target.value !== "openai");
   });
 
+  const trLogoFileInput = document.getElementById("trLogoFileInput");
+  document.getElementById("trPickLogoBtn").addEventListener("click", () => trLogoFileInput.click());
+  trLogoFileInput.addEventListener("change", async () => {
+    const f = trLogoFileInput.files?.[0];
+    if (!f) return;
+    try {
+      const fd = new FormData();
+      fd.append("logo", f);
+      const r = await fetch("/api/editor/upload-logo", { method: "POST", body: fd });
+      const d = await r.json();
+      if (!r.ok) throw new Error(parseApiError(d));
+      state.trUploadedLogoPath = d.logo_path;
+      document.getElementById("trLogoNameLbl").textContent = `✓ Đã chọn: ${f.name}`;
+      document.getElementById("trClearLogoBtn").classList.remove("hidden");
+    } catch (err) {
+      showAppToast(err.message, true);
+    } finally {
+      trLogoFileInput.value = "";
+    }
+  });
+  document.getElementById("trClearLogoBtn").addEventListener("click", () => {
+    state.trUploadedLogoPath = "";
+    document.getElementById("trLogoNameLbl").textContent = "";
+    document.getElementById("trClearLogoBtn").classList.add("hidden");
+  });
+  document.getElementById("trLogoScaleRange").addEventListener("input", (e) => {
+    document.getElementById("trLogoScaleLbl").textContent = `${e.target.value}%`;
+  });
+
   function collectTranslateOptions() {
     const checkedMode = document.querySelector("input[name='outputMode']:checked");
     const tgt = targetLangSelect.value || "vi";
@@ -976,6 +1008,11 @@
       target_aspect: document.getElementById("targetAspectSelect").value,
       watermark_text: document.getElementById("watermarkInput").value.trim(),
       mirror_flip: document.getElementById("mirrorFlipCheck").checked,
+      vertical_flip: document.getElementById("trVertFlipCheck").checked,
+      rotate_deg: parseInt(document.getElementById("trRotateSelect").value || "0", 10),
+      logo_path: state.trUploadedLogoPath || "",
+      logo_position: document.getElementById("trLogoPosSelect").value,
+      logo_scale_pct: parseInt(document.getElementById("trLogoScaleRange").value || "15", 10),
       color_boost: document.getElementById("colorBoostCheck").checked,
     };
   }
@@ -1750,6 +1787,7 @@
         edMirror: state.edMirror,
         edVertFlip: state.edVertFlip,
         edRotate: state.edRotate,
+        edFreeAngle: state.edFreeAngle || 0,
         speed: document.getElementById("edSpeedRange").value,
         trimStart: document.getElementById("edTrimStart").value,
         trimEnd: document.getElementById("edTrimEnd").value,
@@ -1811,6 +1849,9 @@
     state.edMirror = !!snap.edMirror;
     state.edVertFlip = !!snap.edVertFlip;
     state.edRotate = snap.edRotate || 0;
+    state.edFreeAngle = snap.edFreeAngle || 0;
+    document.getElementById("edFreeAngleRange").value = state.edFreeAngle;
+    document.getElementById("edFreeAngleLbl").textContent = `${Number(state.edFreeAngle).toFixed(1)}°`;
 
     document.getElementById("edSpeedRange").value = snap.speed || "100";
     document.getElementById("edSpeedLabel").textContent = `${(parseInt(snap.speed || "100", 10) / 100).toFixed(2)}x`;
@@ -1947,6 +1988,9 @@
     state.edMirror = false;
     state.edVertFlip = false;
     state.edRotate = 0;
+    state.edFreeAngle = 0;
+    document.getElementById("edFreeAngleRange").value = "0";
+    document.getElementById("edFreeAngleLbl").textContent = "0.0°";
     document.getElementById("edSpeedRange").value = "100";
     document.getElementById("edSpeedLabel").textContent = "1.00x";
     document.getElementById("edTrimStart").value = "";
@@ -2047,8 +2091,13 @@
   function updateFlipPreviewUI() {
     document.getElementById("edMirrorBtn").classList.toggle("active", state.edMirror);
     document.getElementById("edVertFlipBtn").classList.toggle("active", state.edVertFlip);
-    document.getElementById("edRotateBtn").textContent = `🔄 Xoay Góc (${state.edRotate}°)`;
+    document.getElementById("edRotateBtn").textContent = `🔄 Xoay Góc Vuông (${state.edRotate}°)`;
     document.getElementById("edRotateBtn").classList.toggle("active", state.edRotate !== 0);
+    document.getElementById("edQuickMirrorBtn").classList.toggle("active", state.edMirror);
+    document.getElementById("edQuickVFlipBtn").classList.toggle("active", state.edVertFlip);
+    document.getElementById("edQuickRotLeftBtn").classList.toggle("active", state.edRotate === 270);
+    document.getElementById("edQuickRotRightBtn").classList.toggle("active", state.edRotate === 90);
+    document.getElementById("edQuickRot180Btn").classList.toggle("active", state.edRotate === 180);
 
     const aspect = document.getElementById("edAspectSelect").value;
     const fStyle = document.getElementById("edFrameStyleSelect").value;
@@ -2073,7 +2122,8 @@
     else if (posMode === "left_focus") tx = -slack;
     else if (posMode === "right_focus") tx = slack;
 
-    edPreviewVideo.style.transform = `translate(${tx.toFixed(1)}%, ${ty.toFixed(1)}%) scale(${sx.toFixed(3)}, ${sy.toFixed(3)}) rotate(${state.edRotate}deg)`;
+    const totalRot = (state.edRotate || 0) + (state.edFreeAngle || 0);
+    edPreviewVideo.style.transform = `translate(${tx.toFixed(1)}%, ${ty.toFixed(1)}%) scale(${sx.toFixed(3)}, ${sy.toFixed(3)}) rotate(${totalRot.toFixed(1)}deg)`;
     edPreviewVideo.style.borderRadius = cornerPx > 0 ? `${Math.round(cornerPx * 0.55)}px` : "0px";
 
     const hasMargin = vScale < 0.99 || aspect !== "original" || topTxt || botTxt;
@@ -2302,6 +2352,41 @@
     state.edRotate = (state.edRotate + 90) % 360;
     updateFlipPreviewUI();
   });
+  document.getElementById("edResetAngleBtn").addEventListener("click", () => {
+    pushEditorUndo();
+    state.edRotate = 0;
+    state.edFreeAngle = 0;
+    document.getElementById("edFreeAngleRange").value = "0";
+    document.getElementById("edFreeAngleLbl").textContent = "0.0°";
+    updateFlipPreviewUI();
+  });
+  document.getElementById("edFreeAngleRange").addEventListener("change", pushEditorUndo);
+  document.getElementById("edFreeAngleRange").addEventListener("input", (e) => {
+    state.edFreeAngle = parseFloat(e.target.value) || 0;
+    document.getElementById("edFreeAngleLbl").textContent = `${state.edFreeAngle.toFixed(1)}°`;
+    updateFlipPreviewUI();
+  });
+
+  // Prominent Quick Bar directly under Video Player
+  document.getElementById("edQuickMirrorBtn").addEventListener("click", () => document.getElementById("edMirrorBtn").click());
+  document.getElementById("edQuickVFlipBtn").addEventListener("click", () => document.getElementById("edVertFlipBtn").click());
+  document.getElementById("edQuickRotLeftBtn").addEventListener("click", () => {
+    pushEditorUndo();
+    state.edRotate = (state.edRotate + 270) % 360;
+    updateFlipPreviewUI();
+  });
+  document.getElementById("edQuickRotRightBtn").addEventListener("click", () => {
+    pushEditorUndo();
+    state.edRotate = (state.edRotate + 90) % 360;
+    updateFlipPreviewUI();
+  });
+  document.getElementById("edQuickRot180Btn").addEventListener("click", () => {
+    pushEditorUndo();
+    state.edRotate = (state.edRotate + 180) % 360;
+    updateFlipPreviewUI();
+  });
+  document.getElementById("edQuickAddLogoBtn").addEventListener("click", () => document.getElementById("edAddLogoBtn").click());
+  document.getElementById("edQuickExportNowBtn").addEventListener("click", () => document.getElementById("runEditBtn").click());
 
   // Live Color Grading & Black-and-White Preview directly on HTML5 Video!
   function updateLiveVideoFilterPreview() {
@@ -2795,6 +2880,9 @@
         y: Math.min(0.82, 0.04 + offset),
         scale_pct: parseInt(document.getElementById("edLogoScaleRange").value, 10) || 16,
         opacity: (parseInt(document.getElementById("edLogoOpacityRange").value, 10) || 95) / 100.0,
+        rotate_deg: 0,
+        start_sec: 0,
+        end_sec: 0,
       };
       state.logoLayers.push(layer);
       state.selectedItem = { kind: "logo", id };
@@ -2872,6 +2960,27 @@
     }
   });
 
+  document.getElementById("edLogoRotRange").addEventListener("change", pushEditorUndo);
+  document.getElementById("edLogoRotRange").addEventListener("input", (e) => {
+    const v = parseInt(e.target.value, 10) || 0;
+    document.getElementById("edLogoRotLbl").textContent = `${v}°`;
+    if (state.selectedItem?.kind === "logo") {
+      const lyr = state.logoLayers.find((x) => x.id === state.selectedItem.id);
+      if (lyr) { lyr.rotate_deg = v; drawEditorCanvas(); }
+    }
+  });
+
+  const _syncLogoTimeRange = () => {
+    if (state.selectedItem?.kind !== "logo") return;
+    const lyr = state.logoLayers.find((x) => x.id === state.selectedItem.id);
+    if (!lyr) return;
+    pushEditorUndo();
+    lyr.start_sec = Math.max(0, parseFloat(document.getElementById("edLogoStartSecInput").value) || 0);
+    lyr.end_sec = Math.max(0, parseFloat(document.getElementById("edLogoEndSecInput").value) || 0);
+  };
+  document.getElementById("edLogoStartSecInput").addEventListener("change", _syncLogoTimeRange);
+  document.getElementById("edLogoEndSecInput").addEventListener("change", _syncLogoTimeRange);
+
   document.getElementById("edBlurStrengthRange").addEventListener("change", pushEditorUndo);
   document.getElementById("edBlurStrengthRange").addEventListener("input", (e) => {
     const v = parseInt(e.target.value, 10);
@@ -2926,6 +3035,10 @@
         const op = Math.round(lyr.opacity * 100);
         document.getElementById("edLogoOpacityRange").value = op;
         document.getElementById("edLogoOpacityLbl").textContent = `${op}%`;
+        document.getElementById("edLogoRotRange").value = lyr.rotate_deg || 0;
+        document.getElementById("edLogoRotLbl").textContent = `${lyr.rotate_deg || 0}°`;
+        document.getElementById("edLogoStartSecInput").value = lyr.start_sec || 0;
+        document.getElementById("edLogoEndSecInput").value = lyr.end_sec || 0;
       }
     } else {
       repBtn.disabled = true;
@@ -3139,6 +3252,11 @@
 
       ctx.save();
       ctx.globalAlpha = lyr.opacity;
+      if (lyr.rotate_deg) {
+        ctx.translate(lx + lw / 2, ly + lh / 2);
+        ctx.rotate((lyr.rotate_deg * Math.PI) / 180.0);
+        ctx.translate(-(lx + lw / 2), -(ly + lh / 2));
+      }
       if (lyr.imgObj && lyr.imgObj.complete && lyr.imgObj.naturalWidth) {
         ctx.drawImage(lyr.imgObj, lx, ly, lw, lh);
       } else {
@@ -3368,6 +3486,9 @@
     state.edMirror = false;
     state.edVertFlip = false;
     state.edRotate = 0;
+    state.edFreeAngle = 0;
+    document.getElementById("edFreeAngleRange").value = "0";
+    document.getElementById("edFreeAngleLbl").textContent = "0.0°";
     updateFlipPreviewUI();
     renderLayersList();
     drawEditorCanvas();
@@ -3389,6 +3510,7 @@
       crop_top_pct: parseInt(document.getElementById("edCropTop").value || "0", 10),
       crop_bottom_pct: parseInt(document.getElementById("edCropBot").value || "0", 10),
       rotate: state.edRotate,
+      free_angle: state.edFreeAngle || 0,
       mirror_flip: state.edMirror,
       vertical_flip: state.edVertFlip,
       aspect_mode: document.getElementById("edAspectSelect").value,
@@ -3427,6 +3549,9 @@
         y: l.y,
         scale_pct: l.scale_pct,
         opacity: l.opacity,
+        rotate_deg: l.rotate_deg || 0,
+        start_sec: l.start_sec || 0,
+        end_sec: l.end_sec || 0,
       })),
       brand_text: document.getElementById("edBrandTextInput").value.trim(),
       top_hook_banner: document.getElementById("edTopHookInput").value.trim(),
@@ -4697,6 +4822,8 @@
       volume: 1.0,
       muted: false,
       mirror: false,
+      vertical_flip: false,
+      rotate_deg: 0,
     };
   }
 
@@ -4815,9 +4942,20 @@
                    </div>
                    <div><label class="small-note">🔊 Âm lượng (%)</label><input type="number" min="0" max="200" step="10" class="sp-c-vol" value="${Math.round((cl.muted ? 0 : cl.volume) * 100)}" /></div>
                  </div>
-                 <div style="display:flex;gap:12px;margin-top:6px;flex-wrap:wrap;">
-                   <label class="check-item"><input type="checkbox" class="sp-c-mute" ${cl.muted ? "checked" : ""} /><span>🔇 Tắt tiếng đoạn này</span></label>
+                 <div style="display:flex;gap:10px;margin-top:6px;flex-wrap:wrap;align-items:center;">
+                   <label class="check-item"><input type="checkbox" class="sp-c-mute" ${cl.muted ? "checked" : ""} /><span>🔇 Tắt tiếng</span></label>
                    <label class="check-item"><input type="checkbox" class="sp-c-mirror" ${cl.mirror ? "checked" : ""} /><span>↔️ Lật ngang</span></label>
+                   <label class="check-item"><input type="checkbox" class="sp-c-vflip" ${cl.vertical_flip ? "checked" : ""} /><span>↕️ Lật dọc</span></label>
+                   <select class="sp-c-rot" style="max-width:125px;padding:3px 6px;font-size:11.5px;">
+                     ${[
+                       [0, "🔄 Xoay: 0°"],
+                       [90, "↻ Xoay Phải 90°"],
+                       [180, "🔄 Xoay 180°"],
+                       [270, "↺ Xoay Trái 90°"],
+                     ]
+                       .map(([deg, lbl]) => `<option value="${deg}" ${Number(cl.rotate_deg || 0) === deg ? "selected" : ""}>${lbl}</option>`)
+                       .join("")}
+                   </select>
                  </div>`
           }
         </div>
@@ -4869,6 +5007,20 @@
         mirrorChk.addEventListener("change", (e) => {
           pushSplicerUndo();
           cl.mirror = e.target.checked;
+        });
+      }
+      const vflipChk = card.querySelector(".sp-c-vflip");
+      if (vflipChk) {
+        vflipChk.addEventListener("change", (e) => {
+          pushSplicerUndo();
+          cl.vertical_flip = e.target.checked;
+        });
+      }
+      const rotSel = card.querySelector(".sp-c-rot");
+      if (rotSel) {
+        rotSel.addEventListener("change", (e) => {
+          pushSplicerUndo();
+          cl.rotate_deg = parseInt(e.target.value || "0", 10);
         });
       }
 
@@ -5357,6 +5509,36 @@
     state.spUploadedBgmPath = "";
   });
 
+  // Splicer Persistent Brand Logo Upload
+  const spLogoFileInput = document.getElementById("spLogoFileInput");
+  document.getElementById("spPickLogoBtn").addEventListener("click", () => spLogoFileInput.click());
+  spLogoFileInput.addEventListener("change", async () => {
+    const f = spLogoFileInput.files?.[0];
+    if (!f) return;
+    try {
+      const fd = new FormData();
+      fd.append("logo", f);
+      const r = await fetch("/api/editor/upload-logo", { method: "POST", body: fd });
+      const d = await r.json();
+      if (!r.ok) throw new Error(parseApiError(d));
+      state.spUploadedLogoPath = d.logo_path;
+      document.getElementById("spLogoNameLbl").textContent = `✓ Đã gắn Logo: ${f.name}`;
+      document.getElementById("spClearLogoBtn").classList.remove("hidden");
+    } catch (err) {
+      showAppToast(err.message, true);
+    } finally {
+      spLogoFileInput.value = "";
+    }
+  });
+  document.getElementById("spClearLogoBtn").addEventListener("click", () => {
+    state.spUploadedLogoPath = "";
+    document.getElementById("spLogoNameLbl").textContent = "";
+    document.getElementById("spClearLogoBtn").classList.add("hidden");
+  });
+  document.getElementById("spLogoScaleRange").addEventListener("input", (e) => {
+    document.getElementById("spLogoScaleLbl").textContent = `${e.target.value}%`;
+  });
+
   // Start Multi-Clip Render & Merge Job
   document.getElementById("spCancelJobBtn").addEventListener("click", async () => {
     if (!state.activeSpJobId) return;
@@ -5392,6 +5574,9 @@
         bgm_path: bgmPath,
         bgm_volume: parseInt(document.getElementById("spBgmVolRange").value, 10) / 100.0,
         normalize_audio: document.getElementById("spLoudnormCheck").checked,
+        logo_path: state.spUploadedLogoPath || "",
+        logo_position: document.getElementById("spLogoPosSelect").value,
+        logo_scale_pct: parseInt(document.getElementById("spLogoScaleRange").value || "15", 10),
         clips: state.spClips.map((c) => ({
           clip_id: c.id,
           path: c.path,
@@ -5403,6 +5588,8 @@
           volume: c.volume,
           muted: c.muted,
           mirror: c.mirror,
+          vertical_flip: Boolean(c.vertical_flip),
+          rotate_deg: c.rotate_deg || 0,
         })),
       };
 

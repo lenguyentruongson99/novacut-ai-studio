@@ -85,6 +85,12 @@ class JobOptions(BaseModel):
     target_aspect: TargetAspectType = "original"
     watermark_text: str = ""
     mirror_flip: bool = False
+    vertical_flip: bool = False
+    rotate_deg: Literal[0, 90, 180, 270] = 0
+    logo_path: str = ""
+    logo_position: Literal["top_right", "top_left", "bottom_right", "bottom_left", "center"] = "top_right"
+    logo_scale_pct: int = Field(default=15, ge=3, le=60)
+    logo_opacity: float = Field(default=0.92, ge=0.1, le=1.0)
     color_boost: bool = False
 
 
@@ -164,11 +170,14 @@ class EraseRegion(BaseModel):
 
 class LogoLayerItem(BaseModel):
     id: str = ""
-    logo_path: str = ""  # Server-side uploaded/vault logo path
+    logo_path: str = ""  # Server-side uploaded/vault logo or image path
     x: float = Field(default=0.80, ge=0.0, le=0.98)
     y: float = Field(default=0.04, ge=0.0, le=0.98)
-    scale_pct: int = Field(default=15, ge=3, le=65)
+    scale_pct: int = Field(default=15, ge=3, le=85)
     opacity: float = Field(default=0.94, ge=0.10, le=1.0)
+    rotate_deg: int = Field(default=0, ge=-180, le=180)
+    start_sec: float = Field(default=0.0, ge=0.0)
+    end_sec: float = Field(default=0.0, ge=0.0)  # 0 = show full video duration
 
 
 class VideoEditOptions(BaseModel):
@@ -179,6 +188,7 @@ class VideoEditOptions(BaseModel):
     crop_top_pct: int = Field(default=0, ge=0, le=25)
     crop_bottom_pct: int = Field(default=0, ge=0, le=25)
     rotate: Literal[0, 90, 180, 270] = 0
+    free_angle: float = Field(default=0.0, ge=-45.0, le=45.0)
     mirror_flip: bool = False
     vertical_flip: bool = False
     aspect_mode: Literal[

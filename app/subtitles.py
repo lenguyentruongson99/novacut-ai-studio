@@ -5,7 +5,7 @@ from pathlib import Path
 from typing import Callable, Optional
 
 from .config import SUBTITLE_THEME_MAP, TARGET_LANG_MAP, ensure_ffmpeg
-from .media_utils import ffmpeg_has_encoder, run_ffmpeg_with_progress
+from .media_utils import ffmpeg_has_encoder, get_media_info, run_ffmpeg_with_progress
 from .schemas import JobOptions, SegmentItem, SubtitleTrackInfo
 
 MAC_UNICODE_FONT_DIR = Path("/System/Library/Fonts/Supplemental")
@@ -230,6 +230,7 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
 
 
 def _needs_video_filter(options: JobOptions) -> bool:
+    has_logo = bool(options.logo_path and Path(options.logo_path).exists())
     return any(
         [
             options.output_mode in ("sub_only", "dub_and_sub"),
@@ -237,19 +238,41 @@ def _needs_video_filter(options: JobOptions) -> bool:
             options.target_aspect != "original",
             bool((options.watermark_text or "").strip()),
             options.mirror_flip,
+            options.vertical_flip,
+            options.rotate_deg != 0,
+            has_logo,
             options.color_boost,
         ]
     )
 
 
-def _build_video_filter_complex(options: JobOptions, ass_file: Optional[Path]) -> str:
+def _build_video_filter_complex(
+    options: JobOptions,
+    ass_file: Optional[Path],
+    logo_input_idx: Optional[int] = None,
+    ref_w: int = 1280,
+) -> str:
     chain: list[str] = []
     cur = "[0:v]"
 
-    # 1. Optional mirror flip (BEFORE any text/subtitle so text is never mirrored!)
+    # 1. Optional Rotate & Flip (BEFORE any logo/text/subtitle so logos & subtitles stay upright!)
+    if options.rotate_deg == 90:
+        chain.append(f"{cur}transpose=1[vrot]")
+        cur = "[vrot]"
+    elif options.rotate_deg == 180:
+        chain.append(f"{cur}transpose=1,transpose=1[vrot]")
+        cur = "[vrot]"
+    elif options.rotate_deg == 270:
+        chain.append(f"{cur}transpose=2[vrot]")
+        cur = "[vrot]"
+
     if options.mirror_flip:
         chain.append(f"{cur}hflip[vflip]")
         cur = "[vflip]"
+
+    if options.vertical_flip:
+        chain.append(f"{cur}vflip[vvflip]")
+        cur = "[vvflip]"
 
     # 2. Optional color enhancement
     if options.color_boost:
@@ -307,6 +330,23 @@ def _build_video_filter_complex(options: JobOptions, ass_file: Optional[Path]) -
             f"[vbg][vfg]overlay=(W-w)/2:(H-h)/2[vreframe]"
         )
         cur = "[vreframe]"
+
+    # 4B. Optional Image Logo Watermark Overlay
+    if logo_input_idx is not None:
+        lw = max(32, int(round(ref_w * options.logo_scale_pct / 100.0)))
+        pos_map = {
+            "top_right": "W-w-28:28",
+            "top_left": "28:28",
+            "bottom_right": "W-w-28:H-h-36",
+            "bottom_left": "28:H-h-36",
+            "center": "(W-w)/2:(H-h)/2",
+        }
+        ov_xy = pos_map.get(options.logo_position, "W-w-28:28")
+        chain.append(
+            f"[{logo_input_idx}:v]scale={lw}:-1,format=rgba,colorchannelmixer=aa={options.logo_opacity:.2f}[vlogo];"
+            f"{cur}[vlogo]overlay={ov_xy}:format=auto,format=yuv420p[vwmarked]"
+        )
+        cur = "[vwmarked]"
 
     # 5. Subtitles & Watermark via ASS + guaranteed even dimensions for universal H.264 playback
     if ass_file is not None and (
@@ -379,13 +419,29 @@ def render_final_video(
     if ffmpeg_has_encoder("h264_videotoolbox"):
         encoders_to_try = ["h264_videotoolbox", "libx264"]
 
-    fc = _build_video_filter_complex(options, ass_file)
+    info_src = get_media_info(source_video)
+    ref_w = int(info_src.get("height" if options.rotate_deg in (90, 270) else "width") or 1280)
+    if options.target_aspect.startswith("9:16") or options.target_aspect in ("1:1_blur", "4:5_blur", "2:3_blur"):
+        ref_w = 1080
+    elif options.target_aspect.startswith("16:9") or options.target_aspect == "21:9_blur":
+        ref_w = 1920
+
+    has_logo_img = bool(options.logo_path and Path(options.logo_path).exists())
+    logo_idx: Optional[int] = None
+    if has_logo_img:
+        logo_idx = 2 if (use_dub_audio and dubbed_wav is not None) else 1
+
+    fc = _build_video_filter_complex(options, ass_file, logo_input_idx=logo_idx, ref_w=ref_w)
 
     last_err = ""
     for enc in encoders_to_try:
         cmd = [ffmpeg, "-y", "-threads", "0", "-i", str(source_video)]
         if use_dub_audio and dubbed_wav is not None:
-            cmd += ["-i", str(dubbed_wav), "-filter_complex", fc, "-map", "[vout]", "-map", "1:a:0"]
+            cmd += ["-i", str(dubbed_wav)]
+        if has_logo_img:
+            cmd += ["-i", str(Path(options.logo_path))]
+        if use_dub_audio and dubbed_wav is not None:
+            cmd += ["-filter_complex", fc, "-map", "[vout]", "-map", "1:a:0"]
         else:
             cmd += ["-filter_complex", fc, "-map", "[vout]", "-map", "0:a?"]
 
