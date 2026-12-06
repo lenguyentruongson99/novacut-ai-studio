@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>NovaCut AI Studio — Tải 4K • Dịch Đa Ngữ • Giọng Đọc TTS • Edit Logo & Làm Mờ • Tạo Phim AI</title>
-  <link rel="stylesheet" href="/style.css?v=7.0" />
+  <link rel="stylesheet" href="/style.css?v=7.1" />
 </head>
 <body>
   <div class="bg-glow bg-glow-pink"></div>
@@ -1758,6 +1758,41 @@
             </div>
           </details>
 
+          <!-- BẢNG KẾT NỐI NHANH FACEBOOK LIVE 3 BƯỚC DỄ HIỂU (KHÔNG CẦN NHẬP MẬT KHẨU FB VÀO TOOL!) -->
+          <div class="subpanel" style="margin-bottom:12px;border-color:rgba(59,130,246,0.58);background:rgba(15,28,58,0.72);">
+            <h4 style="color:#93c5fd;">📘 Cách Phát Trực Tiếp Lên Nick Facebook / Fanpage Của Bạn (Không Cần Nhập Mật Khẩu — An Toàn 100%)</h4>
+            <div style="font-size:12.6px;color:#e2e8f0;line-height:1.55;margin-top:6px;">
+              💡 <strong>Cơ chế hoạt động (giống phần mềm OBS chuyên nghiệp):</strong> Bạn <strong>KHÔNG đăng nhập tài khoản FB vào tool</strong> (nhờ vậy 0% nguy cơ bị Facebook quét lạ hay khoá Checkpoint). Thay vào đó, mỗi nick/Fanpage Facebook đều có 1 <strong>Mã Khoá Luồng riêng (`Stream Key` dạng `FB-...`)</strong>:
+              <ol style="margin:6px 0 8px 18px;display:flex;flex-direction:column;gap:4px;">
+                <li>Bấm nút xanh bên dưới để mở trang <strong>Facebook Live Producer</strong> trên trình duyệt Chrome/Safari (nơi bạn đã đăng nhập sẵn Facebook).</li>
+                <li>Trên trang Facebook vừa mở: Chọn <strong>Phát trực tiếp (Go Live)</strong> → chọn nguồn <strong>Phần mềm phát trực tiếp (Streaming software)</strong> → bật <em>"Khoá luồng cố định (Persistent stream key)"</em> → bấm <strong>Sao chép (Copy)</strong> dòng <strong>Khoá luồng (`FB-...`)</strong>.</li>
+                <li>Dán mã `FB-...` vào ô nhanh ngay dưới đây → bấm <strong>💾 Gắn Nhanh Kênh FB Này</strong> → bấm nút đỏ <strong>🔴 Bắt Sóng & Phát Trực Tiếp</strong> ở dưới cùng.</li>
+                <li>Sau 3–5 giây, hình ảnh sóng Live sẽ hiện lên khung xem trước trên tab Facebook của bạn → bạn điền tiêu đề trên Facebook rồi bấm nút <strong>"Phát trực tiếp (Go Live)"</strong> là lên sóng công khai!</li>
+              </ol>
+            </div>
+            <div style="display:flex;gap:7px;flex-wrap:wrap;margin-top:6px;">
+              <button type="button" class="btn-probe" id="openFbProducerExtBtn" style="border-color:#60a5fa;color:#dbeafe;">
+                🌐 Bước 1: Mở Facebook Live Producer Trên Trình Duyệt Đã Đăng Nhập FB
+              </button>
+              <button type="button" class="btn-ghost-sm" id="openYtStudioExtBtn">▶️ Mở YouTube Live Studio</button>
+              <button type="button" class="btn-ghost-sm" id="openTtProducerExtBtn">🎵 Mở TikTok Live Center</button>
+            </div>
+            <div style="display:flex;gap:7px;flex-wrap:wrap;margin-top:8px;">
+              <input type="text" id="quickFbNickName" value="Kênh Facebook Của Tôi" style="max-width:185px;padding:7px 10px;font-size:12.5px;" />
+              <input type="password" id="quickFbStreamKeyInput" placeholder="Bước 2: Dán Mã Khoá Luồng Facebook (FB-...) vừa Copy vào đây..." style="flex:1;min-width:220px;padding:7px 10px;font-size:12.5px;" />
+              <button type="button" class="btn-save-dl" id="quickSaveFbNickBtn">💾 Bước 3: Lưu & Chọn Kênh FB Này</button>
+            </div>
+
+            <details style="margin-top:8px;font-size:12.3px;color:#cbd5e1;">
+              <summary style="cursor:pointer;color:#7dd3fc;font-weight:600;">⚡ Nâng cao (Dành cho Fanpage có Page Access Token): Tự tạo phòng Live công khai 1 chạm không cần bấm Go Live trên Web</summary>
+              <div class="grid-2-gap" style="margin-top:8px;">
+                <input type="text" id="autoFbLivePageId" placeholder="Facebook Page ID (hoặc lấy từ cấu hình bên phải)" />
+                <input type="password" id="autoFbLiveToken" placeholder="Page Access Token (quyền publish_video)" />
+              </div>
+              <button type="button" class="btn-probe" id="autoCreateFbLiveBtn" style="margin-top:7px;width:100%;">⚡ Tự Tạo Phòng Live Công Khai Trên Fanpage & Nạp Sẵn Khoá Luồng</button>
+            </details>
+          </div>
+
           <!-- HƯỚNG DẪN CHI TIẾT CÁCH LẤY MÃ PHÁT TRỰC TIẾP TRÊN CÁC NICK CỦA MÌNH -->
           <details class="advanced-panel" style="margin-bottom:12px;border-color:rgba(56,189,248,0.4);">
             <summary style="color:#38bdf8;font-weight:700;">📖 Hướng dẫn: Cách lấy mã Stream Key để phát lên Nick YouTube / Facebook / TikTok của mình</summary>
@@ -2001,6 +2036,6 @@
     </div>
   </div>
 
-  <script src="/app.js?v=7.0"></script>
+  <script src="/app.js?v=7.1"></script>
 </body>
 </html>

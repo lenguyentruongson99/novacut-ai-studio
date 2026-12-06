@@ -4150,6 +4150,80 @@
     }
   });
 
+  async function openExternalBrowserUrl(url) {
+    try {
+      await fetch("/api/system/open-external", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ url }),
+      });
+      showAppToast("✓ Đã mở trên trình duyệt chính của máy Mac!");
+    } catch (_) {
+      window.open(url, "_blank");
+    }
+  }
+
+  document.getElementById("openFbProducerExtBtn").addEventListener("click", () =>
+    openExternalBrowserUrl("https://www.facebook.com/live/producer")
+  );
+  document.getElementById("openYtStudioExtBtn").addEventListener("click", () =>
+    openExternalBrowserUrl("https://studio.youtube.com")
+  );
+  document.getElementById("openTtProducerExtBtn").addEventListener("click", () =>
+    openExternalBrowserUrl("https://livecenter.tiktok.com/producer")
+  );
+
+  document.getElementById("quickSaveFbNickBtn").addEventListener("click", async () => {
+    const skey = document.getElementById("quickFbStreamKeyInput").value.trim();
+    if (!skey) {
+      return showAppToast("Hãy dán Mã Khoá Luồng (Stream Key FB-...) vừa copy từ Facebook vào ô Bước 2!", true);
+    }
+    const nickname = document.getElementById("quickFbNickName").value.trim() || "Kênh Facebook Của Tôi";
+    const r = await fetch("/api/live/accounts", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        nickname,
+        platform: "facebook",
+        server_url: "rtmps://live-api-s.facebook.com:443/rtmp",
+        stream_key: skey,
+        enabled: true,
+      }),
+    });
+    const d = await r.json();
+    if (!r.ok) return showAppToast(parseApiError(d), true);
+    document.getElementById("quickFbStreamKeyInput").value = "";
+    await loadSavedLiveNicks();
+    showAppToast(`✓ Đã gắn "${nickname}"! Bây giờ bấm nút đỏ "🔴 Bắt Sóng & Phát Trực Tiếp" bên dưới là lên sóng!`);
+  });
+
+  document.getElementById("autoCreateFbLiveBtn").addEventListener("click", async (e) => {
+    const btn = e.currentTarget;
+    const orig = btn.textContent;
+    btn.disabled = true;
+    btn.textContent = "⏳ Đang gọi Facebook Graph API tạo phòng Live...";
+    try {
+      const r = await fetch("/api/live/facebook-create-live", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          page_id: document.getElementById("autoFbLivePageId").value.trim(),
+          page_access_token: document.getElementById("autoFbLiveToken").value.trim(),
+          title: "Trực tiếp trên Fanpage",
+        }),
+      });
+      const d = await r.json();
+      if (!r.ok) throw new Error(parseApiError(d));
+      await loadSavedLiveNicks();
+      showAppToast("✓ Đã tạo phòng Live trên Fanpage & gắn sẵn khoá luồng! Bấm nút đỏ Phát Trực Tiếp ngay!");
+    } catch (err) {
+      showAppToast(err.message, true);
+    } finally {
+      btn.disabled = false;
+      btn.textContent = orig;
+    }
+  });
+
   document.getElementById("testLocalLiveBtn").addEventListener("click", async (e) => {
     const btn = e.target;
     btn.disabled = true;

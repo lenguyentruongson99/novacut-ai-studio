@@ -408,10 +408,11 @@ def probe_live_source(url: str, cookies_browser: CookieSourceType = "none", max_
 def resolve_rtmp_target(dest: LiveDestination) -> str:
     if dest.platform == "test_local":
         return "udp://127.0.0.1:19999?pkt_size=1316"
-    base = (dest.server_url or DEFAULT_INGEST_URLS.get(dest.platform, "")).strip().rstrip("/")
-    key = (dest.stream_key or "").strip().lstrip("/")
-    if not base and key.startswith(("rtmp://", "rtmps://", "udp://", "tcp://")):
+    key = (dest.stream_key or "").strip()
+    if key.startswith(("rtmp://", "rtmps://", "udp://", "tcp://")):
         return key
+    base = (dest.server_url or DEFAULT_INGEST_URLS.get(dest.platform, "")).strip().rstrip("/")
+    key = key.lstrip("/")
     if not base:
         raise ValueError(
             f"Thiếu RTMP Server URL cho nick/nền tảng {dest.nickname or dest.platform} (TikTok cần dán cả Server URL + Stream Key)."
@@ -421,6 +422,67 @@ def resolve_rtmp_target(dest: LiveDestination) -> str:
             return base
         raise ValueError(f"Thiếu Mã Khoá Luồng (Stream Key) cho nick {dest.nickname or dest.platform}.")
     return f"{base}/{key}"
+
+
+class CreateFacebookLiveRequest(BaseModel):
+    page_id: str = ""
+    page_access_token: str = ""
+    title: str = "Đang Phát Trực Tiếp"
+    description: str = ""
+
+
+async def create_facebook_page_live_video(req: CreateFacebookLiveRequest) -> dict[str, object]:
+    """
+    Uses official Meta Graph API (`POST /{page_id}/live_videos`) to automatically open a public
+    LIVE_NOW broadcast on a Facebook Fanpage and retrieve its RTMPS stream URL + Stream Key!
+    """
+    import httpx
+    from .auto_publisher import load_social_accounts
+
+    acc = load_social_accounts()
+    pid = (req.page_id or acc.facebook_page_id).strip()
+    tok = (req.page_access_token or acc.facebook_page_access_token).strip()
+    if not pid or not tok:
+        raise ValueError("Hãy nhập Facebook Page ID và Page Access Token (hoặc dùng Cách 1 lấy mã Stream Key trực tiếp trên trình duyệt!).")
+
+    async with httpx.AsyncClient(timeout=30.0) as client:
+        resp = await client.post(
+            f"https://graph.facebook.com/v21.0/{pid}/live_videos",
+            data={
+                "status": "LIVE_NOW",
+                "title": req.title[:120],
+                "description": req.description[:500],
+                "access_token": tok,
+            },
+        )
+        data = resp.json()
+        if resp.status_code not in (200, 201) or "secure_stream_url" not in data:
+            err_msg = ((data.get("error") or {}).get("message")) or resp.text[:240]
+            raise RuntimeError(f"Facebook Graph API từ chối tạo Live: {err_msg}")
+
+        full_rtmps = str(data["secure_stream_url"])
+        live_id = str(data.get("id") or "")
+        if "/rtmp/" in full_rtmps:
+            srv, skey = full_rtmps.split("/rtmp/", 1)
+            srv = f"{srv}/rtmp"
+        else:
+            srv, skey = "rtmps://live-api-s.facebook.com:443/rtmp", full_rtmps
+
+        saved_list = save_live_account(
+            SavedLiveAccount(
+                nickname=f"Fanpage Auto-Live ({pid[:8]})",
+                platform="facebook",
+                server_url=srv,
+                stream_key=skey,
+                enabled=True,
+            )
+        )
+        return {
+            "live_video_id": live_id,
+            "server_url": srv,
+            "stream_key": skey,
+            "accounts": [x.model_dump() for x in saved_list],
+        }
 
 
 def _target_size(res_code: str) -> tuple[int, int]:

@@ -62,10 +62,12 @@ from .continuity_memory import BatchContinuityRequest, continuity_manager
 from .download_manager import download_manager
 from .downloader import probe_video_url
 from .livestream_engine import (
+    CreateFacebookLiveRequest,
     LIVE_DIR,
     ProbeLiveSourceRequest,
     SavedLiveAccount,
     StartLiveRequest,
+    create_facebook_page_live_video,
     delete_live_account,
     livestream_manager,
     load_live_accounts,
@@ -1261,6 +1263,39 @@ async def api_creator_serve_media(job_id: str, filename: str, download: bool = F
 # ==============================================================================
 # 6. 24/7 CONTINUOUS LIVESTREAMING & MULTI-PLATFORM AUTO-PUBLISHER
 # ==============================================================================
+class OpenExternalUrlRequest(BaseModel):
+    url: str
+
+
+ALLOWED_EXTERNAL_PREFIXES = (
+    "https://www.facebook.com/",
+    "https://business.facebook.com/",
+    "https://studio.youtube.com",
+    "https://livecenter.tiktok.com",
+    "https://www.tiktok.com/",
+    "https://t.me/",
+)
+
+
+@app.post("/api/system/open-external")
+async def api_open_external_browser(req: OpenExternalUrlRequest):
+    import subprocess
+
+    u = (req.url or "").strip()
+    if not u.startswith(ALLOWED_EXTERNAL_PREFIXES):
+        raise HTTPException(status_code=400, detail="URL ngoài danh sách cho phép.")
+    subprocess.Popen(["open", u])
+    return {"opened": u}
+
+
+@app.post("/api/live/facebook-create-live")
+async def api_facebook_create_live(req: CreateFacebookLiveRequest):
+    try:
+        return await create_facebook_page_live_video(req)
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
 @app.get("/api/live/accounts")
 async def api_get_live_accounts():
     return load_live_accounts()
