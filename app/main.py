@@ -107,6 +107,18 @@ from .storage_manager import (
     set_output_root,
 )
 from .tts_studio import TTS_DIR, TTSGenerateRequest, tts_manager
+from .telegram_hub import (
+    TelegramConfig,
+    TelegramSendMediaRequest,
+    TelegramTestMessageRequest,
+    discover_telegram_chats,
+    load_telegram_config,
+    save_telegram_config,
+    send_media_to_telegram,
+    send_text_to_telegram,
+    telegram_daemon,
+    verify_telegram_bot,
+)
 from .video_editor import (
     EDITS_DIR,
     LOGO_ASSETS_DIR,
@@ -174,6 +186,7 @@ async def _on_startup() -> None:
     get_output_root()
     _load_ai_jobs()
     publisher_manager.ensure_scheduler()
+    telegram_daemon.sync_from_config()
 
 
 @app.middleware("http")
@@ -1389,6 +1402,79 @@ async def api_extras_thumbnail(req: CustomThumbnailRequest):
 async def api_extras_quick_util(req: QuickVideoUtilityRequest):
     try:
         return await asyncio.to_thread(run_quick_video_utility, req)
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+# ==============================================================================
+# 8. 2-WAY TELEGRAM BOT, CHANNEL AUTO-PUBLISHER & PHONE REMOTE CONTROL
+# ==============================================================================
+class TelegramTokenOnlyRequest(BaseModel):
+    bot_token: str = ""
+
+
+@app.get("/api/telegram/config")
+async def api_get_telegram_config():
+    return load_telegram_config()
+
+
+@app.post("/api/telegram/config")
+async def api_save_telegram_config(cfg: TelegramConfig):
+    saved = save_telegram_config(cfg)
+    telegram_daemon.sync_from_config()
+    # Keep publisher accounts synced too
+    acc = load_social_accounts()
+    if cfg.bot_token.strip():
+        acc.telegram_bot_token = cfg.bot_token.strip()
+    if cfg.default_chat_id.strip():
+        acc.telegram_chat_id = cfg.default_chat_id.strip()
+    save_social_accounts(acc)
+    return {"config": saved, "status": telegram_daemon.status()}
+
+
+@app.get("/api/telegram/status")
+async def api_telegram_status():
+    return telegram_daemon.status()
+
+
+@app.post("/api/telegram/verify")
+async def api_telegram_verify(req: TelegramTokenOnlyRequest):
+    tok = req.bot_token.strip() or load_telegram_config().bot_token.strip()
+    try:
+        return await verify_telegram_bot(tok)
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@app.post("/api/telegram/discover-chats")
+async def api_telegram_discover_chats(req: TelegramTokenOnlyRequest):
+    tok = req.bot_token.strip() or load_telegram_config().bot_token.strip()
+    try:
+        chats = await discover_telegram_chats(tok)
+        return {"chats": chats}
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@app.post("/api/telegram/test")
+async def api_telegram_test(req: TelegramTestMessageRequest):
+    try:
+        return await send_text_to_telegram(req.message, chat_id=req.chat_id, bot_token=req.bot_token)
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@app.post("/api/telegram/send-media")
+async def api_telegram_send_media(req: TelegramSendMediaRequest):
+    try:
+        msg = await send_media_to_telegram(
+            req.file_path,
+            caption=req.caption,
+            chat_id=req.chat_id,
+            button_text=req.button_text,
+            button_url=req.button_url,
+        )
+        return {"ok": True, "message": msg}
     except Exception as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 

@@ -207,6 +207,7 @@
       loadSavedLiveNicks();
       loadLiveSessions();
       loadPubHistory();
+      loadTelegramHub();
     }
   }
 
@@ -405,6 +406,7 @@
         <div class="dl-btn-row">
           <button type="button" class="btn-ghost-sm v-reveal">📂 Finder</button>
           <button type="button" class="btn-save-dl v-mac-dl">💾 Lưu Downloads</button>
+          <button type="button" class="btn-ghost-sm v-tg-send" style="color:#7dd3fc;border-color:rgba(56,189,248,0.4);" title="Gửi tệp này thẳng lên Kênh / Nhóm / Chat Telegram">✈️ Telegram</button>
           <button type="button" class="btn-ghost-sm v-rename" title="Đổi tên tệp">✏️ Đổi tên</button>
           <button type="button" class="btn-ghost-sm v-del" style="color:#fda4af;" title="Xoá tệp này khỏi Kho">🗑️ Xoá</button>
           ${
@@ -423,6 +425,7 @@
       card.querySelector(".dl-title").textContent = f.name;
       card.querySelector(".v-reveal").addEventListener("click", () => revealPathInFinder(f.abs_path));
       card.querySelector(".v-mac-dl").addEventListener("click", (ev) => saveToMacDownloads(f.abs_path, ev.target));
+      card.querySelector(".v-tg-send").addEventListener("click", (ev) => quickSendFileToTelegram(f.abs_path, f.name, ev.currentTarget));
       card.querySelector(".v-rename").addEventListener("click", async () => {
         const curStem = f.name.replace(/\.[^.]+$/, "");
         const nextName = prompt("Nhập tên mới cho tệp (không cần gõ đuôi mở rộng):", curStem);
@@ -4045,6 +4048,7 @@
     if (document.getElementById("pubYtCheck").checked) platforms.push("youtube");
     if (document.getElementById("pubTtCheck").checked) platforms.push("tiktok");
     if (document.getElementById("pubFbCheck").checked) platforms.push("facebook");
+    if (document.getElementById("pubTgCheck").checked) platforms.push("telegram");
     if (document.getElementById("pubWhCheck").checked) platforms.push("webhook");
 
     const r = await fetch("/api/publisher/post", {
@@ -4080,6 +4084,231 @@
       box.appendChild(div);
     });
   }
+
+  // ===========================================================================
+  // 2-WAY TELEGRAM BOT, CHANNEL AUTO-PUBLISHER & PHONE REMOTE CONTROL
+  // ===========================================================================
+  async function loadTelegramHub() {
+    try {
+      const [rCfg, rSt] = await Promise.all([fetch("/api/telegram/config"), fetch("/api/telegram/status")]);
+      if (rCfg.ok) {
+        const cfg = await rCfg.json();
+        document.getElementById("tgBotTokenInput").value = cfg.bot_token || "";
+        document.getElementById("tgChatIdInput").value = cfg.default_chat_id || "";
+        document.getElementById("tgBtnTextInput").value = cfg.cta_button_text || "";
+        document.getElementById("tgBtnUrlInput").value = cfg.cta_button_url || "";
+        document.getElementById("tgRemoteBotCheck").checked = Boolean(cfg.remote_bot_enabled);
+        document.getElementById("tgAutoCompressCheck").checked = cfg.auto_compress_over_50mb !== false;
+      }
+      if (rSt.ok) {
+        const st = await rSt.json();
+        const badge = document.getElementById("tgStatusBadge");
+        badge.textContent = st.running
+          ? `🟢 Bot 2 chiều đang bật ${st.bot_username || ""}`
+          : st.configured
+          ? "✈️ Đã lưu cấu hình Bot"
+          : "Chưa cấu hình Bot";
+        document.getElementById("tgLogsBox").textContent =
+          (st.recent_logs || []).slice(-3).join("  •  ") ||
+          "💡 Khi bật Bot 2 chiều, bạn có thể nhắn Link Video hoặc /tts từ điện thoại để máy Mac tự xử lý & gửi trả tệp!";
+      }
+    } catch (_) {}
+  }
+
+  async function quickSendFileToTelegram(filePath, defaultTitle, btnEl = null) {
+    const orig = btnEl ? btnEl.textContent : "";
+    if (btnEl) {
+      btnEl.disabled = true;
+      btnEl.textContent = "⏳ Đang gửi...";
+    }
+    try {
+      const r = await fetch("/api/telegram/send-media", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          file_path: filePath,
+          caption: `🎬 ${defaultTitle}`,
+        }),
+      });
+      const d = await r.json();
+      if (!r.ok) {
+        switchWorkspace("livepub", true);
+        setTimeout(() => document.getElementById("telegramHubPanel")?.scrollIntoView({ behavior: "smooth", block: "center" }), 140);
+        throw new Error(parseApiError(d, "Hãy nhập Telegram Bot Token & Chat ID ở mục Liên Kết Telegram trước!"));
+      }
+      if (btnEl) {
+        btnEl.textContent = "✓ Đã lên Telegram!";
+        setTimeout(() => (btnEl.textContent = orig), 2200);
+      } else {
+        alert(d.message);
+      }
+    } catch (err) {
+      if (btnEl) btnEl.textContent = orig;
+      alert(err.message);
+    } finally {
+      if (btnEl) btnEl.disabled = false;
+    }
+  }
+
+  document.getElementById("tgVerifyBtn").addEventListener("click", async (e) => {
+    const btn = e.currentTarget;
+    const orig = btn.textContent;
+    btn.disabled = true;
+    btn.textContent = "⏳...";
+    try {
+      const r = await fetch("/api/telegram/verify", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ bot_token: document.getElementById("tgBotTokenInput").value.trim() }),
+      });
+      const d = await r.json();
+      if (!r.ok) throw new Error(parseApiError(d));
+      alert(`✅ Bot hợp lệ: ${d.name} (${d.username || d.bot_id})`);
+    } catch (err) {
+      alert(err.message);
+    } finally {
+      btn.disabled = false;
+      btn.textContent = orig;
+    }
+  });
+
+  document.getElementById("tgDiscoverBtn").addEventListener("click", async (e) => {
+    const btn = e.currentTarget;
+    const orig = btn.textContent;
+    btn.disabled = true;
+    btn.textContent = "⏳ Đang dò...";
+    const box = document.getElementById("tgDiscoveredList");
+    box.classList.add("hidden");
+    try {
+      const r = await fetch("/api/telegram/discover-chats", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ bot_token: document.getElementById("tgBotTokenInput").value.trim() }),
+      });
+      const d = await r.json();
+      if (!r.ok) throw new Error(parseApiError(d));
+      const chats = d.chats || [];
+      if (!chats.length) {
+        return alert("Chưa thấy cuộc trò chuyện nào mới! Hãy mở Telegram nhắn 1 chữ 'hi' vào Bot của bạn (hoặc gửi 1 bài trong Kênh đã thêm Bot làm Admin) rồi bấm lại nút này nhé!");
+      }
+      box.innerHTML = "";
+      chats.forEach((c) => {
+        const b = document.createElement("button");
+        b.type = "button";
+        b.className = "lang-chip active";
+        b.textContent = `📌 Chọn [${c.type}] ${c.title} (${c.chat_id})`;
+        b.addEventListener("click", () => {
+          document.getElementById("tgChatIdInput").value = c.chat_id;
+        });
+        box.appendChild(b);
+      });
+      document.getElementById("tgChatIdInput").value = chats[0].chat_id;
+      box.classList.remove("hidden");
+    } catch (err) {
+      alert(err.message);
+    } finally {
+      btn.disabled = false;
+      btn.textContent = orig;
+    }
+  });
+
+  document.getElementById("tgSaveCfgBtn").addEventListener("click", async (e) => {
+    const btn = e.currentTarget;
+    const orig = btn.textContent;
+    btn.disabled = true;
+    try {
+      const r = await fetch("/api/telegram/config", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          bot_token: document.getElementById("tgBotTokenInput").value.trim(),
+          default_chat_id: document.getElementById("tgChatIdInput").value.trim(),
+          cta_button_text: document.getElementById("tgBtnTextInput").value.trim(),
+          cta_button_url: document.getElementById("tgBtnUrlInput").value.trim(),
+          remote_bot_enabled: document.getElementById("tgRemoteBotCheck").checked,
+          auto_compress_over_50mb: document.getElementById("tgAutoCompressCheck").checked,
+        }),
+      });
+      const d = await r.json();
+      if (!r.ok) throw new Error(parseApiError(d));
+      btn.textContent = "✓ Đã lưu cấu hình Telegram!";
+      await loadTelegramHub();
+      setTimeout(() => (btn.textContent = orig), 2000);
+    } catch (err) {
+      alert(err.message);
+    } finally {
+      btn.disabled = false;
+    }
+  });
+
+  document.getElementById("tgSendTestBtn").addEventListener("click", async (e) => {
+    const btn = e.currentTarget;
+    const orig = btn.textContent;
+    btn.disabled = true;
+    btn.textContent = "⏳ Đang gửi...";
+    try {
+      const r = await fetch("/api/telegram/test", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          bot_token: document.getElementById("tgBotTokenInput").value.trim(),
+          chat_id: document.getElementById("tgChatIdInput").value.trim(),
+          message: "✅ NovaCut AI Studio đã kết nối thành công với Telegram của bạn!",
+        }),
+      });
+      const d = await r.json();
+      if (!r.ok) throw new Error(parseApiError(d));
+      alert(`✅ Đã gửi tin nhắn thử thành công tới Telegram (${d.chat_id})!`);
+    } catch (err) {
+      alert(err.message);
+    } finally {
+      btn.disabled = false;
+      btn.textContent = orig;
+    }
+  });
+
+  document.getElementById("tgSendSelectedVidBtn").addEventListener("click", async (e) => {
+    const vPath = pubVideoSelect.value;
+    if (!vPath) return alert("Hãy chọn 1 Video ở mục '1. Chọn Video từ Kho Tệp cần đăng' phía trên!");
+    const title = document.getElementById("pubTitleInput").value.trim() || vPath.split("/").pop();
+    const desc = document.getElementById("pubDescInput").value.trim();
+    const tags = document.getElementById("pubTagsInput").value.trim();
+    const btn = e.currentTarget;
+    const orig = btn.textContent;
+    btn.disabled = true;
+    btn.textContent = "⏳ Đang đẩy video lên Telegram...";
+    try {
+      // Save current fields first so token/chat_id in inputs apply immediately
+      await fetch("/api/telegram/config", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          bot_token: document.getElementById("tgBotTokenInput").value.trim(),
+          default_chat_id: document.getElementById("tgChatIdInput").value.trim(),
+          cta_button_text: document.getElementById("tgBtnTextInput").value.trim(),
+          cta_button_url: document.getElementById("tgBtnUrlInput").value.trim(),
+          remote_bot_enabled: document.getElementById("tgRemoteBotCheck").checked,
+          auto_compress_over_50mb: document.getElementById("tgAutoCompressCheck").checked,
+        }),
+      });
+      const r = await fetch("/api/telegram/send-media", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          file_path: vPath,
+          caption: [title, desc, tags].filter(Boolean).join("\n\n"),
+        }),
+      });
+      const d = await r.json();
+      if (!r.ok) throw new Error(parseApiError(d));
+      alert(d.message);
+    } catch (err) {
+      alert(err.message);
+    } finally {
+      btn.disabled = false;
+      btn.textContent = orig;
+    }
+  });
 
   // ===========================================================================
   // ROOM 4: MULTI-CLIP VIDEO CUTTER, PLAYHEAD SPLITTER, MIDDLE CUTOUT & MERGER
@@ -5121,6 +5350,7 @@
     await loadSavedLiveNicks();
     await loadLiveSessions();
     await loadPubHistory();
+    await loadTelegramHub();
     await loadMemoryProfiles();
     await loadLatestBatchReadOnly();
   }

@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>NovaCut AI Studio — Tải 4K • Dịch Đa Ngữ • Giọng Đọc TTS • Edit Logo & Làm Mờ • Tạo Phim AI</title>
-  <link rel="stylesheet" href="/style.css?v=6.8" />
+  <link rel="stylesheet" href="/style.css?v=6.9" />
 </head>
 <body>
   <div class="bg-glow bg-glow-pink"></div>
@@ -44,7 +44,7 @@
       <button type="button" class="ws-btn" data-ws="splicer">🎞️ 4. Cắt Ghép Video</button>
       <button type="button" class="ws-btn" data-ws="editor">✂️ 5. Edit • TikTok/FB • Tách Giọng</button>
       <button type="button" class="ws-btn" data-ws="creator">🎬 6. Tạo Phim AI & Nữ Nhảy</button>
-      <button type="button" class="ws-btn" data-ws="livepub">📡 7. Tiếp Sóng Live & Đăng Kênh</button>
+      <button type="button" class="ws-btn" data-ws="livepub">📡 7. Live • Đăng Kênh • Telegram</button>
       <button type="button" class="ws-btn" data-ws="vault">📂 8. Kho Tệp Máy Mac</button>
     </nav>
 
@@ -1756,6 +1756,9 @@
               <div>
                 <strong>🎵 3. Nick TikTok:</strong> Mở <a href="https://livecenter.tiktok.com/producer" target="_blank" style="color:#38bdf8;">TikTok Live Producer ↗</a> hoặc app <em>TikTok Live Studio</em> → copy cả <strong>URL Máy chủ (`rtmp://push-...`)</strong> và <strong>Khoá luồng (Stream Key)</strong> dán vào ô bên dưới (với nick chưa mở RTMP, bật toàn màn hình khung xem trước rồi dùng <em>Window Capture</em> trong TikTok Live Studio).
               </div>
+              <div>
+                <strong>✈️ 4. Kênh / Nhóm Telegram Live:</strong> Mở Kênh hoặc Nhóm Telegram (quyền Admin) → bấm biểu tượng <strong>Live Stream / Video Chat</strong> góc trên → chọn <strong>Stream With... (Phát qua RTMP)</strong> → copy <strong>Server URL (`rtmps://dc...-1.rtmp.t.me/s/`)</strong> và <strong>Stream Key</strong> dán vào mục thêm Nick bên dưới!
+              </div>
             </div>
           </details>
 
@@ -1772,6 +1775,7 @@
                   <option value="youtube">▶️ YouTube Live</option>
                   <option value="facebook">📘 Facebook Cá nhân / Page</option>
                   <option value="tiktok">🎵 TikTok Live (RTMP)</option>
+                  <option value="telegram">✈️ Telegram Kênh / Nhóm Live (RTMPS)</option>
                   <option value="custom">🌐 RTMP Tuỳ chỉnh (Twitch/Bilibili)</option>
                 </select>
                 <input type="text" id="newNickServerInput" placeholder="RTMP Server URL (Bỏ trống với YT/FB)" />
@@ -1836,6 +1840,7 @@
                 <label class="check-item"><input type="checkbox" id="pubYtCheck" checked /><span>▶️ YouTube Video / Shorts</span></label>
                 <label class="check-item"><input type="checkbox" id="pubTtCheck" /><span>🎵 TikTok Direct Post</span></label>
                 <label class="check-item"><input type="checkbox" id="pubFbCheck" /><span>📘 Facebook Page / Reels</span></label>
+                <label class="check-item"><input type="checkbox" id="pubTgCheck" /><span>✈️ Kênh / Nhóm Telegram</span></label>
                 <label class="check-item"><input type="checkbox" id="pubWhCheck" /><span>🔗 Webhook (Make/n8n/Zapier)</span></label>
               </div>
             </div>
@@ -1865,6 +1870,66 @@
           </details>
           <button type="button" class="btn-primary" id="submitPublishBtn">🚀 Đăng Tự Động / Lên Lịch Đăng Ngay</button>
           <div id="pubHistoryList" style="margin-top:14px;display:flex;flex-direction:column;gap:8px;"></div>
+
+          <!-- TRUNG TÂM LIÊN KẾT TELEGRAM 2 CHIỀU: ĐĂNG KÊNH TỰ ĐỘNG & ĐIỀU KHIỂN TỪ ĐIỆN THOẠI -->
+          <div class="subpanel" id="telegramHubPanel" style="margin-top:18px;border-color:rgba(56,189,248,0.52);background:rgba(12,24,44,0.78);">
+            <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
+              <h4>✈️ Trung Tâm Liên Kết Telegram 2 Chiều (Đăng Kênh / Nhóm & Điều Khiển Từ Điện Thoại)</h4>
+              <span class="pill pill-tech" id="tgStatusBadge">Chưa cấu hình Bot</span>
+            </div>
+            <p class="small-note" style="margin-top:5px;">
+              Tạo Bot miễn phí 10 giây tại <a href="https://t.me/BotFather" target="_blank" style="color:#38bdf8;">@BotFather ↗</a> (gõ <code>/newbot</code>) → Dán <strong>Bot Token</strong> vào dưới → Nhắn 1 câu cho Bot (hoặc thêm Bot làm Admin Kênh/Nhóm) rồi bấm <strong>🔍 Tự Dò Lấy Chat ID</strong>!
+            </p>
+
+            <div class="grid-2-gap" style="margin-top:10px;">
+              <div class="form-group">
+                <label class="field-label">1. Telegram Bot Token (từ @BotFather)</label>
+                <div style="display:flex;gap:6px;">
+                  <input type="password" id="tgBotTokenInput" placeholder="VD: 7123456789:AAH..." style="flex:1;" />
+                  <button type="button" class="btn-ghost-sm" id="tgVerifyBtn">✓ Kiểm tra</button>
+                </div>
+              </div>
+              <div class="form-group">
+                <label class="field-label">2. Chat ID nhận bài hoặc @TenKenhCongKhai</label>
+                <div style="display:flex;gap:6px;">
+                  <input type="text" id="tgChatIdInput" placeholder="VD: @tenkenh hoặc -100192837..." style="flex:1;" />
+                  <button type="button" class="btn-probe" id="tgDiscoverBtn" style="padding:6px 10px;font-size:12px;">🔍 Tự Dò Chat ID</button>
+                </div>
+              </div>
+            </div>
+
+            <div id="tgDiscoveredList" class="hidden" style="margin-top:8px;display:flex;gap:6px;flex-wrap:wrap;"></div>
+
+            <div class="grid-2-gap" style="margin-top:8px;">
+              <div class="form-group">
+                <label class="field-label">Nút bấm đính dưới bài đăng (CTA Button — Tuỳ chọn)</label>
+                <input type="text" id="tgBtnTextInput" placeholder="VD: 🔥 Xem Trọn Bộ Trên Kênh Chính" />
+              </div>
+              <div class="form-group">
+                <label class="field-label">Link mở ra khi khách bấm nút</label>
+                <input type="text" id="tgBtnUrlInput" placeholder="https://tiktok.com/@..." />
+              </div>
+            </div>
+
+            <div class="checkbox-stack" style="margin-top:9px;padding:8px 10px;border-radius:9px;background:rgba(56,189,248,0.09);border:1px solid rgba(56,189,248,0.28);">
+              <label class="check-item">
+                <input type="checkbox" id="tgRemoteBotCheck" />
+                <span>🤖 <strong>Bật Bot Điều Khiển Từ Điện Thoại 2 Chiều</strong> (Đi ra ngoài chỉ cần nhắn Link YT/TikTok/FB vào Bot trên điện thoại → Máy Mac tự tải & trả file `.MP4` ngay trong Telegram; gõ <code>/tts</code> để thu âm, <code>/kho</code> để lấy tệp!)</span>
+              </label>
+              <label class="check-item">
+                <input type="checkbox" id="tgAutoCompressCheck" checked />
+                <span>📦 <strong>Tự động nén mượt dưới 48MB</strong> nếu video gốc nặng quá giới hạn 50MB của Bot Telegram</span>
+              </label>
+            </div>
+
+            <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:10px;">
+              <button type="button" class="btn-probe" id="tgSaveCfgBtn" style="flex:1.4;border-color:#38bdf8;color:#bae6fd;">💾 Lưu & Kích Hoạt Liên Kết Telegram</button>
+              <button type="button" class="btn-ghost-sm" id="tgSendTestBtn">📨 Gửi Tin Nhắn Thử</button>
+              <button type="button" class="btn-send-tr" id="tgSendSelectedVidBtn">✈️ Gửi Ngay Video Đang Chọn Lên Telegram</button>
+            </div>
+
+            <div id="tgLogsBox" class="small-note" style="margin-top:8px;color:#93c5fd;"></div>
+          </div>
         </section>
       </div>
     </div>
@@ -1906,6 +1971,6 @@
     </div>
   </main>
 
-  <script src="/app.js?v=6.8"></script>
+  <script src="/app.js?v=6.9"></script>
 </body>
 </html>

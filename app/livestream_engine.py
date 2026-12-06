@@ -28,7 +28,7 @@ CookieSourceType = Literal["none", "chrome", "safari", "brave", "edge", "firefox
 class SavedLiveAccount(BaseModel):
     account_id: str = ""
     nickname: str = "Kênh Mới"
-    platform: Literal["youtube", "facebook", "tiktok", "custom"] = "youtube"
+    platform: Literal["youtube", "facebook", "tiktok", "telegram", "custom"] = "youtube"
     server_url: str = ""
     stream_key: str = ""
     enabled: bool = True
@@ -48,12 +48,13 @@ def save_live_account(acc: SavedLiveAccount) -> list[SavedLiveAccount]:
     items = load_live_accounts()
     if not acc.account_id:
         acc.account_id = f"nick-{int(time.time() * 1000)}-{uuid.uuid4().hex[:4]}"
-    if not acc.server_url and acc.platform in ("youtube", "facebook"):
-        acc.server_url = (
-            "rtmp://a.rtmp.youtube.com/live2"
-            if acc.platform == "youtube"
-            else "rtmps://live-api-s.facebook.com:443/rtmp"
-        )
+    if not acc.server_url and acc.platform in ("youtube", "facebook", "telegram"):
+        if acc.platform == "youtube":
+            acc.server_url = "rtmp://a.rtmp.youtube.com/live2"
+        elif acc.platform == "facebook":
+            acc.server_url = "rtmps://live-api-s.facebook.com:443/rtmp"
+        else:
+            acc.server_url = "rtmps://dc4-1.rtmp.t.me/s"
     replaced = False
     for idx, it in enumerate(items):
         if it.account_id == acc.account_id:
@@ -100,7 +101,7 @@ class LiveSourceInfo(BaseModel):
 
 class LiveDestination(BaseModel):
     nickname: str = ""
-    platform: Literal["youtube", "facebook", "tiktok", "custom", "test_local"] = "youtube"
+    platform: Literal["youtube", "facebook", "tiktok", "telegram", "custom", "test_local"] = "youtube"
     server_url: str = ""
     stream_key: str = ""
     enabled: bool = True
@@ -159,6 +160,7 @@ class LiveSessionStatus(BaseModel):
 DEFAULT_INGEST_URLS = {
     "youtube": "rtmp://a.rtmp.youtube.com/live2",
     "facebook": "rtmps://live-api-s.facebook.com:443/rtmp",
+    "telegram": "rtmps://dc4-1.rtmp.t.me/s",
     "tiktok": "",
     "custom": "",
 }

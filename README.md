@@ -42,10 +42,13 @@ Tổ hợp sản xuất, tải, phiên dịch lồng tiếng, đọc kịch bả
 - **Khoá Cứng DNA Nhân Vật & Bộ Nhớ Lịch Sử**: Gõ 1 ý tưởng tự tạo hàng loạt Prompt liền mạch (`Match-Cut Bridge` không lệch mặt/trang phục) và lưu Vũ trụ để làm tiếp Tập 2, Tập 3.
 - **Nhân Vật Nữ Giống Thật Nhảy Theo Nhạc (`FLUX Pool`)**, **Nữ MC Thuyết Minh** và **Ghép nối liền mạch nhiều clip có sẵn (`xfade`)**.
 
-### 7. 📡 Bắt Link Livestream Người Khác → Phát Trực Tiếp Lên Nhiều Nick Của Mình & Live 24/7
-- **Tiếp Sóng Livestream Trực Tiếp (`Live-to-Live Relay` • `yt-dlp` + `Streamlink`)**: Dán link đang phát trên **Facebook Live, TikTok Live, YouTube Live, Bilibili, Twitch, Kick, `.m3u8`...** (hỗ trợ Cookie trình duyệt mở khoá phòng riêng tư) → đẩy thời gian thực sang **1 hoặc nhiều Nick YouTube / Facebook / TikTok của bạn cùng lúc**.
+### 7. 📡 Tiếp Sóng Livestream Đa Nick • Live 24/7 • Đăng Kênh & Liên Kết Telegram 2 Chiều
+- **Tiếp Sóng Livestream Trực Tiếp (`Live-to-Live Relay` • `yt-dlp` + `Streamlink`)**: Dán link đang phát trên **Facebook Live, TikTok Live, YouTube Live, Bilibili, Twitch, Kick, `.m3u8`...** (hỗ trợ Cookie trình duyệt mở khoá phòng riêng tư) → đẩy thời gian thực sang **1 hoặc nhiều Nick YouTube / Facebook / TikTok / Kênh Telegram (`RTMPS`) của bạn cùng lúc**.
 - Xử lý trực tiếp trên sóng: **Che mờ Logo/ID kênh gốc**, **Lật gương chống trùng**, **Đổi khung ngang `16:9` sang dọc `9:16` phủ nền mờ**, **Đè Logo & chữ của nick mình**, **Xem khung hình Live trực tuyến** và **Ghi lưu bản `.MP4` song song**.
-- Hỗ trợ **Phát lặp danh sách video 24/7** tự nối lại khi rớt mạng + **Đăng video tự động / hẹn giờ đăng**.
+- Hỗ trợ **Phát lặp danh sách video 24/7** tự nối lại khi rớt mạng + **Đăng video tự động / hẹn giờ đăng (YouTube • TikTok • Facebook • Telegram)**.
+- **✈️ Liên Kết Telegram 2 Chiều (`telegram_hub.py`)**:
+  - **Đăng & Hẹn Giờ Lên Kênh / Nhóm Telegram**: Đính nút bấm CTA, hỗ trợ **🔍 Tự dò Chat ID** và **tự động nén mượt `< 48MB`** cho các video gốc nặng quá giới hạn `50MB` của Bot API; nút **✈️ Telegram** gửi 1 chạm ngay trên mọi tệp trong Kho.
+  - **🤖 Điều Khiển Từ Điện Thoại Qua Bot Telegram**: Nhắn bất kỳ Link Video (YT/TikTok/FB/Bilibili) vào Bot trên điện thoại → Máy Mac ở nhà tự tải chuẩn `H.264` không logo & gửi trả file `.MP4` ngay trong Telegram; hỗ trợ lệnh `/tts` thu âm giọng AI và `/kho` + `/gui_1` lấy tệp từ xa.
 
 ### 8. 📂 Kho Tệp Máy Mac (`Output_Files`) & Chọn Tệp Nặng `10GB+` Trong `0 Giây`
 - Tích hợp hộp thoại chọn tệp gốc macOS `0 giây` (không tốn RAM hay ổ cứng nhân bản tệp chục GB), **ô tìm kiếm nhanh**, **đổi tên / xoá tệp trực tiếp**, **1 chạm dọn rác bộ nhớ nháp (`Workspace Cache`)** và mở trực tiếp ngoài Finder.
@@ -72,7 +75,8 @@ Sau khi chạy `./run.sh`, trình duyệt sẽ tự động mở tại: **http:/
 ```text
 novacut-ai-studio/
 ├── app/
-│   ├── main.py                # FastAPI Server & 93 REST API Endpoints
+│   ├── main.py                # FastAPI Server & 100 REST API Endpoints
+│   ├── telegram_hub.py        # Liên kết Telegram 2 chiều (Đăng kênh, Nén <48MB, Điều khiển từ điện thoại)
 │   ├── video_splicer.py       # Bàn cắt ghép đa đoạn, khoét đoạn giữa, chuyển cảnh xfade & chia nhỏ tập
 │   ├── creator_extras.py      # Ghép đôi màn hình Split-Screen/PiP, Thumbnail Viral, GIF, Tua ngược & Nén nhẹ
 │   ├── oss_powertools.py      # 6 động cơ GitHub Open-Source (Auto-Editor, PySceneDetect, OpenCV, Pedalboard, NoiseReduce, Rembg ONNX)

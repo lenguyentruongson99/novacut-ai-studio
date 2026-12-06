@@ -31,6 +31,10 @@ class SocialAccountsConfig(BaseModel):
     # TikTok Content Posting API v2
     tiktok_access_token: str = ""
 
+    # Telegram Bot / Channel / Group Publisher
+    telegram_bot_token: str = ""
+    telegram_chat_id: str = ""
+
     # Optional Automation Webhook (Make / n8n / Zapier / Telegram)
     webhook_url: str = ""
 
@@ -40,7 +44,7 @@ class PublishPostRequest(BaseModel):
     title: str
     description: str = ""
     hashtags: str = "#viral #shorts #trending"
-    platforms: list[Literal["youtube", "tiktok", "facebook", "webhook"]]
+    platforms: list[Literal["youtube", "tiktok", "facebook", "telegram", "webhook"]]
     youtube_privacy: Literal["public", "unlisted", "private"] = "public"
     tiktok_privacy: Literal["PUBLIC_TO_EVERYONE", "MUTUAL_FOLLOW_FRIENDS", "SELF_ONLY"] = "PUBLIC_TO_EVERYONE"
     schedule_iso: str = ""  # Empty = publish immediately; or YYYY-MM-DDTHH:MM
@@ -335,6 +339,14 @@ class AutoPublisherManager:
                     msg = await upload_to_facebook(vfile, req, acc)
                 elif plat == "tiktok":
                     msg = await upload_to_tiktok(vfile, req, acc)
+                elif plat == "telegram":
+                    from .telegram_hub import load_telegram_config, send_media_to_telegram
+
+                    tg_cfg = load_telegram_config()
+                    tok = acc.telegram_bot_token.strip() or tg_cfg.bot_token.strip()
+                    cid = acc.telegram_chat_id.strip() or tg_cfg.default_chat_id.strip()
+                    cap = f"🎬 {req.title}\n\n{req.description}\n{req.hashtags}".strip()
+                    msg = await send_media_to_telegram(vfile, caption=cap, chat_id=cid, bot_token=tok)
                 else:
                     msg = await trigger_webhook(vfile, req, acc)
                 rec.results[plat] = msg
