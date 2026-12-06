@@ -4,6 +4,7 @@ import asyncio
 import json
 from pathlib import Path
 import re
+import shutil
 import time
 from typing import Literal, Optional
 import uuid
@@ -166,6 +167,34 @@ class TTSStudioManager:
 
     def get_job(self, tts_id: str) -> Optional[TTSJobStatus]:
         return self.jobs.get(tts_id)
+
+    def delete_job(self, tts_id: str, delete_saved_file: bool = True) -> bool:
+        job = self.jobs.pop(tts_id, None)
+        jdir = TTS_DIR / tts_id
+        if jdir.exists():
+            shutil.rmtree(jdir, ignore_errors=True)
+        if job and delete_saved_file:
+            for p_str in (job.saved_mp3_path, job.saved_srt_path):
+                if p_str:
+                    try:
+                        Path(p_str).expanduser().resolve().unlink(missing_ok=True)
+                    except Exception:
+                        pass
+        return job is not None
+
+    def clear_all_jobs(self, delete_saved_files: bool = False) -> int:
+        ids = list(self.jobs.keys())
+        for tid in ids:
+            self.delete_job(tid, delete_saved_file=delete_saved_files)
+        return len(ids)
+
+    def prune_by_saved_path(self, abs_path: str) -> None:
+        target = str(Path(abs_path).expanduser().resolve())
+        for tid in [
+            k for k, j in self.jobs.items()
+            if j.saved_mp3_path and str(Path(j.saved_mp3_path).expanduser().resolve()) == target
+        ]:
+            self.delete_job(tid, delete_saved_file=False)
 
     def start_job(self, req: TTSGenerateRequest, bgm_upload_path: Optional[Path] = None) -> TTSJobStatus:
         clean_txt = (req.text or "").strip()

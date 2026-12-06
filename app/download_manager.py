@@ -3,6 +3,7 @@ from __future__ import annotations
 import asyncio
 import json
 from pathlib import Path
+import shutil
 import time
 import uuid
 from typing import Optional
@@ -43,6 +44,38 @@ class UniversalDownloadManager:
 
     def get_item(self, dl_id: str) -> Optional[DownloadItemStatus]:
         return self.items.get(dl_id)
+
+    def delete_item(self, dl_id: str, delete_saved_file: bool = True) -> bool:
+        it = self.items.pop(dl_id, None)
+        d = DOWNLOADS_DIR / dl_id
+        if d.exists():
+            shutil.rmtree(d, ignore_errors=True)
+        if it and delete_saved_file and it.saved_disk_path:
+            try:
+                sp = Path(it.saved_disk_path).expanduser().resolve()
+                if sp.is_file():
+                    sp.unlink(missing_ok=True)
+            except Exception:
+                pass
+        return it is not None or not d.exists()
+
+    def clear_all(self, delete_saved_files: bool = True) -> int:
+        ids = list(self.items.keys())
+        for dl_id in ids:
+            self.delete_item(dl_id, delete_saved_file=delete_saved_files)
+        for sub in DOWNLOADS_DIR.iterdir():
+            if sub.is_dir():
+                shutil.rmtree(sub, ignore_errors=True)
+        return len(ids)
+
+    def prune_by_saved_path(self, abs_path: str) -> None:
+        target = str(Path(abs_path).expanduser().resolve())
+        to_remove = [
+            k for k, v in self.items.items()
+            if v.saved_disk_path and str(Path(v.saved_disk_path).expanduser().resolve()) == target
+        ]
+        for k in to_remove:
+            self.delete_item(k, delete_saved_file=False)
 
     def enqueue_downloads(self, req: DirectDownloadRequest) -> list[DownloadItemStatus]:
         created: list[DownloadItemStatus] = []

@@ -266,6 +266,18 @@ class AutoPublisherManager:
     def list_jobs(self) -> list[PublishJobRecord]:
         return sorted(self.jobs.values(), key=lambda x: x.created_at, reverse=True)[:30]
 
+    def delete_job(self, pub_id: str) -> bool:
+        removed = self.jobs.pop(pub_id, None) is not None
+        if removed:
+            self._save()
+        return removed
+
+    def clear_jobs(self) -> int:
+        cnt = len(self.jobs)
+        self.jobs.clear()
+        self._save()
+        return cnt
+
     def ensure_scheduler(self) -> None:
         if not self._scheduler_started:
             self._scheduler_started = True

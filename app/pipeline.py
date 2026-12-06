@@ -423,5 +423,33 @@ class JobManager:
             message="Hoàn tất! Video, bộ phụ đề đa ngôn ngữ & gợi ý tiêu đề đăng bài đã sẵn sàng.",
         )
 
+    def delete_job(self, job_id: str, delete_saved_file: bool = True) -> bool:
+        job = self.jobs.pop(job_id, None)
+        jdir = JOBS_DIR / job_id
+        if jdir.exists():
+            shutil.rmtree(jdir, ignore_errors=True)
+        if job and delete_saved_file and job.saved_disk_path:
+            try:
+                sp = Path(job.saved_disk_path).expanduser().resolve()
+                if sp.is_file():
+                    sp.unlink(missing_ok=True)
+            except Exception:
+                pass
+        return job is not None
+
+    def clear_all_jobs(self, delete_saved_files: bool = False) -> int:
+        ids = list(self.jobs.keys())
+        for jid in ids:
+            self.delete_job(jid, delete_saved_file=delete_saved_files)
+        return len(ids)
+
+    def prune_by_saved_path(self, abs_path: str) -> None:
+        target = str(Path(abs_path).expanduser().resolve())
+        for k in [
+            jid for jid, j in self.jobs.items()
+            if j.saved_disk_path and str(Path(j.saved_disk_path).expanduser().resolve()) == target
+        ]:
+            self.delete_job(k, delete_saved_file=False)
+
 
 job_manager = JobManager()

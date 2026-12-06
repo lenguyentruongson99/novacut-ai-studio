@@ -95,6 +95,7 @@ from .storage_manager import (
     MEDIA_EXT_TYPES,
     choose_folder_via_finder,
     clean_workspace_temp_cache,
+    clear_vault_category,
     copy_to_mac_downloads,
     delete_vault_file,
     get_output_root,
@@ -333,15 +334,30 @@ async def api_storage_rename(req: RenameVaultRequest):
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
 
+class ClearCategoryRequest(BaseModel):
+    category: Optional[str] = None
+
+
 @app.post("/api/storage/delete")
 async def api_storage_delete(req: RevealRequest):
     if not req.path:
         raise HTTPException(status_code=400, detail="Thiếu đường dẫn tệp cần xoá.")
     try:
         await asyncio.to_thread(delete_vault_file, req.path)
+        download_manager.prune_by_saved_path(req.path)
+        job_manager.prune_by_saved_path(req.path)
+        tts_manager.prune_by_saved_path(req.path)
         return {"deleted": True}
     except Exception as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@app.post("/api/storage/clear-category")
+async def api_storage_clear_category(req: ClearCategoryRequest = ClearCategoryRequest()):
+    cnt = await asyncio.to_thread(clear_vault_category, req.category or None)
+    if not req.category or req.category == "downloads":
+        download_manager.clear_all(delete_saved_files=False)
+    return {"deleted_count": cnt}
 
 
 @app.post("/api/storage/clean-cache")
@@ -413,6 +429,20 @@ async def api_list_downloads():
     return download_manager.list_items()
 
 
+@app.post("/api/downloader/clear")
+async def api_clear_downloads():
+    cnt = await asyncio.to_thread(download_manager.clear_all, True)
+    return {"deleted_count": cnt}
+
+
+@app.delete("/api/downloader/{dl_id}")
+async def api_delete_download_item(dl_id: str):
+    ok = await asyncio.to_thread(download_manager.delete_item, dl_id, True)
+    if not ok:
+        raise HTTPException(status_code=404, detail="Mục tải này đã được xoá trước đó.")
+    return {"deleted": dl_id}
+
+
 @app.get("/api/downloader/{dl_id}")
 async def api_get_download(dl_id: str):
     it = download_manager.get_item(dl_id)
@@ -461,6 +491,20 @@ async def api_translate_downloaded_item(dl_id: str, options: JobOptions = JobOpt
 @app.get("/api/jobs")
 async def list_jobs() -> list:
     return job_manager.list_jobs()
+
+
+@app.post("/api/jobs/clear")
+async def api_clear_jobs():
+    cnt = await asyncio.to_thread(job_manager.clear_all_jobs, True)
+    return {"deleted_count": cnt}
+
+
+@app.delete("/api/jobs/{job_id}")
+async def api_delete_job(job_id: str):
+    ok = await asyncio.to_thread(job_manager.delete_job, job_id, True)
+    if not ok:
+        raise HTTPException(status_code=404, detail="Không tìm thấy mục dịch cần xoá.")
+    return {"deleted": job_id}
 
 
 @app.get("/api/jobs/{job_id}")
@@ -585,6 +629,20 @@ async def api_tts_generate(
 @app.get("/api/tts/list")
 async def api_tts_list():
     return tts_manager.list_jobs()
+
+
+@app.post("/api/tts/clear")
+async def api_tts_clear():
+    cnt = await asyncio.to_thread(tts_manager.clear_all_jobs, True)
+    return {"deleted_count": cnt}
+
+
+@app.delete("/api/tts/{tts_id}")
+async def api_tts_delete(tts_id: str):
+    ok = await asyncio.to_thread(tts_manager.delete_job, tts_id, True)
+    if not ok:
+        raise HTTPException(status_code=404, detail="Không tìm thấy bản thu TTS cần xoá.")
+    return {"deleted": tts_id}
 
 
 @app.get("/api/tts/{tts_id}")
@@ -1280,6 +1338,19 @@ async def api_publish_post(req: PublishPostRequest):
 @app.get("/api/publisher/list")
 async def api_list_published():
     return publisher_manager.list_jobs()
+
+
+@app.post("/api/publisher/clear")
+async def api_clear_published():
+    return {"deleted_count": publisher_manager.clear_jobs()}
+
+
+@app.delete("/api/publisher/{pub_id}")
+async def api_delete_published(pub_id: str):
+    ok = publisher_manager.delete_job(pub_id)
+    if not ok:
+        raise HTTPException(status_code=404, detail="Không tìm thấy lịch sử đăng bài.")
+    return {"deleted": pub_id}
 
 
 # ==============================================================================

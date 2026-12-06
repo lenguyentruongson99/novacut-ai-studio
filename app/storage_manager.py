@@ -232,12 +232,35 @@ def rename_vault_file(target_path: str, new_name: str) -> dict[str, str]:
 
 
 def delete_vault_file(target_path: str) -> bool:
+    from .config import WORKSPACE_DIR
+
     root = get_output_root().resolve()
+    wroot = WORKSPACE_DIR.resolve()
     src = Path(target_path).expanduser().resolve()
-    if not str(src).startswith(str(root)) or not src.is_file():
-        raise ValueError("Chỉ cho phép xoá tệp nằm trong Kho Tệp lưu trữ.")
-    src.unlink(missing_ok=True)
-    return True
+    if not (str(src).startswith(str(root)) or str(src).startswith(str(wroot))) or not src.exists():
+        raise ValueError("Chỉ cho phép xoá tệp nằm trong Kho Tệp lưu trữ hoặc Workspace.")
+    if src.is_file():
+        src.unlink(missing_ok=True)
+        return True
+    return False
+
+
+def clear_vault_category(category: Optional[str] = None) -> int:
+    root = get_output_root().resolve()
+    cats = [category] if (category and category in SUBFOLDER_MAP) else list(SUBFOLDER_MAP.keys())
+    removed = 0
+    for cat in cats:
+        folder = root / SUBFOLDER_MAP[cat]
+        if not folder.exists():
+            continue
+        for f in folder.iterdir():
+            if f.is_file() and not f.name.startswith("."):
+                try:
+                    f.unlink(missing_ok=True)
+                    removed += 1
+                except OSError:
+                    pass
+    return removed
 
 
 def _folder_size_bytes(folder: Path) -> int:

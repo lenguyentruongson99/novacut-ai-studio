@@ -78,6 +78,92 @@
     return fallback;
   }
 
+  // Custom Toast & Modal (100% immune to embedded WebView blocking window.confirm / window.prompt)
+  let _toastTimer = null;
+  function showAppToast(msg, isError = false) {
+    const el = document.getElementById("appToast");
+    if (!el) return;
+    el.textContent = msg;
+    el.classList.toggle("error", Boolean(isError));
+    el.classList.remove("hidden");
+    if (_toastTimer) clearTimeout(_toastTimer);
+    _toastTimer = setTimeout(() => el.classList.add("hidden"), 2800);
+  }
+
+  function releaseMediaInCard(containerEl) {
+    if (!containerEl) return;
+    containerEl.querySelectorAll("video, audio").forEach((m) => {
+      try {
+        m.pause();
+        m.removeAttribute("src");
+        m.load();
+      } catch (_) {}
+    });
+  }
+
+  function openCustomConfirmModal(title, message, confirmLabel = "🗑️ Xoá ngay") {
+    return new Promise((resolve) => {
+      const backdrop = document.getElementById("appCustomModal");
+      const titleEl = document.getElementById("appModalTitle");
+      const msgEl = document.getElementById("appModalMessage");
+      const inpEl = document.getElementById("appModalInput");
+      const cancelBtn = document.getElementById("appModalCancelBtn");
+      const okBtn = document.getElementById("appModalConfirmBtn");
+
+      titleEl.textContent = title;
+      msgEl.textContent = message;
+      inpEl.classList.add("hidden");
+      okBtn.textContent = confirmLabel;
+      backdrop.classList.remove("hidden");
+
+      const cleanup = (val) => {
+        backdrop.classList.add("hidden");
+        cancelBtn.onclick = null;
+        okBtn.onclick = null;
+        resolve(val);
+      };
+      cancelBtn.onclick = () => cleanup(false);
+      okBtn.onclick = () => cleanup(true);
+    });
+  }
+
+  function openCustomPromptModal(title, defaultValue = "", message = "Nhập tên mới (không cần gõ đuôi mở rộng):") {
+    return new Promise((resolve) => {
+      const backdrop = document.getElementById("appCustomModal");
+      const titleEl = document.getElementById("appModalTitle");
+      const msgEl = document.getElementById("appModalMessage");
+      const inpEl = document.getElementById("appModalInput");
+      const cancelBtn = document.getElementById("appModalCancelBtn");
+      const okBtn = document.getElementById("appModalConfirmBtn");
+
+      titleEl.textContent = title;
+      msgEl.textContent = message;
+      inpEl.value = defaultValue;
+      inpEl.classList.remove("hidden");
+      okBtn.textContent = "💾 Lưu tên mới";
+      backdrop.classList.remove("hidden");
+      setTimeout(() => {
+        inpEl.focus();
+        inpEl.select();
+      }, 40);
+
+      const cleanup = (val) => {
+        backdrop.classList.add("hidden");
+        inpEl.classList.add("hidden");
+        cancelBtn.onclick = null;
+        okBtn.onclick = null;
+        inpEl.onkeydown = null;
+        resolve(val);
+      };
+      cancelBtn.onclick = () => cleanup(null);
+      okBtn.onclick = () => cleanup(inpEl.value.trim());
+      inpEl.onkeydown = (ev) => {
+        if (ev.key === "Enter") cleanup(inpEl.value.trim());
+        else if (ev.key === "Escape") cleanup(null);
+      };
+    });
+  }
+
   async function revealPathInFinder(pathStr = null) {
     await fetch("/api/storage/reveal", {
       method: "POST",
@@ -428,7 +514,7 @@
       card.querySelector(".v-tg-send").addEventListener("click", (ev) => quickSendFileToTelegram(f.abs_path, f.name, ev.currentTarget));
       card.querySelector(".v-rename").addEventListener("click", async () => {
         const curStem = f.name.replace(/\.[^.]+$/, "");
-        const nextName = prompt("Nhập tên mới cho tệp (không cần gõ đuôi mở rộng):", curStem);
+        const nextName = await openCustomPromptModal("✏️ Đổi tên tệp", curStem);
         if (!nextName || !nextName.trim() || nextName.trim() === curStem) return;
         try {
           const r = await fetch("/api/storage/rename", {
@@ -438,13 +524,17 @@
           });
           const d = await r.json();
           if (!r.ok) throw new Error(parseApiError(d));
+          showAppToast(`✓ Đã đổi tên thành: ${d.name}`);
           await refreshVaultData();
         } catch (err) {
-          alert(err.message);
+          showAppToast(err.message, true);
         }
       });
-      card.querySelector(".v-del").addEventListener("click", async () => {
-        if (!confirm(`Bạn có chắc muốn xoá tệp "${f.name}" khỏi Kho Tệp không?`)) return;
+      card.querySelector(".v-del").addEventListener("click", async (ev) => {
+        const btn = ev.currentTarget;
+        btn.disabled = true;
+        btn.textContent = "⏳ Đang xoá...";
+        releaseMediaInCard(card);
         try {
           const r = await fetch("/api/storage/delete", {
             method: "POST",
@@ -453,9 +543,14 @@
           });
           const d = await r.json();
           if (!r.ok) throw new Error(parseApiError(d));
+          card.remove();
+          showAppToast(`✓ Đã xoá: ${f.name}`);
           await refreshVaultData();
+          await loadDownloadsList();
         } catch (err) {
-          alert(err.message);
+          btn.disabled = false;
+          btn.textContent = "🗑️ Xoá";
+          showAppToast(err.message, true);
         }
       });
       if (f.media_type === "video") {
@@ -616,7 +711,11 @@
         <div class="dl-title"></div>
         ${
           !isDone
-            ? `<div class="progress-bar-track"><div class="progress-bar-fill" style="width:${it.progress}%"></div></div><div class="small-note"></div>`
+            ? `<div class="progress-bar-track"><div class="progress-bar-fill" style="width:${it.progress}%"></div></div>
+               <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-top:6px;">
+                 <div class="small-note"></div>
+                 <button type="button" class="btn-del-vid dl-del">🗑️ Xoá</button>
+               </div>`
             : `<div class="dl-preview-media">${
                 it.is_audio_only
                   ? `<audio controls preload="metadata" src="${it.stream_url}"></audio>`
@@ -634,10 +733,34 @@
                        <button type="button" class="btn-send-tr dl-to-tr">🌐 Dịch / Sub</button>`
                     : ""
                 }
+                <button type="button" class="btn-del-vid dl-del" title="Xoá video này khỏi danh sách và ổ đĩa">🗑️ Xoá Video</button>
               </div>`
         }
       `;
       card.querySelector(".dl-title").textContent = it.title || it.url;
+      card.querySelector(".dl-del").addEventListener("click", async (ev) => {
+        const btn = ev.currentTarget;
+        btn.disabled = true;
+        btn.textContent = "⏳ Đang xoá...";
+        releaseMediaInCard(card);
+        try {
+          const rDel = await fetch(`/api/downloader/${encodeURIComponent(it.dl_id)}`, { method: "DELETE" });
+          if (!rDel.ok && rDel.status !== 404) {
+            const errJson = await rDel.json().catch(() => ({}));
+            throw new Error(parseApiError(errJson, "Không xoá được video."));
+          }
+          card.remove();
+          if (!dlItemsList.children.length) {
+            dlItemsList.innerHTML = `<p class="empty-text">Chưa có mục tải nào.</p>`;
+          }
+          showAppToast("✓ Đã xoá video đã tải!");
+          await refreshVaultData();
+        } catch (err) {
+          btn.disabled = false;
+          btn.textContent = "🗑️ Xoá Video";
+          showAppToast(err.message, true);
+        }
+      });
       if (!isDone) {
         card.querySelector(".small-note").textContent = it.error || it.message;
       } else {
@@ -667,6 +790,19 @@
     return anyActive;
   }
   document.getElementById("refreshDownloadsBtn").addEventListener("click", loadDownloadsList);
+  document.getElementById("clearDownloadsBtn").addEventListener("click", async () => {
+    const ok = await openCustomConfirmModal(
+      "🧹 Xoá tất cả video đã tải?",
+      "Toàn bộ danh sách video đã tải ở bên dưới sẽ được xoá sạch khỏi danh sách và thư mục tải về.",
+      "🗑️ Xoá sạch tất cả"
+    );
+    if (!ok) return;
+    dlItemsList.querySelectorAll(".dl-card").forEach((c) => releaseMediaInCard(c));
+    await fetch("/api/downloader/clear", { method: "POST" });
+    await loadDownloadsList();
+    await refreshVaultData();
+    showAppToast("✓ Đã xoá toàn bộ danh sách video đã tải!");
+  });
 
   // ===========================================================================
   // ROOM 2: MULTI-LANGUAGE TRANSLATOR & DUBBER (SUPPORTS 10GB+ FILES & UNDO)
@@ -1159,17 +1295,42 @@
     jobs.forEach((job) => {
       const d = document.createElement("div");
       d.className = "history-item";
-      d.innerHTML = `<div class="history-title"></div><div class="history-sub">${job.status === "completed" ? "✅ Đã lưu tệp" : job.status} • ${(job.options?.target_lang || "vi").toUpperCase()}</div>`;
-      d.firstElementChild.textContent = job.title;
-      d.addEventListener("click", () => {
+      d.style.display = "flex";
+      d.style.justifyContent = "space-between";
+      d.style.alignItems = "center";
+      d.style.gap = "10px";
+      d.innerHTML = `
+        <div style="flex:1;cursor:pointer;" class="hist-main">
+          <div class="history-title"></div>
+          <div class="history-sub">${job.status === "completed" ? "✅ Đã lưu tệp" : job.status} • ${(job.options?.target_lang || "vi").toUpperCase()}</div>
+        </div>
+        <button type="button" class="btn-del-vid hist-del">🗑️ Xoá</button>
+      `;
+      d.querySelector(".history-title").textContent = job.title;
+      d.querySelector(".hist-main").addEventListener("click", () => {
         state.activeJob = job;
         if (job.status === "completed") showCompletedTranslate(job);
         else watchTranslateJob(job.job_id);
+      });
+      d.querySelector(".hist-del").addEventListener("click", async (ev) => {
+        ev.stopPropagation();
+        await fetch(`/api/jobs/${encodeURIComponent(job.job_id)}`, { method: "DELETE" });
+        d.remove();
+        showAppToast("✓ Đã xoá mục dịch!");
+        refreshVaultData();
       });
       hl.appendChild(d);
     });
   }
   document.getElementById("refreshHistoryBtn").addEventListener("click", loadTranslateHistory);
+  document.getElementById("clearHistoryBtn").addEventListener("click", async () => {
+    const ok = await openCustomConfirmModal("🧹 Xoá lịch sử phiên dịch?", "Xoá toàn bộ lịch sử phiên dịch video ở danh sách bên dưới?", "🗑️ Xoá tất cả");
+    if (!ok) return;
+    await fetch("/api/jobs/clear", { method: "POST" });
+    await loadTranslateHistory();
+    await refreshVaultData();
+    showAppToast("✓ Đã dọn sạch lịch sử phiên dịch!");
+  });
 
   // ===========================================================================
   // ROOM 3: VIDEO NARRATOR (SEND CONTENT -> READS IN VIDEO + ALIGNED SUB) & TTS
@@ -1536,13 +1697,38 @@
     list.forEach((j) => {
       const d = document.createElement("div");
       d.className = "history-item";
-      d.innerHTML = `<div class="history-title"></div><div class="history-sub">${j.status === "completed" ? `✅ ${j.duration}s • ${j.sentence_count} câu` : j.status} • ${j.lang.toUpperCase()}</div>`;
-      d.firstElementChild.textContent = j.title;
-      d.addEventListener("click", () => showTtsCompleted(j));
+      d.style.display = "flex";
+      d.style.justifyContent = "space-between";
+      d.style.alignItems = "center";
+      d.style.gap = "10px";
+      d.innerHTML = `
+        <div style="flex:1;cursor:pointer;" class="tts-h-main">
+          <div class="history-title"></div>
+          <div class="history-sub">${j.status === "completed" ? `✅ ${j.duration}s • ${j.sentence_count} câu` : j.status} • ${j.lang.toUpperCase()}</div>
+        </div>
+        <button type="button" class="btn-del-vid tts-h-del">🗑️ Xoá</button>
+      `;
+      d.querySelector(".history-title").textContent = j.title;
+      d.querySelector(".tts-h-main").addEventListener("click", () => showTtsCompleted(j));
+      d.querySelector(".tts-h-del").addEventListener("click", async (ev) => {
+        ev.stopPropagation();
+        await fetch(`/api/tts/${encodeURIComponent(j.tts_id)}`, { method: "DELETE" });
+        d.remove();
+        showAppToast("✓ Đã xoá bản thu TTS!");
+        refreshVaultData();
+      });
       box.appendChild(d);
     });
   }
   document.getElementById("refreshTtsBtn").addEventListener("click", loadTtsHistory);
+  document.getElementById("clearTtsBtn").addEventListener("click", async () => {
+    const ok = await openCustomConfirmModal("🧹 Xoá lịch sử TTS?", "Xoá toàn bộ lịch sử thu âm Giọng đọc TTS?", "🗑️ Xoá tất cả");
+    if (!ok) return;
+    await fetch("/api/tts/clear", { method: "POST" });
+    await loadTtsHistory();
+    await refreshVaultData();
+    showAppToast("✓ Đã xoá lịch sử TTS!");
+  });
 
   // ===========================================================================
   // ROOM 4: INTERACTIVE VIDEO EDITOR (MULTI-LOGO DRAG/RESIZE/DELETE, BLUR, FLIP, MUSIC & UNLIMITED UNDO!)
@@ -3399,9 +3585,16 @@
         <div class="dl-btn-row">
           <button type="button" class="btn-send-tr mem-next-ep">➕ Làm Tập ${p.episodes.length + 1} Nối Tiếp</button>
           <button type="button" class="btn-ghost-sm mem-new-topic">🔄 Dùng Nhân Vật Này Làm Chủ Đề Khác</button>
+          <button type="button" class="btn-del-vid mem-del">🗑️ Xoá</button>
         </div>
       `;
       card.querySelector(".dl-title").textContent = p.name;
+      card.querySelector(".mem-del").addEventListener("click", async () => {
+        await fetch(`/api/memory/profiles/${encodeURIComponent(p.profile_id)}`, { method: "DELETE" });
+        card.remove();
+        showAppToast("✓ Đã xoá hồ sơ lịch sử!");
+        loadMemoryProfiles();
+      });
       card.querySelector(".mem-next-ep").addEventListener("click", () => {
         document.getElementById("memoryModeSelect").value = "continue_story";
         sel.value = p.profile_id;
@@ -4683,6 +4876,25 @@
 
   // Vault Search & Temp Cache Cleaner
   document.getElementById("vaultSearchInput").addEventListener("input", () => renderVaultGrid());
+  document.getElementById("vaultClearCatBtn").addEventListener("click", async () => {
+    const catName = state.vaultFilter ? `ngăn "${state.vaultFilter}"` : "TẤT CẢ các ngăn trong Kho Tệp";
+    const ok = await openCustomConfirmModal(
+      `🗑️ Xoá sạch tệp trong ${catName}?`,
+      `Hành động này sẽ xoá vĩnh viễn các tệp trong ${catName}. Bạn có chắc chắn muốn tiếp tục?`,
+      "🗑️ Xoá sạch ngay"
+    );
+    if (!ok) return;
+    vaultGrid.querySelectorAll(".dl-card").forEach((c) => releaseMediaInCard(c));
+    const r = await fetch("/api/storage/clear-category", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ category: state.vaultFilter || null }),
+    });
+    const d = await r.json();
+    showAppToast(`✓ Đã xoá ${d.deleted_count || 0} tệp!`);
+    await refreshVaultData();
+    await loadDownloadsList();
+  });
   document.getElementById("vaultCleanCacheBtn").addEventListener("click", async (e) => {
     const btn = e.currentTarget;
     const orig = btn.textContent;

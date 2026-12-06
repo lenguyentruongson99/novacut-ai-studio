@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>NovaCut AI Studio — Tải 4K • Dịch Đa Ngữ • Giọng Đọc TTS • Edit Logo & Làm Mờ • Tạo Phim AI</title>
-  <link rel="stylesheet" href="/style.css?v=6.9" />
+  <link rel="stylesheet" href="/style.css?v=7.0" />
 </head>
 <body>
   <div class="bg-glow bg-glow-pink"></div>
@@ -116,8 +116,11 @@
 
       <section class="card" style="margin-top:18px;">
         <div class="history-header">
-          <h3>📥 Danh sách Video đã tải (Lưu về Downloads • Mở Finder • Đưa sang Edit • Đưa sang Dịch)</h3>
-          <button type="button" class="btn-ghost-sm" id="refreshDownloadsBtn">Làm mới</button>
+          <h3>📥 Danh sách Video đã tải (Lưu về Downloads • Mở Finder • Đưa sang Edit • Đưa sang Dịch • Xoá)</h3>
+          <div style="display:flex;gap:8px;flex-wrap:wrap;">
+            <button type="button" class="btn-del-vid" id="clearDownloadsBtn">🧹 Xoá tất cả video đã tải</button>
+            <button type="button" class="btn-ghost-sm" id="refreshDownloadsBtn">Làm mới</button>
+          </div>
         </div>
         <div class="dl-items-list" id="dlItemsList"></div>
       </section>
@@ -296,7 +299,13 @@
       </section>
 
       <section class="card" style="margin-top:18px;">
-        <div class="history-header"><h3>🕒 Lịch sử phiên dịch</h3><button type="button" class="btn-ghost-sm" id="refreshHistoryBtn">Làm mới</button></div>
+        <div class="history-header">
+          <h3>🕒 Lịch sử phiên dịch</h3>
+          <div style="display:flex;gap:8px;">
+            <button type="button" class="btn-del-vid" id="clearHistoryBtn">🧹 Xoá tất cả</button>
+            <button type="button" class="btn-ghost-sm" id="refreshHistoryBtn">Làm mới</button>
+          </div>
+        </div>
         <div class="history-list" id="historyList"></div>
       </section>
     </div>
@@ -559,7 +568,13 @@
       </section>
 
       <section class="card" style="margin-top:18px;">
-        <div class="history-header"><h3>🕒 Lịch sử thu âm Giọng Đọc TTS</h3><button type="button" class="btn-ghost-sm" id="refreshTtsBtn">Làm mới</button></div>
+        <div class="history-header">
+          <h3>🕒 Lịch sử thu âm Giọng Đọc TTS</h3>
+          <div style="display:flex;gap:8px;">
+            <button type="button" class="btn-del-vid" id="clearTtsBtn">🧹 Xoá tất cả</button>
+            <button type="button" class="btn-ghost-sm" id="refreshTtsBtn">Làm mới</button>
+          </div>
+        </div>
         <div class="history-list" id="ttsHistoryList"></div>
       </section>
       </div>
@@ -1947,6 +1962,7 @@
           <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
             <span class="pill pill-tech" id="vaultDiskStatsLbl">Đang tính dung lượng...</span>
             <button type="button" class="btn-ghost-sm" id="vaultCleanCacheBtn" style="color:#fcd34d;border-color:rgba(251,191,36,0.45);" title="Xoá sạch các tệp nháp trung gian khi render để giải phóng ổ cứng Mac (Giữ nguyên 100% tệp đã lưu trong Output_Files!)">🧹 Dọn Rác Nháp</button>
+            <button type="button" class="btn-del-vid" id="vaultClearCatBtn" title="Xoá toàn bộ tệp trong ngăn đang chọn ở bên dưới">🗑️ Xoá Hết Ngăn Đang Chọn</button>
             <button type="button" class="btn-probe" id="vaultUploadTriggerBtn">➕ Tải Video / Ảnh / Logo / Nhạc Vào Kho</button>
             <input type="file" id="vaultFilesInput" multiple accept="video/*,image/*,audio/*" hidden />
             <button type="button" class="btn-ghost-sm" id="refreshVaultBtn">Làm mới</button>
@@ -1971,6 +1987,20 @@
     </div>
   </main>
 
-  <script src="/app.js?v=6.9"></script>
+  <!-- HỘP THOẠI XÁC NHẬN / ĐỔI TÊN & THÔNG BÁO RIÊNG (HOẠT ĐỘNG 100% TRONG MỌI WEBVIEW) -->
+  <div id="appToast" class="app-toast hidden"></div>
+  <div id="appCustomModal" class="app-modal-backdrop hidden">
+    <div class="app-modal-card">
+      <h3 id="appModalTitle" style="font-size:16px;color:#f8fafc;margin-bottom:8px;">Xác nhận</h3>
+      <p id="appModalMessage" style="font-size:13.5px;color:#cbd5e1;line-height:1.5;margin-bottom:12px;"></p>
+      <input type="text" id="appModalInput" class="hidden" style="margin-bottom:14px;" />
+      <div style="display:flex;justify-content:flex-end;gap:8px;">
+        <button type="button" class="btn-ghost-sm" id="appModalCancelBtn">Huỷ bỏ</button>
+        <button type="button" class="btn-del-vid" id="appModalConfirmBtn" style="padding:7px 15px;font-size:13px;">Đồng ý</button>
+      </div>
+    </div>
+  </div>
+
+  <script src="/app.js?v=7.0"></script>
 </body>
 </html>
