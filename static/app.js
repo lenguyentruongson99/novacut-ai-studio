@@ -255,6 +255,8 @@
   const edVaultAudioSelect = document.getElementById("edVaultAudioSelect");
   const spVaultSelect = document.getElementById("spVaultSelect");
   const spBgmVaultSelect = document.getElementById("spBgmVaultSelect");
+  const ssVid1Select = document.getElementById("ssVid1Select");
+  const ssVid2Select = document.getElementById("ssVid2Select");
   const liveVideosSelect = document.getElementById("liveVideosSelect");
   const pubVideoSelect = document.getElementById("pubVideoSelect");
 
@@ -290,7 +292,17 @@
       fillVideoSelect(narVaultVideoSelect, "-- Chọn Video có sẵn trong Kho Tệp --");
       fillVideoSelect(edVaultVideoSelect, "-- Chọn Video từ Kho Tệp Đã Lưu --");
       if (spVaultSelect) fillVideoSelect(spVaultSelect, "-- Chọn Video đã lưu trong Kho Tệp --");
+      if (ssVid1Select) fillVideoSelect(ssVid1Select, "-- Chọn Video 1 (Chính) --");
+      if (ssVid2Select) fillVideoSelect(ssVid2Select, "-- Chọn Video 2 (Phụ / Cam PiP) --");
       fillVideoSelect(pubVideoSelect, "-- Chọn Video cần Đăng Tự Động --");
+
+      fetch("/api/storage/stats")
+        .then((rs) => (rs.ok ? rs.json() : null))
+        .then((st) => {
+          const lbl = document.getElementById("vaultDiskStatsLbl");
+          if (st && lbl) lbl.textContent = `📦 Kho: ${st.vault_mb} MB • Nháp tạm: ${st.temp_cache_mb} MB`;
+        })
+        .catch(() => {});
 
       const prevAud = edVaultAudioSelect.value;
       edVaultAudioSelect.innerHTML = `<option value="">-- Chọn Nhạc / Giọng TTS trong Kho --</option>`;
@@ -362,12 +374,16 @@
   }
 
   function renderVaultGrid() {
-    if (!state.vaultFiles.length) {
-      vaultGrid.innerHTML = `<p class="empty-text">Chưa có tệp nào trong ngăn này.</p>`;
+    const qTxt = (document.getElementById("vaultSearchInput")?.value || "").trim().toLowerCase();
+    const filtered = qTxt
+      ? state.vaultFiles.filter((f) => f.name.toLowerCase().includes(qTxt) || f.subfolder.toLowerCase().includes(qTxt))
+      : state.vaultFiles;
+    if (!filtered.length) {
+      vaultGrid.innerHTML = `<p class="empty-text">${qTxt ? "Không tìm thấy tệp nào khớp từ khoá tìm kiếm." : "Chưa có tệp nào trong ngăn này."}</p>`;
       return;
     }
     vaultGrid.innerHTML = "";
-    state.vaultFiles.forEach((f) => {
+    filtered.forEach((f) => {
       const card = document.createElement("div");
       card.className = "dl-card";
       let mediaHtml = "";
@@ -389,6 +405,8 @@
         <div class="dl-btn-row">
           <button type="button" class="btn-ghost-sm v-reveal">📂 Finder</button>
           <button type="button" class="btn-save-dl v-mac-dl">💾 Lưu Downloads</button>
+          <button type="button" class="btn-ghost-sm v-rename" title="Đổi tên tệp">✏️ Đổi tên</button>
+          <button type="button" class="btn-ghost-sm v-del" style="color:#fda4af;" title="Xoá tệp này khỏi Kho">🗑️ Xoá</button>
           ${
             f.media_type === "video"
               ? `<button type="button" class="btn-send-tr v-splice">🎞️ Cắt Ghép</button>
@@ -405,6 +423,38 @@
       card.querySelector(".dl-title").textContent = f.name;
       card.querySelector(".v-reveal").addEventListener("click", () => revealPathInFinder(f.abs_path));
       card.querySelector(".v-mac-dl").addEventListener("click", (ev) => saveToMacDownloads(f.abs_path, ev.target));
+      card.querySelector(".v-rename").addEventListener("click", async () => {
+        const curStem = f.name.replace(/\.[^.]+$/, "");
+        const nextName = prompt("Nhập tên mới cho tệp (không cần gõ đuôi mở rộng):", curStem);
+        if (!nextName || !nextName.trim() || nextName.trim() === curStem) return;
+        try {
+          const r = await fetch("/api/storage/rename", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ path: f.abs_path, new_name: nextName.trim() }),
+          });
+          const d = await r.json();
+          if (!r.ok) throw new Error(parseApiError(d));
+          await refreshVaultData();
+        } catch (err) {
+          alert(err.message);
+        }
+      });
+      card.querySelector(".v-del").addEventListener("click", async () => {
+        if (!confirm(`Bạn có chắc muốn xoá tệp "${f.name}" khỏi Kho Tệp không?`)) return;
+        try {
+          const r = await fetch("/api/storage/delete", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ path: f.abs_path }),
+          });
+          const d = await r.json();
+          if (!r.ok) throw new Error(parseApiError(d));
+          await refreshVaultData();
+        } catch (err) {
+          alert(err.message);
+        }
+      });
       if (f.media_type === "video") {
         card.querySelector(".v-splice").addEventListener("click", () => sendVideoToSplicer(f.abs_path));
         card.querySelector(".v-nar").addEventListener("click", () => sendVideoToNarrator(f.abs_path, f.name));
@@ -4397,9 +4447,190 @@
     }
   }
 
-  document.getElementById("edOpenSplicerBtn").addEventListener("click", () => {
-    const curPath = edVaultVideoSelect.value || "";
+  document.getElementById("edOpenSplicerBtn").addEventListener("click", async () => {
+    const curPath = (await ensureEditorServerVideoPath().catch(() => "")) || edVaultVideoSelect.value || "";
     sendVideoToSplicer(curPath);
+  });
+
+  // Vault Search & Temp Cache Cleaner
+  document.getElementById("vaultSearchInput").addEventListener("input", () => renderVaultGrid());
+  document.getElementById("vaultCleanCacheBtn").addEventListener("click", async (e) => {
+    const btn = e.currentTarget;
+    const orig = btn.textContent;
+    btn.disabled = true;
+    btn.textContent = "⏳ Đang dọn...";
+    try {
+      const r = await fetch("/api/storage/clean-cache", { method: "POST" });
+      const d = await r.json();
+      if (!r.ok) throw new Error(parseApiError(d));
+      btn.textContent = `✓ Đã dọn ${d.freed_mb} MB!`;
+      await refreshVaultData();
+      setTimeout(() => (btn.textContent = orig), 2200);
+    } catch (err) {
+      btn.textContent = orig;
+      alert(err.message);
+    } finally {
+      btn.disabled = false;
+    }
+  });
+
+  // Split-Screen & Picture-in-Picture Simultaneous Dual-Video Compositor
+  document.getElementById("ssRunBtn").addEventListener("click", async (e) => {
+    const v1 = ssVid1Select.value || getActiveSpClip()?.path || "";
+    const v2 = ssVid2Select.value || state.spClips[1]?.path || "";
+    if (!v1 || !v2) {
+      return alert("Hãy chọn đủ Video 1 (Chính) và Video 2 (Phụ / Cam PiP) từ ô chọn hoặc thêm 2 video lên Bàn Cắt Ghép!");
+    }
+    const btn = e.currentTarget;
+    const orig = btn.textContent;
+    btn.disabled = true;
+    btn.textContent = "⏳ Đang ghép đôi 2 màn hình chạy song song...";
+    const outBox = document.getElementById("ssResultBox");
+    outBox.classList.add("hidden");
+    try {
+      const r = await fetch("/api/extras/split-screen", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          video1_path: v1,
+          video2_path: v2,
+          layout: document.getElementById("ssLayoutSelect").value,
+          audio_source: document.getElementById("ssAudioSelect").value,
+          duration_mode: "match_video1",
+          title: "Video_GhepDoiManHinh",
+        }),
+      });
+      const d = await r.json();
+      if (!r.ok) throw new Error(parseApiError(d));
+      outBox.innerHTML = `
+        <video controls playsinline src="${d.stream_url}&t=${Date.now()}" style="width:100%;max-height:300px;border-radius:9px;background:#000;"></video>
+        <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:8px;">
+          <a class="btn-download-main" href="${d.download_url}" download>⬇️ Tải Video Ghép Đôi (${d.name})</a>
+          <button type="button" class="btn-ghost-sm ss-find">📂 Mở Finder</button>
+          <button type="button" class="btn-send-tr ss-edit">✂️ Đưa Sang Phòng Edit</button>
+        </div>
+      `;
+      outBox.querySelector(".ss-find").addEventListener("click", () => revealPathInFinder(d.saved_path));
+      outBox.querySelector(".ss-edit").addEventListener("click", () => sendVideoToEditor(d.saved_path, d.stream_url, d.name));
+      outBox.classList.remove("hidden");
+      refreshVaultData();
+    } catch (err) {
+      alert(err.message);
+    } finally {
+      btn.disabled = false;
+      btn.textContent = orig;
+    }
+  });
+
+  // Quick 1-Click Utilities in Editor: High-Color GIF, Reverse Video, Smart Zalo/Web Compressor
+  async function triggerQuickEditorUtil(utilMode, btnEl, busyText) {
+    const orig = btnEl.textContent;
+    btnEl.disabled = true;
+    const banner = document.getElementById("edStemResultBanner");
+    try {
+      const vp = await ensureEditorServerVideoPath();
+      if (!vp) throw new Error("Hãy chọn 1 Video ở trên trước khi chạy tiện ích này!");
+      btnEl.textContent = busyText;
+      const r = await fetch("/api/extras/quick-util", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          video_path: vp,
+          utility: utilMode,
+          start_time: document.getElementById("edTrimStart").value.trim() || null,
+          end_time: document.getElementById("edTrimEnd").value.trim() || null,
+        }),
+      });
+      const d = await r.json();
+      if (!r.ok) throw new Error(parseApiError(d));
+      banner.innerHTML = `
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
+          <span>✅ Đã xuất xong: <strong>${d.name}</strong> (${d.orig_mb} MB → <strong>${d.new_mb} MB</strong>)</span>
+          <div style="display:flex;gap:6px;">
+            <a class="btn-ghost-sm" href="${d.download_url}" download>⬇️ Tải Về</a>
+            <button type="button" class="btn-ghost-sm qu-find">📂 Finder</button>
+          </div>
+        </div>
+      `;
+      banner.querySelector(".qu-find").addEventListener("click", () => revealPathInFinder(d.saved_path));
+      banner.classList.remove("hidden");
+      refreshVaultData();
+    } catch (err) {
+      alert(err.message);
+    } finally {
+      btnEl.disabled = false;
+      btnEl.textContent = orig;
+    }
+  }
+
+  document.getElementById("edMakeGifBtn").addEventListener("click", (e) =>
+    triggerQuickEditorUtil("gif", e.currentTarget, "⏳ Đang tạo .GIF nét cao...")
+  );
+  document.getElementById("edReverseVideoBtn").addEventListener("click", (e) =>
+    triggerQuickEditorUtil("reverse", e.currentTarget, "⏳ Đang tua ngược...")
+  );
+  document.getElementById("edCompressLightBtn").addEventListener("click", (e) =>
+    triggerQuickEditorUtil("compress_light", e.currentTarget, "⏳ Đang nén siêu nhẹ...")
+  );
+
+  // Viral Click-Magnet Thumbnail Designer (16:9 YT / 9:16 TikTok / 4:5 FB)
+  document.getElementById("thUsePlayheadBtn").addEventListener("click", () => {
+    const pv = document.getElementById("edPreviewVideo");
+    document.getElementById("thTimeSecInput").value = (pv?.currentTime || 0).toFixed(2);
+  });
+
+  document.getElementById("thGenerateBtn").addEventListener("click", async (e) => {
+    const btn = e.currentTarget;
+    const orig = btn.textContent;
+    btn.disabled = true;
+    const resArea = document.getElementById("thResultArea");
+    try {
+      const vp = await ensureEditorServerVideoPath();
+      if (!vp) throw new Error("Hãy chọn 1 Video ở trên để trích xuất khung hình làm Ảnh Bìa Thumbnail!");
+      btn.textContent = "⏳ Đang thiết kế Ảnh Bìa...";
+      const r = await fetch("/api/extras/thumbnail", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          media_path: vp,
+          timestamp_sec: parseFloat(document.getElementById("thTimeSecInput").value) || 1.0,
+          aspect_ratio: document.getElementById("thAspectSelect").value,
+          headline: document.getElementById("thHeadlineInput").value.trim(),
+          sub_headline: document.getElementById("thSubInput").value.trim(),
+          badge_text: document.getElementById("thBadgeInput").value.trim(),
+          theme: document.getElementById("thThemeSelect").value,
+        }),
+      });
+      const d = await r.json();
+      if (!r.ok) throw new Error(parseApiError(d));
+      resArea.innerHTML = `
+        <div style="display:flex;gap:14px;align-items:center;flex-wrap:wrap;">
+          <img src="${d.stream_url}&t=${Date.now()}" alt="Thumbnail" style="max-height:220px;max-width:100%;border-radius:10px;border:1.5px solid rgba(250,204,21,0.6);" />
+          <div style="display:flex;flex-direction:column;gap:8px;">
+            <strong style="color:#fef08a;">✅ Ảnh Bìa Thumbnail (${d.width}×${d.height}): ${d.name}</strong>
+            <div style="display:flex;gap:8px;flex-wrap:wrap;">
+              <a class="btn-download-main" href="${d.download_url}" download>⬇️ Tải Ảnh Bìa (.JPG)</a>
+              <button type="button" class="btn-probe th-mac">💾 Lưu Về Downloads</button>
+              <button type="button" class="btn-ghost th-find">📂 Mở Finder</button>
+              <button type="button" class="btn-send-tr th-to-sp">🎞️ Chèn Làm Ảnh Mở Đầu Ở Bàn Cắt Ghép</button>
+            </div>
+          </div>
+        </div>
+      `;
+      resArea.querySelector(".th-mac").addEventListener("click", (ev) => saveToMacDownloads(d.saved_path, ev.target));
+      resArea.querySelector(".th-find").addEventListener("click", () => revealPathInFinder(d.saved_path));
+      resArea.querySelector(".th-to-sp").addEventListener("click", () => sendVideoToSplicer(d.saved_path));
+      resArea.classList.remove("hidden");
+      refreshVaultData();
+    } catch (err) {
+      alert(err.message);
+    } finally {
+      btn.disabled = false;
+      btnElReset();
+    }
+    function btnElReset() {
+      btn.textContent = orig;
+    }
   });
 
   // Ingestion 1: Upload 1 or multiple Video / Image files

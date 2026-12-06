@@ -24,6 +24,7 @@ Tổ hợp sản xuất, tải, phiên dịch lồng tiếng, đọc kịch bả
 - **Ghép Nối Đa Đoạn Không Giới Hạn (Video + Ảnh + Link + Tệp Nặng `10GB+`)**: Chỉnh tốc độ, âm lượng, lật gương riêng từng đoạn; tự đồng bộ mọi khung hình khác cỡ (`16:9`, `9:16`, `4:5`, `1:1`) kèm **7 hiệu ứng chuyển cảnh mượt (`Crossfade`, `Fade Black`, `Flash White`, `Slide`, `Wipe`, `Circle Open`)**, lồng nhạc nền chung & cân bằng âm lượng `loudnorm`.
 - **Siêu Tốc `Stream-Copy Lossless`**: Cắt & nối tệp lớn hàng chục GB trong vài giây giữ nguyên `100%` chất lượng gốc không nén lại.
 - **Chia Nhỏ Thành Nhiều Tập Đều Nhau (`Phan01, Phan02...`)**: 1 chạm bóc tách phim dài thành từng tập `60s / 90s` hoặc chia đều `N` phần để đăng Series TikTok / Reels / Shorts, kèm **Undo / Redo không giới hạn**.
+- **🪟 Ghép Đôi 2 Video Chạy Song Song Trên 1 Màn Hình (`Split-Screen & PiP Reaction`)**: Ghép dọc `9:16` *Trên – Dưới (`50/50` hoặc `60/40` — trên phim chính, dưới gameplay giữ chân người xem)*, ngang `16:9` *Trái – Phải* hoặc *Hình-Trong-Hình (`PiP` ô cam góc viền vàng)*.
 
 ### 5. ✂️ Edit Video Pro • Đa Khung Hình (`720p→4K`) • Viền Thu Nhỏ Đăng YouTube • Đa Logo • Làm Mờ • Chỉnh Màu & Đen Trắng
 - **Đa Khung Hình & Độ Phân Giải**: Đầy đủ tỷ lệ `16:9` (YouTube), `9:16` (TikTok/Shorts), `1:1`, `4:5`, `4:3`, `3:4`, `21:9` CinemaScope hoặc tự nhập `Rộng × Cao (px)` tuỳ ý; nâng cấp độ nét từ `720p`, `1080p`, **`2K QHD 1440p` (mở VP9 YouTube)** tới **`4K 2160p`**.
@@ -35,7 +36,7 @@ Tổ hợp sản xuất, tải, phiên dịch lồng tiếng, đọc kịch bả
   - **🎯 Bám Khuôn Mặt Dọc `9:16` (`opencv/opencv`)**: Nhận diện khuôn mặt người nói để tự động cắt khung ngang `16:9` sang dọc `9:16` TikTok không lệch mặt.
   - **🎚️ Lọc Ồn & Âm Thanh Phòng Thu (`spotify/pedalboard` + `timsainb/noisereduce`)**: Khử tạp âm phổ tần số kết hợp chuỗi DSP phòng thu (`Highpass`, `NoiseGate`, `Compressor`, `PitchShift`, `Limiter`).
 - **12 Bộ Màu Điện Ảnh & Đen Trắng (`bw_classic`, `bw_noir`, `sepia`, `vivid`, `warm_film`, `cyberpunk`...)** + 5 thanh kéo chỉnh màu xem trước trực tiếp (giữ nguyên màu gốc của Logo & Sub khi chuyển video sang Đen Trắng).
-- Hỗ trợ **Lật ngang/dọc, Xoay góc, Đổi nhạc nền siêu tốc `500x` (`-c:v copy`), Chụp khung hình `.PNG`, Tách nhạc `.MP3`, Thanh `%` tiến trình thời gian thực** và **Hoàn tác Undo / Redo (`Cmd+Z`) + Quay về Bản Xuất Trước không giới hạn**.
+- Hỗ trợ **Lật ngang/dọc, Xoay góc, Tua ngược Video (`Reverse`), Xuất Ảnh động `.GIF` chuẩn màu cao, Nén nhẹ dung lượng gửi Zalo/Messenger, Đổi nhạc nền siêu tốc `500x` (`-c:v copy`), Chụp khung hình `.PNG`, Tách nhạc `.MP3`, Thiết kế Ảnh Bìa Thumbnail Viral (`16:9 YouTube`, `9:16 TikTok`, `4:5 FB`), Thanh `%` tiến trình thời gian thực** và **Hoàn tác Undo / Redo (`Cmd+Z`) + Quay về Bản Xuất Trước không giới hạn**.
 
 ### 6. 🎬 Tạo Phim AI Liền Mạch (`Veo 3 • Muse • Kling`) & Nhân Vật Nữ Nhảy Theo Nhạc
 - **Khoá Cứng DNA Nhân Vật & Bộ Nhớ Lịch Sử**: Gõ 1 ý tưởng tự tạo hàng loạt Prompt liền mạch (`Match-Cut Bridge` không lệch mặt/trang phục) và lưu Vũ trụ để làm tiếp Tập 2, Tập 3.
@@ -47,7 +48,7 @@ Tổ hợp sản xuất, tải, phiên dịch lồng tiếng, đọc kịch bả
 - Hỗ trợ **Phát lặp danh sách video 24/7** tự nối lại khi rớt mạng + **Đăng video tự động / hẹn giờ đăng**.
 
 ### 8. 📂 Kho Tệp Máy Mac (`Output_Files`) & Chọn Tệp Nặng `10GB+` Trong `0 Giây`
-- Tích hợp hộp thoại chọn tệp gốc macOS `0 giây` (không tốn RAM hay ổ cứng nhân bản tệp chục GB) và quản lý mở trực tiếp ngoài Finder.
+- Tích hợp hộp thoại chọn tệp gốc macOS `0 giây` (không tốn RAM hay ổ cứng nhân bản tệp chục GB), **ô tìm kiếm nhanh**, **đổi tên / xoá tệp trực tiếp**, **1 chạm dọn rác bộ nhớ nháp (`Workspace Cache`)** và mở trực tiếp ngoài Finder.
 
 ---
 
@@ -56,9 +57,11 @@ Tổ hợp sản xuất, tải, phiên dịch lồng tiếng, đọc kịch bả
 ```bash
 git clone https://github.com/lenguyentruongson99/novacut-ai-studio.git
 cd novacut-ai-studio
-chmod +x run.sh
+chmod +x run.sh Mo_NovaCut_AI_Studio.command
 ./run.sh
 ```
+
+*(Trên macOS, bạn cũng có thể nhấp đúp chuột thẳng vào tệp `Mo_NovaCut_AI_Studio.command` trong Finder để mở ứng dụng ngay lập tức!)*
 
 Sau khi chạy `./run.sh`, trình duyệt sẽ tự động mở tại: **http://127.0.0.1:8765**
 
@@ -69,8 +72,9 @@ Sau khi chạy `./run.sh`, trình duyệt sẽ tự động mở tại: **http:/
 ```text
 novacut-ai-studio/
 ├── app/
-│   ├── main.py                # FastAPI Server & 86 REST API Endpoints
+│   ├── main.py                # FastAPI Server & 93 REST API Endpoints
 │   ├── video_splicer.py       # Bàn cắt ghép đa đoạn, khoét đoạn giữa, chuyển cảnh xfade & chia nhỏ tập
+│   ├── creator_extras.py      # Ghép đôi màn hình Split-Screen/PiP, Thumbnail Viral, GIF, Tua ngược & Nén nhẹ
 │   ├── oss_powertools.py      # 6 động cơ GitHub Open-Source (Auto-Editor, PySceneDetect, OpenCV, Pedalboard, NoiseReduce, Rembg ONNX)
 │   ├── downloader.py          # Bộ tải 4K đa nền tảng & chuẩn hoá H.264 (avc1)
 │   ├── transcriber.py         # Whisper cửa sổ luồng 10GB+ & lọc chống ảo giác

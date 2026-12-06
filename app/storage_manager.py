@@ -34,6 +34,7 @@ MEDIA_EXT_TYPES = {
     ".jpeg": "image",
     ".png": "image",
     ".webp": "image",
+    ".gif": "image",
     ".srt": "subtitle",
 }
 
@@ -214,4 +215,81 @@ def list_vault_files(category: Optional[str] = None, media_type: Optional[str] =
             )
 
     items.sort(key=lambda x: x["mtime"], reverse=True)
-    return items[:120]
+    return items[:200]
+
+
+def rename_vault_file(target_path: str, new_name: str) -> dict[str, str]:
+    root = get_output_root().resolve()
+    src = Path(target_path).expanduser().resolve()
+    if not str(src).startswith(str(root)) or not src.is_file():
+        raise ValueError("Chỉ cho phép đổi tên tệp nằm trong Kho Tệp lưu trữ.")
+    stem = sanitize_filename(Path(new_name).stem or "media_file", max_len=90)
+    dest = src.parent / f"{stem}{src.suffix.lower()}"
+    if dest.exists() and dest.resolve() != src.resolve():
+        raise ValueError(f"Đã có tệp trùng tên '{dest.name}' trong thư mục này.")
+    src.rename(dest)
+    return {"old_path": str(src), "new_path": str(dest), "name": dest.name}
+
+
+def delete_vault_file(target_path: str) -> bool:
+    root = get_output_root().resolve()
+    src = Path(target_path).expanduser().resolve()
+    if not str(src).startswith(str(root)) or not src.is_file():
+        raise ValueError("Chỉ cho phép xoá tệp nằm trong Kho Tệp lưu trữ.")
+    src.unlink(missing_ok=True)
+    return True
+
+
+def _folder_size_bytes(folder: Path) -> int:
+    if not folder.exists():
+        return 0
+    tot = 0
+    for p in folder.rglob("*"):
+        if p.is_file():
+            try:
+                tot += p.stat().st_size
+            except OSError:
+                pass
+    return tot
+
+
+def get_storage_disk_stats() -> dict[str, float | int]:
+    from .config import WORKSPACE_DIR
+
+    vault_b = _folder_size_bytes(get_output_root())
+    temp_dirs = [
+        WORKSPACE_DIR / "edits",
+        WORKSPACE_DIR / "splicer",
+        WORKSPACE_DIR / "oss_powertools",
+        WORKSPACE_DIR / "creator_extras",
+        WORKSPACE_DIR / "_tmp_vault",
+        WORKSPACE_DIR / "downloads",
+        WORKSPACE_DIR / "jobs",
+    ]
+    cache_b = sum(_folder_size_bytes(d) for d in temp_dirs)
+    return {
+        "vault_mb": round(vault_b / (1024 * 1024), 1),
+        "temp_cache_mb": round(cache_b / (1024 * 1024), 1),
+    }
+
+
+def clean_workspace_temp_cache() -> dict[str, float]:
+    from .config import WORKSPACE_DIR
+
+    before = get_storage_disk_stats()["temp_cache_mb"]
+    temp_dirs = [
+        WORKSPACE_DIR / "edits",
+        WORKSPACE_DIR / "splicer",
+        WORKSPACE_DIR / "oss_powertools",
+        WORKSPACE_DIR / "creator_extras",
+        WORKSPACE_DIR / "_tmp_vault",
+    ]
+    for td in temp_dirs:
+        if td.exists():
+            shutil.rmtree(td, ignore_errors=True)
+            td.mkdir(parents=True, exist_ok=True)
+    after = get_storage_disk_stats()["temp_cache_mb"]
+    return {
+        "freed_mb": round(max(0.0, float(before) - float(after)), 1),
+        "remaining_cache_mb": float(after),
+    }

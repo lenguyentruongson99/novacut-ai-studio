@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>NovaCut AI Studio — Tải 4K • Dịch Đa Ngữ • Giọng Đọc TTS • Edit Logo & Làm Mờ • Tạo Phim AI</title>
-  <link rel="stylesheet" href="/style.css?v=6.7" />
+  <link rel="stylesheet" href="/style.css?v=6.8" />
 </head>
 <body>
   <div class="bg-glow bg-glow-pink"></div>
@@ -808,6 +808,45 @@
               </button>
               <div id="spBatchSplitResult" class="hidden" style="margin-top:10px;display:flex;flex-direction:column;gap:6px;max-height:220px;overflow-y:auto;"></div>
             </div>
+
+            <!-- GHÉP ĐÔI 2 VIDEO CHẠY SONG SONG CÙNG LÚC TRÊN 1 MÀN HÌNH (SPLIT-SCREEN & PiP REACTION) -->
+            <div class="subpanel" style="margin-top:12px;border-color:rgba(56,189,248,0.45);">
+              <h4>🪟 Ghép Đôi 2 Video Chạy Song Song Trên 1 Màn Hình (Trên–Dưới TikTok • Trái–Phải • Hình-Trong-Hình PiP)</h4>
+              <p class="small-note" style="margin-top:4px;">Xu hướng cực mạnh TikTok / Reels: <strong>Trên là phim chính / tin tức — Dưới là gameplay / cắt xà phòng hút mắt giữ chân người xem</strong>, hoặc ghép ô cam Reaction ở góc!</p>
+              <div class="grid-2-gap" style="margin-top:8px;">
+                <div class="form-group">
+                  <label class="field-label">1. Video Chính (Trên / Trái / Nền lớn)</label>
+                  <select id="ssVid1Select"><option value="">-- Chọn Video 1 từ Kho Tệp --</option></select>
+                </div>
+                <div class="form-group">
+                  <label class="field-label">2. Video Phụ (Dưới / Phải / Ô góc PiP)</label>
+                  <select id="ssVid2Select"><option value="">-- Chọn Video 2 từ Kho Tệp --</option></select>
+                </div>
+                <div class="form-group">
+                  <label class="field-label">3. Bố cục ghép màn hình</label>
+                  <select id="ssLayoutSelect">
+                    <option value="top_bottom_9_16" selected>📱 Dọc 9:16 Chia Đôi Trên – Dưới (50% / 50%)</option>
+                    <option value="top60_bot40_9_16">🔥 Dọc 9:16 Trên 60% Chính – Dưới 40% Phụ (Chuẩn TikTok)</option>
+                    <option value="left_right_16_9">🖥️ Ngang 16:9 Chia Đôi Trái – Phải (So sánh / Song ca)</option>
+                    <option value="pip_bottom_right">🖼️ Hình-Trong-Hình (PiP) Ô Góc Dưới Phải</option>
+                    <option value="pip_bottom_left">🖼️ Hình-Trong-Hình (PiP) Ô Góc Dưới Trái</option>
+                    <option value="pip_top_right">🖼️ Hình-Trong-Hình (PiP) Ô Góc Trên Phải</option>
+                  </select>
+                </div>
+                <div class="form-group">
+                  <label class="field-label">4. Nguồn âm thanh</label>
+                  <select id="ssAudioSelect">
+                    <option value="video1_only" selected>🔊 Chỉ giữ tiếng Video 1 (Tắt tiếng nền phụ)</option>
+                    <option value="video2_only">🎙️ Chỉ giữ tiếng Video 2 (Dành cho Cam Reaction)</option>
+                    <option value="mix_both">🎶 Hoà trộn tiếng cả 2 Video</option>
+                  </select>
+                </div>
+              </div>
+              <button type="button" class="btn-probe" id="ssRunBtn" style="width:100%;margin-top:9px;border-color:#38bdf8;color:#bae6fd;">
+                🪟 Xuất Video Ghép Đôi 2 Màn Hình Chạy Cùng Lúc (.MP4) Ngay
+              </button>
+              <div id="ssResultBox" class="hidden" style="margin-top:9px;"></div>
+            </div>
           </div>
         </div>
       </section>
@@ -884,6 +923,9 @@
               <button type="button" class="btn-probe" id="ptStudioAudioBtn" style="padding:6px 11px;font-size:12px;border-color:#fb7185;color:#fecdd3;" title="GitHub: spotify/pedalboard + noisereduce — Lọc ồn tạp âm & nén âm chuẩn phòng thu Spotify">🎙️ Lọc Ồn Chuẩn Spotify (Pedalboard)</button>
               <button type="button" class="btn-probe" id="edSnapFrameBtn" style="padding:6px 11px;font-size:12px;">📸 Chụp PNG</button>
               <button type="button" class="btn-probe" id="edExtractMp3Btn" style="padding:6px 11px;font-size:12px;">🎵 Tách MP3</button>
+              <button type="button" class="btn-probe" id="edMakeGifBtn" style="padding:6px 11px;font-size:12px;border-color:#f472b6;color:#fbcfe8;">🎞️ Xuất Ảnh Động .GIF</button>
+              <button type="button" class="btn-probe" id="edReverseVideoBtn" style="padding:6px 11px;font-size:12px;border-color:#818cf8;color:#e0e7ff;">⏪ Tua Ngược Video</button>
+              <button type="button" class="btn-probe" id="edCompressLightBtn" style="padding:6px 11px;font-size:12px;border-color:#2dd4bf;color:#ccfbf1;">📦 Nén Nhẹ Gửi Zalo/Web</button>
               <button type="button" class="btn-send-tr" id="edOpenSplicerBtn" style="padding:6px 11px;font-size:12px;">🎞️ Cắt Ghép Đa Đoạn / Chia Tập</button>
               <button type="button" class="btn-send-tr" id="edGoNarrateBtn" style="padding:6px 11px;font-size:12px;">🎬 Lồng Giọng Mới & Sub Mới</button>
             </div>
@@ -1295,6 +1337,63 @@
               <div id="viralChecklistBox" style="display:flex;flex-direction:column;gap:6px;margin-top:8px;font-size:12.6px;"></div>
             </div>
           </div>
+        </div>
+
+        <!-- TRÌNH THIẾT KẾ ẢNH BÌA THUMBNAIL VIRAL ĂN CLICK (16:9 YOUTUBE / 9:16 TIKTOK / 4:5 FB) -->
+        <div class="subpanel" id="thumbDesignerPanel" style="margin-top:16px;border-color:rgba(250,204,21,0.48);">
+          <div class="dl-hero-head">
+            <div>
+              <h3>🖼️ Thiết Kế Ảnh Bìa Thumbnail Viral Ăn Click (YouTube 16:9 • TikTok/Reels 9:16 • Facebook 4:5)</h3>
+              <p class="field-hint">Bắt ngay khung hình đẹp nhất đang dừng trên trình phát Video (hoặc giây bất kỳ), phủ ánh sáng HDR + chữ nổi khối viền dày chuẩn CTR cao!</p>
+            </div>
+          </div>
+          <div class="quick-row-4" style="margin-top:10px;">
+            <div class="form-group" style="grid-column:span 2;">
+              <label class="field-label">Tiêu đề lớn nổi bật trên Ảnh Bìa (Headline)</label>
+              <input type="text" id="thHeadlineInput" value="SỰ THẬT KHÔNG AI NGỜ TỚI!" placeholder="VD: BÍ MẬT ĐẰNG SAU CẢNH NÀY..." />
+            </div>
+            <div class="form-group">
+              <label class="field-label">Nhãn góc (Badge)</label>
+              <input type="text" id="thBadgeInput" value="🔥 TẬP MỚI" placeholder="VD: TOP 1 / HOT" />
+            </div>
+            <div class="form-group">
+              <label class="field-label">Dòng phụ nhỏ dưới đáy (Tuỳ chọn)</label>
+              <input type="text" id="thSubInput" placeholder="VD: Xem ngay trọn bộ Full HD" />
+            </div>
+          </div>
+          <div class="quick-row-4" style="margin-top:8px;">
+            <div class="form-group">
+              <label class="field-label">Bắt khung tại giây</label>
+              <div style="display:flex;gap:5px;">
+                <input type="number" step="0.1" min="0" id="thTimeSecInput" value="1.5" style="flex:1;" />
+                <button type="button" class="btn-ghost-sm" id="thUsePlayheadBtn" title="Lấy đúng giây đang dừng trên Video xem trước ở trên">📍 Kim</button>
+              </div>
+            </div>
+            <div class="form-group">
+              <label class="field-label">Tỷ lệ Ảnh Bìa</label>
+              <select id="thAspectSelect">
+                <option value="16:9" selected>▶️ YouTube Thumbnail 16:9 (1920×1080)</option>
+                <option value="9:16">🎵 TikTok / Reels Cover 9:16 (1080×1920)</option>
+                <option value="4:5">📘 Facebook Bảng Tin 4:5 (1080×1350)</option>
+                <option value="1:1">🟦 Ảnh Vuông 1:1 (1080×1080)</option>
+              </select>
+            </div>
+            <div class="form-group">
+              <label class="field-label">Phong cách phối màu chữ</label>
+              <select id="thThemeSelect">
+                <option value="yt_gold_fire" selected>🏆 Vàng Hoàng Gia + Nhãn Đỏ (CTR Cao Nhất)</option>
+                <option value="breaking_red">🚨 Tin Nóng Đỏ – Trắng (Breaking News)</option>
+                <option value="cyber_neon">💎 Xanh Hồng Cyberpunk Neon</option>
+                <option value="cinema_clean">🎬 Trắng Điện Ảnh Tối Giản</option>
+              </select>
+            </div>
+            <div class="form-group" style="display:flex;align-items:end;">
+              <button type="button" class="btn-probe" id="thGenerateBtn" style="width:100%;border-color:#facc15;color:#fef08a;">
+                🖼️ Xuất Ảnh Bìa Thumbnail Ngay
+              </button>
+            </div>
+          </div>
+          <div id="thResultArea" class="hidden" style="margin-top:12px;"></div>
         </div>
       </section>
     </div>
@@ -1780,14 +1879,18 @@
             <h2>📂 Kho Tệp Đa Phương Tiện Trên Máy Mac (`Output_Files`)</h2>
             <p class="field-hint">Duyệt toàn bộ Video tải về, Video đã dịch, Giọng đọc TTS, Video Edit & Phim AI hoặc tải tệp nguyên liệu mới lên kho!</p>
           </div>
-          <div style="display:flex;gap:8px;flex-wrap:wrap;">
+          <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
+            <span class="pill pill-tech" id="vaultDiskStatsLbl">Đang tính dung lượng...</span>
+            <button type="button" class="btn-ghost-sm" id="vaultCleanCacheBtn" style="color:#fcd34d;border-color:rgba(251,191,36,0.45);" title="Xoá sạch các tệp nháp trung gian khi render để giải phóng ổ cứng Mac (Giữ nguyên 100% tệp đã lưu trong Output_Files!)">🧹 Dọn Rác Nháp</button>
             <button type="button" class="btn-probe" id="vaultUploadTriggerBtn">➕ Tải Video / Ảnh / Logo / Nhạc Vào Kho</button>
             <input type="file" id="vaultFilesInput" multiple accept="video/*,image/*,audio/*" hidden />
             <button type="button" class="btn-ghost-sm" id="refreshVaultBtn">Làm mới</button>
           </div>
         </div>
 
-        <div class="lang-chips" style="margin:12px 0;" id="vaultFilterChips">
+        <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin:12px 0;">
+          <input type="text" id="vaultSearchInput" placeholder="🔍 Gõ tìm kiếm nhanh tên Video, Nhạc, Ảnh trong Kho Tệp..." style="max-width:340px;padding:8px 12px;font-size:13px;" />
+          <div class="lang-chips" id="vaultFilterChips" style="margin:0;">
           <button type="button" class="lang-chip active" data-vcat="">Tất cả tệp</button>
           <button type="button" class="lang-chip" data-vcat="downloads">01. Video Tải Về</button>
           <button type="button" class="lang-chip" data-vcat="translated">02. Đã Dịch & Lồng Tiếng</button>
@@ -1795,6 +1898,7 @@
           <button type="button" class="lang-chip" data-vcat="edited">04. Đã Edit & Xoá/Gắn Logo</button>
           <button type="button" class="lang-chip" data-vcat="ai_created">03. Video AI (Veo 3/Muse/Nhảy)</button>
           <button type="button" class="lang-chip" data-vcat="uploads">05. Tệp Nguyên Liệu</button>
+          </div>
         </div>
 
         <div class="dl-items-list" id="vaultGrid"></div>
@@ -1802,6 +1906,6 @@
     </div>
   </main>
 
-  <script src="/app.js?v=6.7"></script>
+  <script src="/app.js?v=6.8"></script>
 </body>
 </html>

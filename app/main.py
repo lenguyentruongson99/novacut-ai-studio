@@ -83,13 +83,25 @@ from .schemas import (
     UrlJobRequest,
     VideoEditOptions,
 )
+from .creator_extras import (
+    CustomThumbnailRequest,
+    QuickVideoUtilityRequest,
+    SplitScreenRequest,
+    generate_custom_thumbnail,
+    render_split_screen_video,
+    run_quick_video_utility,
+)
 from .storage_manager import (
     MEDIA_EXT_TYPES,
     choose_folder_via_finder,
+    clean_workspace_temp_cache,
     copy_to_mac_downloads,
+    delete_vault_file,
     get_output_root,
+    get_storage_disk_stats,
     list_vault_files,
     pick_local_file_via_finder,
+    rename_vault_file,
     reveal_in_finder,
     save_to_output_folder,
     set_output_root,
@@ -281,13 +293,47 @@ async def api_stream_abs_file(path: str, download: bool = False):
     mtype_kind = MEDIA_EXT_TYPES.get(ext, "video")
     if mtype_kind == "audio":
         mime = "audio/mpeg" if ext == ".mp3" else "audio/wav"
-    elif mtype_kind == "image" or ext in (".png", ".jpg", ".jpeg", ".webp", ".bmp"):
-        mime = "image/png" if ext == ".png" else "image/jpeg"
+    elif mtype_kind == "image" or ext in (".png", ".jpg", ".jpeg", ".webp", ".bmp", ".gif"):
+        mime = "image/gif" if ext == ".gif" else ("image/png" if ext == ".png" else "image/jpeg")
     else:
         mime = "video/mp4"
     if download:
         return FileResponse(p, media_type=mime, filename=p.name)
     return FileResponse(p, media_type=mime)
+
+
+class RenameVaultRequest(BaseModel):
+    path: str
+    new_name: str
+
+
+@app.get("/api/storage/stats")
+async def api_storage_stats():
+    return await asyncio.to_thread(get_storage_disk_stats)
+
+
+@app.post("/api/storage/rename")
+async def api_storage_rename(req: RenameVaultRequest):
+    try:
+        return await asyncio.to_thread(rename_vault_file, req.path, req.new_name)
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@app.post("/api/storage/delete")
+async def api_storage_delete(req: RevealRequest):
+    if not req.path:
+        raise HTTPException(status_code=400, detail="Thiếu đường dẫn tệp cần xoá.")
+    try:
+        await asyncio.to_thread(delete_vault_file, req.path)
+        return {"deleted": True}
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@app.post("/api/storage/clean-cache")
+async def api_storage_clean_cache():
+    return await asyncio.to_thread(clean_workspace_temp_cache)
 
 
 @app.post("/api/storage/upload")
@@ -320,7 +366,7 @@ async def api_stream_vault_file(rel: str, download: bool = False):
     if mtype_kind == "audio":
         mime = "audio/mpeg" if ext == ".mp3" else "audio/wav"
     elif mtype_kind == "image":
-        mime = "image/png" if ext == ".png" else "image/jpeg"
+        mime = "image/gif" if ext == ".gif" else ("image/png" if ext == ".png" else "image/jpeg")
     elif mtype_kind == "subtitle":
         mime = "text/plain; charset=utf-8"
 
@@ -1319,6 +1365,30 @@ async def api_splicer_job_cancel(job_id: str):
 async def api_splicer_batch_split(req: BatchSplitRequest):
     try:
         return await asyncio.to_thread(run_batch_video_splitter, req)
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@app.post("/api/extras/split-screen")
+async def api_extras_split_screen(req: SplitScreenRequest):
+    try:
+        return await asyncio.to_thread(render_split_screen_video, req)
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@app.post("/api/extras/thumbnail")
+async def api_extras_thumbnail(req: CustomThumbnailRequest):
+    try:
+        return await asyncio.to_thread(generate_custom_thumbnail, req)
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@app.post("/api/extras/quick-util")
+async def api_extras_quick_util(req: QuickVideoUtilityRequest):
+    try:
+        return await asyncio.to_thread(run_quick_video_utility, req)
     except Exception as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
