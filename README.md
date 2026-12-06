@@ -1,43 +1,81 @@
-# 🎬 AI Video Super Studio 5.0 (All-in-One)
+# 🎬 NovaCut AI Studio (All-in-One Creator Suite)
 
-Siêu tổ hợp sản xuất, tải, biên tập, dịch thuật, tạo video AI và phát sóng tự động đa nền tảng chạy trực tiếp trên máy Mac / Linux:
+Tổ hợp sản xuất, tải, phiên dịch lồng tiếng, đọc kịch bản gắn Sub căn khớp, biên tập khung viền & màu sắc chuyên sâu, tạo phim AI và tiếp sóng Livestream đa nick chạy trực tiếp tốc độ cao trên macOS / Linux.
 
-## 🌟 6 Phân Khu Chức Năng Chính
+---
 
-1. **⬇️ Tải Video & Nhạc Chất Lượng Cao Đa Nền Tảng (`1800+ Sites & Web Sniffer`)**
-   - Tải **YouTube 4K 2160p / 2K / 1080p60**, **TikTok & Douyin Full HD Không Logo**, **Bilibili**, **Facebook, Instagram, X/Twitter, Threads, Vimeo** và **tự động quét mã HTML bắt luồng `.m3u8` / `.mp4` trên mọi trang Web bất kỳ**.
-   - Hỗ trợ cắt đoạn nhanh theo mốc giây, xuất riêng nhạc `MP3 320kbps` / `WAV Lossless`, mượn Cookie trình duyệt và **tự động lưu tệp thật vào thư mục trên máy**.
+## 🌟 7 Phòng Chức Năng Tích Hợp
 
-2. **🌐 Phiên Dịch, Lồng Tiếng Đa Giọng & Sub Đa Ngôn Ngữ (`15 → 12 Ngôn Ngữ`)**
-   - Nhận diện giọng nói **Whisper + Silero VAD** chống nhiễu nhạc nền.
-   - Dịch và lồng tiếng sang **12 ngôn ngữ** (Tiếng Việt, Anh, Thái, Tây Ban Nha, Trung, Nhật, Hàn, Pháp, Đức, Nga, Indonesia, Bồ Đào Nha) kèm xuất trọn bộ `.SRT` đa ngôn ngữ cùng lúc.
-   - **Tự nhận diện giọng Nam / Nữ theo tần số âm thanh gốc (`F0`)**, **Tách lọc giọng gốc giữ nhạc nền (`Vocal Isolation`)**, **Làm mờ che sub cứng gốc**, chuyển khung `9:16` TikTok và tự viết tiêu đề/hashtag đăng bài.
+### 1. ⬇️ Tải Video & Nhạc Chất Lượng Cao Đa Nền Tảng (`4K / 2K / 1080p60`)
+- Tải video **YouTube (`4K 2160p / 2K / 1080p60`)**, **TikTok & Douyin Full HD không logo**, **Bilibili**, **Facebook, Instagram, X/Twitter** và tự bắt luồng `.m3u8` / `.mp4` trên mọi trang Web.
+- Tự động chuẩn hoá sang định dạng quốc dân **`H.264 (avc1) + AAC + faststart`** xem mượt trên mọi thiết bị, hỗ trợ cắt đoạn nhanh theo giây, xuất riêng `.MP3 320kbps` / `.WAV Lossless` và mượn Cookie trình duyệt.
 
-3. **✂️ Edit Video Pro • Kéo Chuột Xoá Watermark & Thay Logo Nguồn**
-   - Kéo chuột khoanh trực tiếp trên mặt video để xoá tới 6 vùng watermark/nguồn (`FFmpeg delogo` nội suy điểm ảnh, kính mờ `boxblur`, hoặc dải che).
-   - Tải ảnh Logo `.PNG` riêng đè thẳng lên vị trí logo cũ, chèn tiêu đề nổi (Hook Banner), cắt gọt, đổi tốc độ `0.5x–2.0x`, cắt viền trên/dưới, xoay/lật gương, chỉnh màu điện ảnh và thay nhạc nền.
+### 2. 🌐 Phiên Dịch, Lồng Tiếng Đa Giọng & Xuất Phụ Đề Đa Ngôn Ngữ (`15 → 12 Ngôn Ngữ`)
+- Nhận diện giọng nói **Faster-Whisper + Silero VAD + Bộ lọc chống ảo giác & Khôi phục dải giọng hát/nhạc nền 2 lớp**, hỗ trợ cửa sổ luồng cho phim dài **10GB–50GB+**.
+- Dịch & lồng tiếng tự động sang **12 ngôn ngữ** (Tiếng Việt, Anh, Thái, Tây Ban Nha, Trung, Nhật, Hàn, Pháp, Đức, Nga, Indonesia, Bồ Đào Nha) kèm xuất trọn gói `.SRT` đa ngôn ngữ cùng lúc.
+- Tự nhận diện giọng **Nam / Nữ** theo tần số âm gốc (`F0`), tách lọc giọng giữ nhạc nền (`Vocal Isolation`) và chỉnh sửa lời dịch kèm **Undo / Redo không giới hạn**.
 
-4. **🎬 Tạo Video AI (Veo 3 • Muse • Kling • Luma • Wan • Nhân Vật Nữ Nhảy & Nữ MC)**
-   - **Đạo diễn AI & Biểu mẫu tạo Prompt**: Tự viết kịch bản phân cảnh đồng nhất nhân vật, phân vai đối thoại và xuất Prompt chuẩn cho Google Veo 3, Tencent Muse, Kling AI, Runway, Sora.
-   - **Nhân Vật Nữ Giống Thật Nhảy Theo Nhạc**: 8 mẫu mỹ nhân siêu thực, kho nhạc Vinahouse 136 BPM / EDM / K-Pop hoặc rút nhạc trực tiếp từ link, đảo đa góc máy MV theo từng khuôn nhạc.
-   - **Nữ MC / KOL Giống Thật Thuyết Minh** & **Ghép nối liền mạch nhiều clip có sẵn (`xfade`)** + tự tạo ảnh bìa Thumbnail `.JPG`.
+### 3. 🎙️ Gửi Nội Dung → AI Tự Đọc Trong Video + Hiện Sub Căn Khớp & Phòng Thu TTS
+- **Đọc nội dung trực tiếp vào Video**: Chọn video hoặc dán link + nhập kịch bản (hỗ trợ đối thoại `[Nữ]: ...` / `[Nam]: ...` hoặc nạp `.TXT`/`.SRT`) → AI tự đọc lồng vào video, chia câu gắn Phụ đề nổi bật và **tự co giãn/lặp khung hình video khớp khít 100% thời lượng lời đọc**.
+- **Phòng Thu TTS Thuần**: Chuyển văn bản dài hàng chục nghìn từ thành `.MP3 320kbps` + `.WAV` + `.SRT` đa ngôn ngữ, tuỳ chỉnh tốc độ, cao độ, nghỉ câu và nhạc nền.
 
-5. **📡 Phát Trực Tiếp Liên Tục 24/7 & 🚀 Đăng Tự Động Đa Nền Tảng**
-   - Phát Live lặp vô tận `-stream_loop -1` CBR chuẩn 2s GOP đồng thời lên **YouTube Live, Facebook Live, TikTok Live & Custom RTMP** kèm chế độ tự kết nối lại khi rớt mạng.
-   - Đăng tự động & hẹn giờ đăng qua **YouTube Data API v3**, **Facebook Graph API**, **TikTok Content Posting API** và **Webhook**.
+### 4. ✂️ Edit Video Pro • Đa Khung Hình (`720p→4K`) • Viền Thu Nhỏ Đăng YouTube • Đa Logo • Làm Mờ • Chỉnh Màu & Đen Trắng
+- **Đa Khung Hình & Độ Phân Giải**: Đầy đủ tỷ lệ `16:9` (YouTube), `9:16` (TikTok/Shorts), `1:1`, `4:5`, `4:3`, `3:4`, `21:9` CinemaScope hoặc tự nhập `Rộng × Cao (px)` tuỳ ý; nâng cấp độ nét từ `720p`, `1080p`, **`2K QHD 1440p` (mở VP9 YouTube)** tới **`4K 2160p`**.
+- **Thiết Kế Viền Xung Quanh Khi Thu Nhỏ Đăng YouTube (`45%–100%`)**: 9 phong cách nền & viền bao quanh (*Nền Mờ Chuyển Động Ambient Light*, *Khung Rạp Vàng Hoàng Gia*, *Khung Kính Mờ Apple*, *Khung Bản Tin Review*, *Khung Neon Gaming*, *Nâu Ấm*, *Ảnh nền riêng*...) kèm **bo tròn 4 góc**, **đổ bóng nổi khối 3D** và **nhãn chữ nằm gọn trên lề Viền Trên / Viền Dưới**.
+- **Đa Lớp Logo & Làm Mờ Trực Quan**: Tải nhiều ảnh Logo kéo thả tự do, đổi cỡ, thay ảnh hoặc xoá nếu gắn sai; khoanh chuột làm mờ (`Blur`), che `Pixel Mosaic`, xoá `Delogo`.
+- **12 Bộ Màu Điện Ảnh & Đen Trắng (`bw_classic`, `bw_noir`, `sepia`, `vivid`, `warm_film`, `cyberpunk`...)** + 5 thanh kéo chỉnh màu xem trước trực tiếp (giữ nguyên màu gốc của Logo & Sub khi chuyển video sang Đen Trắng).
+- Hỗ trợ **Lật ngang/dọc, Xoay góc, Đổi nhạc nền siêu tốc `500x` (`-c:v copy`), Chụp khung hình `.PNG`, Tách nhạc `.MP3`, Thanh `%` tiến trình thời gian thực** và **Hoàn tác Undo / Redo (`Cmd+Z`) + Quay về Bản Xuất Trước không giới hạn**.
 
-6. **📂 Kho Tệp Trên Máy (`Output_Files`) & Tích Hợp Finder**
-   - Mọi sản phẩm tự động lưu thật vào ổ cứng theo 5 ngăn rõ ràng, hỗ trợ chọn thư mục lưu và mở vị trí tệp trực tiếp ngoài Finder.
+### 5. 🎬 Tạo Phim AI Liền Mạch (`Veo 3 • Muse • Kling`) & Nhân Vật Nữ Nhảy Theo Nhạc
+- **Khoá Cứng DNA Nhân Vật & Bộ Nhớ Lịch Sử**: Gõ 1 ý tưởng tự tạo hàng loạt Prompt liền mạch (`Match-Cut Bridge` không lệch mặt/trang phục) và lưu Vũ trụ để làm tiếp Tập 2, Tập 3.
+- **Nhân Vật Nữ Giống Thật Nhảy Theo Nhạc (`FLUX Pool`)**, **Nữ MC Thuyết Minh** và **Ghép nối liền mạch nhiều clip có sẵn (`xfade`)**.
+
+### 6. 📡 Bắt Link Livestream Người Khác → Phát Trực Tiếp Lên Nhiều Nick Của Mình & Live 24/7
+- **Tiếp Sóng Livestream Trực Tiếp (`Live-to-Live Relay`)**: Dán link đang phát trên **Facebook Live, TikTok Live, YouTube Live, Bilibili, Twitch, `.m3u8`...** (hỗ trợ Cookie trình duyệt mở khoá phòng riêng tư) → đẩy thời gian thực sang **1 hoặc nhiều Nick YouTube / Facebook / TikTok của bạn cùng lúc**.
+- Xử lý trực tiếp trên sóng: **Che mờ Logo/ID kênh gốc**, **Lật gương chống trùng**, **Đổi khung ngang `16:9` sang dọc `9:16` phủ nền mờ**, **Đè Logo & chữ của nick mình**, **Xem khung hình Live trực tuyến** và **Ghi lưu bản `.MP4` song song**.
+- Hỗ trợ **Phát lặp danh sách video 24/7** tự nối lại khi rớt mạng + **Đăng video tự động / hẹn giờ đăng**.
+
+### 7. 📂 Kho Tệp Máy Mac (`Output_Files`) & Chọn Tệp Nặng `10GB+` Trong `0 Giây`
+- Tích hợp hộp thoại chọn tệp gốc macOS `0 giây` (không tốn RAM hay ổ cứng nhân bản tệp chục GB) và quản lý mở trực tiếp ngoài Finder.
 
 ---
 
 ## 🚀 Cài Đặt & Chạy Nhanh
 
 ```bash
-python3 -m venv .venv
-source .venv/bin/activate
-pip install -r requirements.txt
+git clone https://github.com/lenguyentruongson99/novacut-ai-studio.git
+cd novacut-ai-studio
+chmod +x run.sh
 ./run.sh
 ```
 
-Mở trình duyệt tại: **http://127.0.0.1:8765**
+Sau khi chạy `./run.sh`, trình duyệt sẽ tự động mở tại: **http://127.0.0.1:8765**
+
+---
+
+## 📂 Cấu Trúc Thư Mục Chính
+
+```text
+novacut-ai-studio/
+├── app/
+│   ├── main.py                # FastAPI Server & 70 REST API Endpoints
+│   ├── downloader.py          # Bộ tải 4K đa nền tảng & chuẩn hoá H.264 (avc1)
+│   ├── transcriber.py         # Whisper cửa sổ luồng 10GB+ & lọc chống ảo giác
+│   ├── translator.py          # Dịch đa luồng 15 -> 12 ngôn ngữ
+│   ├── dubber.py              # Lồng tiếng phân vai Nam/Nữ & trộn âm khối 60s
+│   ├── video_narrator.py      # Gửi nội dung -> AI đọc trong video + căn khớp Sub
+│   ├── tts_studio.py          # Phòng thu giọng đọc AI TTS độc lập
+│   ├── video_editor.py        # Biên tập đa Logo, Blur/Mosaic, Đen trắng & Màu sắc
+│   ├── frame_designer.py      # Đa khung hình (720p-4K) & Khung viền 3D đăng YouTube
+│   ├── livestream_engine.py   # Tiếp sóng Live-to-Live đa nick & Phát lặp 24/7
+│   ├── auto_publisher.py      # Đăng tự động & hẹn giờ YouTube / FB / TikTok
+│   ├── continuity_memory.py   # Bộ nhớ lịch sử nhân vật & tạo Prompt hàng loạt
+│   └── ai_creator/            # Động cơ Veo 3, Muse, Kling, Nữ nhảy FLUX & Nữ MC
+├── static/
+│   ├── index.html             # Giao diện 7 Phòng NovaCut AI Studio
+│   ├── style.css              # Thiết kế Dark Glassmorphism hiện đại
+│   └── app.js                 # Canvas kéo thả, Live Preview & Undo không giới hạn
+├── requirements.txt
+├── run.sh
+└── push-to-github.sh
+```
