@@ -1,0 +1,165 @@
+from __future__ import annotations
+
+import json
+import os
+from pathlib import Path
+import re
+import shutil
+import subprocess
+import time
+from typing import Literal, Optional
+
+from .config import BASE_DIR, SETTINGS_FILE
+
+SUBFOLDER_MAP = {
+    "downloads": "01_Video_Tai_Ve",
+    "translated": "02_Video_Da_Dich_Long_Tieng",
+    "ai_created": "03_Video_AI_Veo3_Muse_Dance",
+    "edited": "04_Video_Da_Edit_Xoa_Logo",
+    "uploads": "05_Kho_Nguyen_Lieu_Tai_Len",
+}
+
+MEDIA_EXT_TYPES = {
+    ".mp4": "video",
+    ".mov": "video",
+    ".mkv": "video",
+    ".webm": "video",
+    ".mp3": "audio",
+    ".wav": "audio",
+    ".m4a": "audio",
+    ".jpg": "image",
+    ".jpeg": "image",
+    ".png": "image",
+    ".webp": "image",
+    ".srt": "subtitle",
+}
+
+
+def _load_settings() -> dict:
+    if SETTINGS_FILE.exists():
+        try:
+            return json.loads(SETTINGS_FILE.read_text(encoding="utf-8"))
+        except Exception:
+            return {}
+    return {}
+
+
+def _save_settings(data: dict) -> None:
+    SETTINGS_FILE.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
+
+
+def get_output_root() -> Path:
+    cfg = _load_settings()
+    custom = (cfg.get("output_root") or "").strip()
+    root = Path(custom).expanduser() if custom else (BASE_DIR / "Output_Files")
+    root.mkdir(parents=True, exist_ok=True)
+    for sub in SUBFOLDER_MAP.values():
+        (root / sub).mkdir(parents=True, exist_ok=True)
+    return root
+
+
+def set_output_root(new_path: str) -> Path:
+    p = Path(new_path.strip()).expanduser().resolve()
+    p.mkdir(parents=True, exist_ok=True)
+    for sub in SUBFOLDER_MAP.values():
+        (p / sub).mkdir(parents=True, exist_ok=True)
+    cfg = _load_settings()
+    cfg["output_root"] = str(p)
+    _save_settings(cfg)
+    return p
+
+
+def choose_folder_via_finder() -> Optional[Path]:
+    """Open native macOS Finder folder picker dialog and set chosen folder as output root."""
+    script = 'POSIX path of (choose folder with prompt "Chọn thư mục lưu tệp Video, Hình ảnh & Âm thanh:")'
+    proc = subprocess.run(
+        ["osascript", "-e", script],
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+    )
+    if proc.returncode != 0 or not proc.stdout.strip():
+        return None
+    return set_output_root(proc.stdout.strip())
+
+
+def reveal_in_finder(target_path: Optional[str] = None) -> str:
+    root = get_output_root()
+    if target_path:
+        p = Path(target_path).expanduser().resolve()
+        if p.exists():
+            subprocess.Popen(["open", "-R", str(p)])
+            return str(p)
+    subprocess.Popen(["open", str(root)])
+    return str(root)
+
+
+def sanitize_filename(name: str, max_len: int = 80) -> str:
+    cleaned = re.sub(r'[<>:"/\\|?*\x00-\x1f]+', "_", (name or "file").strip())
+    cleaned = re.sub(r"\s+", " ", cleaned).strip(" ._")
+    return (cleaned[:max_len] or "media_file").strip()
+
+
+def save_to_output_folder(
+    source_file: Path,
+    category: Literal["downloads", "translated", "ai_created", "edited", "uploads"],
+    desired_stem: str,
+) -> Path:
+    """Copy completed media file into the user's organized local Output Folder with a clean non-colliding filename."""
+    if not source_file.exists():
+        raise FileNotFoundError(f"Không tìm thấy tệp nguồn: {source_file}")
+
+    root = get_output_root()
+    sub_dir = root / SUBFOLDER_MAP.get(category, "01_Video_Tai_Ve")
+    sub_dir.mkdir(parents=True, exist_ok=True)
+
+    stem = sanitize_filename(desired_stem)
+    ext = source_file.suffix.lower() or ".mp4"
+    dest = sub_dir / f"{stem}{ext}"
+
+    if dest.exists() and dest.resolve() != source_file.resolve():
+        stamp = time.strftime("%H%M%S")
+        dest = sub_dir / f"{stem}_{stamp}{ext}"
+
+    if dest.resolve() != source_file.resolve():
+        shutil.copy2(source_file, dest)
+    return dest
+
+
+def list_vault_files(category: Optional[str] = None, media_type: Optional[str] = None) -> list[dict]:
+    root = get_output_root()
+    items: list[dict] = []
+
+    categories = [category] if (category and category in SUBFOLDER_MAP) else list(SUBFOLDER_MAP.keys())
+    for cat in categories:
+        folder = root / SUBFOLDER_MAP[cat]
+        if not folder.exists():
+            continue
+        for f in folder.iterdir():
+            if not f.is_file() or f.name.startswith("."):
+                continue
+            ext = f.suffix.lower()
+            mtype = MEDIA_EXT_TYPES.get(ext)
+            if not mtype:
+                continue
+            if media_type and mtype != media_type:
+                continue
+            st = f.stat()
+            rel_from_root = f.relative_to(root).as_posix()
+            items.append(
+                {
+                    "name": f.name,
+                    "category": cat,
+                    "subfolder": SUBFOLDER_MAP[cat],
+                    "media_type": mtype,
+                    "size_mb": round(st.st_size / (1024 * 1024), 2),
+                    "mtime": st.st_mtime,
+                    "abs_path": str(f.resolve()),
+                    "rel_path": rel_from_root,
+                    "stream_url": f"/api/storage/stream?rel={rel_from_root}",
+                    "download_url": f"/api/storage/stream?rel={rel_from_root}&download=true",
+                }
+            )
+
+    items.sort(key=lambda x: x["mtime"], reverse=True)
+    return items[:120]

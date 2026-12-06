@@ -1,0 +1,205 @@
+from __future__ import annotations
+
+from typing import Literal, Optional
+from pydantic import BaseModel, Field
+
+
+OutputMode = Literal["dub_and_sub", "dub_only", "sub_only"]
+TranslationEngine = Literal["free", "gemini", "openai"]
+VoiceModeType = Literal["single", "auto_gender", "alternating"]
+TargetAspectType = Literal["original", "9:16_blur", "16:9_blur"]
+
+
+class SegmentItem(BaseModel):
+    id: int
+    start: float
+    end: float
+    dub_start: Optional[float] = None
+    dub_end: Optional[float] = None
+    orig_text: str
+    vi_text: str = ""
+    extra_translations: dict[str, str] = Field(default_factory=dict)
+    speaker_gender: Optional[Literal["female", "male"]] = None
+    speed_factor: float = 1.0
+
+
+class SubtitleTrackInfo(BaseModel):
+    lang: str
+    label: str
+    srt_url: str
+    vtt_url: str
+
+
+class SocialPostPack(BaseModel):
+    summary: str = ""
+    titles: list[str] = Field(default_factory=list)
+    hashtags: str = ""
+
+
+class JobOptions(BaseModel):
+    output_mode: OutputMode = "dub_and_sub"
+    source_lang: str = "auto"
+    target_lang: str = "vi"
+    extra_sub_langs: list[str] = Field(default_factory=list)
+    whisper_model: str = "small"
+    prefer_bilibili_cc: bool = True
+
+    # Translation options
+    translation_engine: TranslationEngine = "free"
+    api_key: Optional[str] = None
+    api_model: Optional[str] = None
+    api_base_url: Optional[str] = None
+    translation_style: str = "Tự nhiên, gần gũi, trôi chảy để lồng tiếng và làm phụ đề"
+
+    # Dubbing, Multi-Speaker & Vocal Isolation options
+    voice_id: str = "vi-VN-HoaiMyNeural"
+    voice_mode: VoiceModeType = "single"
+    vocal_isolation: bool = False  # DSP Mid-Side vocal suppression to keep BGM/SFX clean
+    base_speech_rate: int = Field(default=5, ge=-25, le=40)
+    max_auto_speed: float = Field(default=1.42, ge=1.0, le=1.85)
+    orig_duck_volume: float = Field(default=0.14, ge=0.0, le=1.0)
+    orig_idle_volume: float = Field(default=0.90, ge=0.0, le=1.2)
+    dub_volume: float = Field(default=1.10, ge=0.5, le=2.0)
+
+    # Subtitle & Anti-Hardsub / Social Reup options
+    bilingual_sub: bool = False
+    sub_theme: str = "classic_white"
+    sub_font_size: int = Field(default=22, ge=14, le=42)
+    sub_position: Literal["bottom", "middle_low"] = "bottom"
+    blur_original_sub: bool = False
+    blur_sub_height_pct: int = Field(default=16, ge=8, le=30)
+
+    # Video Reframe & Creator Branding options
+    target_aspect: TargetAspectType = "original"
+    watermark_text: str = ""
+    mirror_flip: bool = False
+    color_boost: bool = False
+
+
+class RerenderRequest(BaseModel):
+    segments: list[SegmentItem]
+    options: JobOptions
+
+
+class BatchUrlJobRequest(BaseModel):
+    urls: list[str]
+    options: JobOptions = JobOptions()
+
+
+DownloadQualityType = Literal["best_4k", "1080p", "720p", "480p", "mp3_320", "wav_lossless"]
+CookieBrowserType = Literal["none", "chrome", "safari", "brave", "edge", "firefox"]
+
+
+class ProbeUrlRequest(BaseModel):
+    url: str
+    cookies_browser: CookieBrowserType = "none"
+
+
+class ProbeUrlResponse(BaseModel):
+    url: str
+    platform: str
+    title: str
+    uploader: str = ""
+    duration: float = 0.0
+    thumbnail: str = ""
+    available_heights: list[int] = Field(default_factory=list)
+    is_direct_web_stream: bool = False
+
+
+class DirectDownloadRequest(BaseModel):
+    urls: list[str]
+    quality: DownloadQualityType = "best_4k"
+    cookies_browser: CookieBrowserType = "none"
+    clip_start: str = ""
+    clip_end: str = ""
+    remove_watermark: bool = True
+
+
+class DownloadItemStatus(BaseModel):
+    dl_id: str
+    status: Literal["queued", "running", "completed", "failed"]
+    progress: int = 0
+    message: str = ""
+    url: str
+    platform: str = ""
+    title: str = ""
+    thumbnail: str = ""
+    duration: float = 0.0
+    resolution_label: str = ""
+    file_size_mb: float = 0.0
+    is_audio_only: bool = False
+    media_filename: str = ""
+    download_url: Optional[str] = None
+    stream_url: Optional[str] = None
+    saved_disk_path: Optional[str] = None
+    error: Optional[str] = None
+
+
+class EraseRegion(BaseModel):
+    x: float = Field(ge=0.0, le=0.98)  # Normalized [0..1]
+    y: float = Field(ge=0.0, le=0.98)
+    w: float = Field(ge=0.01, le=1.0)
+    h: float = Field(ge=0.01, le=1.0)
+    mode: Literal["delogo", "blur", "solid_bar"] = "delogo"
+
+
+class VideoEditOptions(BaseModel):
+    title: str = "Video Đã Chỉnh Sửa"
+    trim_start: str = ""
+    trim_end: str = ""
+    speed: float = Field(default=1.0, ge=0.5, le=2.0)
+    crop_top_pct: int = Field(default=0, ge=0, le=25)
+    crop_bottom_pct: int = Field(default=0, ge=0, le=25)
+    rotate: Literal[0, 90, 180, 270] = 0
+    mirror_flip: bool = False
+    aspect_mode: Literal["original", "9:16_blur", "16:9_blur", "1:1_blur"] = "original"
+    color_preset: Literal["none", "vivid", "warm_film", "cool_cinema", "bw_noir", "sharpen_hd"] = "none"
+
+    # Watermark removal & Source cover regions (up to 6 regions!)
+    erase_regions: list[EraseRegion] = Field(default_factory=list)
+
+    # Logo & Brand replacement
+    logo_position: Literal["top_right", "top_left", "bottom_right", "bottom_left", "cover_region_1"] = "top_right"
+    logo_scale_pct: int = Field(default=15, ge=5, le=45)
+    logo_opacity: float = Field(default=0.92, ge=0.15, le=1.0)
+    brand_text: str = ""
+    top_hook_banner: str = ""
+    bottom_ticker_text: str = ""
+
+    # Audio mixing
+    orig_audio_vol: float = Field(default=1.0, ge=0.0, le=2.0)
+    bgm_vol: float = Field(default=0.30, ge=0.0, le=1.5)
+
+
+class EditJobStatus(BaseModel):
+    edit_id: str
+    status: Literal["queued", "running", "completed", "failed"]
+    progress: int = 0
+    message: str = ""
+    title: str = ""
+    output_url: Optional[str] = None
+    download_url: Optional[str] = None
+    saved_disk_path: Optional[str] = None
+    error: Optional[str] = None
+
+
+class JobStatusResponse(BaseModel):
+    job_id: str
+    status: Literal["queued", "running", "completed", "failed"]
+    step: str
+    progress: int
+    message: str
+    title: str = ""
+    source_url: Optional[str] = None
+    duration: float = 0.0
+    detected_language: str = ""
+    error: Optional[str] = None
+    options: JobOptions
+    segments: list[SegmentItem] = []
+    output_video_url: Optional[str] = None
+    orig_video_url: Optional[str] = None
+    saved_disk_path: Optional[str] = None
+    srt_vi_url: Optional[str] = None
+    srt_bilingual_url: Optional[str] = None
+    subtitle_tracks: list[SubtitleTrackInfo] = Field(default_factory=list)
+    social_pack: Optional[SocialPostPack] = None

@@ -1,0 +1,416 @@
+from __future__ import annotations
+
+import asyncio
+import json
+import shutil
+import time
+import uuid
+from pathlib import Path
+from typing import Optional
+
+from .config import JOBS_DIR, TARGET_LANG_MAP
+from .downloader import download_video_from_url
+from .dubber import build_dubbed_audio
+from .media_utils import extract_audio_wav, get_media_info, normalize_video_to_mp4
+from .schemas import JobOptions, JobStatusResponse, SegmentItem, SocialPostPack
+from .storage_manager import save_to_output_folder
+from .subtitles import render_final_video, write_all_subtitle_tracks, write_styled_ass
+from .transcriber import transcribe_audio
+from .translator import _translate_single_free, translate_segments
+
+
+def build_social_post_pack(title: str, segments: list[SegmentItem], target_lang: str) -> SocialPostPack:
+    """Generate a ready-to-copy summary, 3 catchy titles, and SEO hashtags in the target language."""
+    lines = [s.vi_text.strip() for s in segments if s.vi_text.strip()]
+    lead = " ".join(lines[:4])[:280]
+    translated_title = _translate_single_free(title, target_lang, "auto") if title else ""
+    base_t = translated_title or (lines[0][:55] if lines else title)
+
+    if target_lang == "vi":
+        titles = [
+            f"🔥 {base_t} — Xem đến cuối cực cuốn!",
+            f"✨ Giải mã chi tiết: {base_t} (Bản Lồng Tiếng Chuẩn)",
+            f"🎬 Tóm tắt & Phân tích nhanh: {base_t}",
+        ]
+        tags = "#xuhuong #bilibili #vietsub #longtiengAI #review #kienthuc #viral #reels"
+    elif target_lang == "en":
+        titles = [
+            f"🔥 {base_t} — Watch Till The End!",
+            f"✨ Full Breakdown: {base_t} (English Dub & Sub)",
+            f"🎬 Must-Watch Highlight: {base_t}",
+        ]
+        tags = "#trending #viral #shorts #aidubbing #bilibili #mustwatch #fyp"
+    elif target_lang == "th":
+        titles = [
+            f"🔥 {base_t} — ดูจบเข้าใจทันที!",
+            f"✨ พากย์ไทยจัดเต็ม: {base_t}",
+            f"🎬 ไฮไลท์เด็ดห้ามพลาด: {base_t}",
+        ]
+        tags = "#พากย์ไทย #ไวรัล #ฟีด #ซับไทย #คลิปเด็ด #tiktokthailand"
+    elif target_lang == "es":
+        titles = [
+            f"🔥 {base_t} — ¡Increíble de principio a fin!",
+            f"✨ Doblaje al Español: {base_t}",
+            f"🎬 Resumen imperdible: {base_t}",
+        ]
+        tags = "#viral #tendencia #parati #doblaje #subespanol #shorts"
+    else:
+        titles = [f"🔥 {base_t}", f"✨ {base_t} (HD)", f"🎬 {base_t}"]
+        tags = f"#viral #trending #{target_lang} #shorts"
+
+    return SocialPostPack(summary=lead, titles=titles, hashtags=tags)
+
+
+class JobManager:
+    def __init__(self) -> None:
+        self.jobs: dict[str, JobStatusResponse] = {}
+        self._queue_sem = asyncio.Semaphore(1)
+        self._load_existing_jobs()
+
+    def _job_dir(self, job_id: str) -> Path:
+        d = JOBS_DIR / job_id
+        d.mkdir(parents=True, exist_ok=True)
+        return d
+
+    def _save_state(self, job: JobStatusResponse) -> None:
+        state_path = self._job_dir(job.job_id) / "job.json"
+        state_path.write_text(job.model_dump_json(indent=2), encoding="utf-8")
+
+    def _load_existing_jobs(self) -> None:
+        for jfile in sorted(JOBS_DIR.glob("*/job.json"), reverse=True)[:30]:
+            try:
+                data = json.loads(jfile.read_text(encoding="utf-8"))
+                job = JobStatusResponse.model_validate(data)
+                if job.status in ("queued", "running"):
+                    job.status = "failed"
+                    job.error = "Tiến trình bị gián đoạn do máy chủ khởi động lại."
+                self.jobs[job.job_id] = job
+            except Exception:
+                continue
+
+    def _update(
+        self,
+        job_id: str,
+        *,
+        status: Optional[str] = None,
+        step: Optional[str] = None,
+        progress: Optional[int] = None,
+        message: Optional[str] = None,
+        error: Optional[str] = None,
+    ) -> None:
+        job = self.jobs.get(job_id)
+        if not job:
+            return
+        if status is not None:
+            job.status = status  # type: ignore[assignment]
+        if step is not None:
+            job.step = step
+        if progress is not None:
+            job.progress = max(0, min(100, progress))
+        if message is not None:
+            job.message = message
+        if error is not None:
+            job.error = error
+        self._save_state(job)
+
+    def create_job(self, options: JobOptions, title: str = "Đang chờ xử lý...", source_url: Optional[str] = None) -> JobStatusResponse:
+        job_id = f"{int(time.time() * 1000)}-{uuid.uuid4().hex[:5]}"
+        self._job_dir(job_id)
+        job = JobStatusResponse(
+            job_id=job_id,
+            status="queued",
+            step="init",
+            progress=1,
+            message="Đang xếp hàng chờ xử lý...",
+            title=title,
+            source_url=source_url,
+            options=options,
+        )
+        self.jobs[job_id] = job
+        self._save_state(job)
+        return job
+
+    def list_jobs(self) -> list[JobStatusResponse]:
+        return sorted(self.jobs.values(), key=lambda j: j.job_id, reverse=True)[:25]
+
+    def get_job(self, job_id: str) -> Optional[JobStatusResponse]:
+        return self.jobs.get(job_id)
+
+    async def run_url_job(self, job_id: str, raw_url: str) -> None:
+        async with self._queue_sem:
+            job = self.jobs[job_id]
+            job_dir = self._job_dir(job_id)
+            try:
+                self._update(job_id, status="running", step="download", progress=3, message="Đang kết nối và tải video gốc...")
+
+                def _dl_prog(pct: int, msg: str) -> None:
+                    self._update(job_id, step="download", progress=3 + int(pct * 0.22), message=msg)
+
+                dl_res = await asyncio.to_thread(
+                    download_video_from_url,
+                    raw_url,
+                    job_dir,
+                    job.options.prefer_bilibili_cc,
+                    _dl_prog,
+                )
+                source_mp4 = normalize_video_to_mp4(dl_res["video_path"], job_dir / "source.mp4")
+                job.title = dl_res["title"]
+                job.source_url = dl_res["clean_url"]
+                job.orig_video_url = f"/api/jobs/{job_id}/media/source.mp4"
+                self._save_state(job)
+
+                await self._process_downloaded_video(
+                    job_id=job_id,
+                    source_mp4=source_mp4,
+                    pre_segments=dl_res.get("cc_segments") or [],
+                )
+            except Exception as exc:
+                self._update(
+                    job_id,
+                    status="failed",
+                    step="error",
+                    message=f"Lỗi: {exc}",
+                    error=str(exc),
+                )
+
+    async def run_upload_job(self, job_id: str, uploaded_path: Path, original_name: str) -> None:
+        async with self._queue_sem:
+            job = self.jobs[job_id]
+            job_dir = self._job_dir(job_id)
+            try:
+                self._update(job_id, status="running", step="download", progress=8, message="Đang chuẩn hoá tệp video tải lên...")
+                source_mp4 = await asyncio.to_thread(normalize_video_to_mp4, uploaded_path, job_dir / "source.mp4")
+                if uploaded_path != source_mp4 and uploaded_path.exists():
+                    uploaded_path.unlink(missing_ok=True)
+                job.title = Path(original_name).stem or "Video tải lên"
+                job.orig_video_url = f"/api/jobs/{job_id}/media/source.mp4"
+                self._save_state(job)
+
+                await self._process_downloaded_video(job_id=job_id, source_mp4=source_mp4, pre_segments=[])
+            except Exception as exc:
+                self._update(
+                    job_id,
+                    status="failed",
+                    step="error",
+                    message=f"Lỗi: {exc}",
+                    error=str(exc),
+                )
+
+    async def _process_downloaded_video(
+        self,
+        job_id: str,
+        source_mp4: Path,
+        pre_segments: list[SegmentItem],
+    ) -> None:
+        job = self.jobs[job_id]
+        job_dir = self._job_dir(job_id)
+
+        media_info = await asyncio.to_thread(get_media_info, source_mp4)
+        job.duration = round(float(media_info["duration"]), 2)
+        self._save_state(job)
+
+        if pre_segments:
+            segments = pre_segments
+            job.detected_language = "zh"
+            self._update(job_id, step="transcribe", progress=52, message=f"Đã trích xuất {len(segments)} câu phụ đề gốc từ Bilibili!")
+        else:
+            if not media_info["has_audio"]:
+                raise RuntimeError("Video này không có luồng âm thanh để nhận diện giọng nói.")
+
+            self._update(job_id, step="transcribe", progress=26, message="Đang trích xuất âm thanh chuẩn 16kHz cho AI nhận diện...")
+            wav_16k = job_dir / "speech_16k.wav"
+            await asyncio.to_thread(extract_audio_wav, source_mp4, wav_16k, 16000, 1)
+
+            def _stt_prog(pct: int, msg: str) -> None:
+                self._update(job_id, step="transcribe", progress=28 + int(pct * 0.27), message=msg)
+
+            segments, detected_lang = await asyncio.to_thread(
+                transcribe_audio,
+                wav_16k,
+                job.duration,
+                job.options.whisper_model,
+                job.options.source_lang,
+                _stt_prog,
+            )
+            job.detected_language = detected_lang
+
+        if not segments:
+            raise RuntimeError("Không phát hiện lời thoại nào trong video để dịch.")
+
+        job.segments = segments
+        target_name = TARGET_LANG_MAP.get(job.options.target_lang, TARGET_LANG_MAP["vi"])["name"]
+        self._update(job_id, step="translate", progress=56, message=f"Đang dịch {len(segments)} câu thoại sang {target_name}...")
+
+        def _tr_prog(pct: int, msg: str) -> None:
+            self._update(job_id, step="translate", progress=56 + int(pct * 0.14), message=msg)
+
+        job.segments = await asyncio.to_thread(
+            translate_segments,
+            job.segments,
+            job.options,
+            job.detected_language,
+            _tr_prog,
+        )
+        self._save_state(job)
+
+        await self._synthesize_and_render(job_id, source_mp4, media_info)
+
+    async def rerender_job(self, job_id: str, updated_segments: list[SegmentItem], updated_options: JobOptions) -> None:
+        async with self._queue_sem:
+            job = self.jobs[job_id]
+            job_dir = self._job_dir(job_id)
+            source_mp4 = job_dir / "source.mp4"
+            if not source_mp4.exists():
+                raise RuntimeError("Không còn tệp video gốc để xuất lại.")
+
+            try:
+                prev_target = job.options.target_lang
+                job.segments = updated_segments
+                job.options = updated_options
+                job.error = None
+
+                missing_extra = [
+                    lg for lg in updated_options.extra_sub_langs
+                    if lg in TARGET_LANG_MAP and lg != updated_options.target_lang
+                    and not all(s.extra_translations.get(lg) for s in job.segments)
+                ]
+                if updated_options.target_lang != prev_target or missing_extra:
+                    self._update(job_id, status="running", step="translate", progress=60, message="Đang dịch bổ sung sang ngôn ngữ mới...")
+                    if updated_options.target_lang != prev_target:
+                        job.segments = await asyncio.to_thread(
+                            translate_segments,
+                            job.segments,
+                            updated_options,
+                            job.detected_language or "auto",
+                            None,
+                        )
+                    else:
+                        saved_primary = [s.vi_text for s in job.segments]
+                        job.segments = await asyncio.to_thread(
+                            translate_segments,
+                            job.segments,
+                            updated_options,
+                            job.detected_language or "auto",
+                            None,
+                        )
+                        for seg, pv in zip(job.segments, saved_primary):
+                            seg.vi_text = pv
+                            seg.extra_translations[updated_options.target_lang] = pv
+                else:
+                    for seg in job.segments:
+                        seg.extra_translations[updated_options.target_lang] = seg.vi_text
+
+                self._update(job_id, status="running", step="dub", progress=72, message="Đang cập nhật bản lồng tiếng & phụ đề mới...")
+
+                tts_dir = job_dir / "tts_clips"
+                if tts_dir.exists():
+                    shutil.rmtree(tts_dir, ignore_errors=True)
+
+                media_info = await asyncio.to_thread(get_media_info, source_mp4)
+                await self._synthesize_and_render(job_id, source_mp4, media_info)
+            except Exception as exc:
+                self._update(
+                    job_id,
+                    status="failed",
+                    step="error",
+                    message=f"Lỗi khi xuất lại video: {exc}",
+                    error=str(exc),
+                )
+
+    async def _synthesize_and_render(self, job_id: str, source_mp4: Path, media_info: dict) -> None:
+        job = self.jobs[job_id]
+        job_dir = self._job_dir(job_id)
+        use_dub = job.options.output_mode in ("dub_only", "dub_and_sub")
+
+        dubbed_wav: Optional[Path] = None
+        if use_dub:
+            self._update(job_id, step="dub", progress=73, message="Đang tạo giọng lồng tiếng AI tự nhiên...")
+
+            def _dub_prog(pct: int, msg: str) -> None:
+                self._update(job_id, step="dub", progress=73 + int(pct * 0.17), message=msg)
+
+            dubbed_wav = await build_dubbed_audio(
+                source_video=source_mp4,
+                segments=job.segments,
+                options=job.options,
+                job_dir=job_dir,
+                has_orig_audio=bool(media_info["has_audio"]),
+                video_duration=float(media_info["duration"]),
+                progress_cb=_dub_prog,
+            )
+
+        self._update(job_id, step="render", progress=91, message="Đang dựng khung hình, phụ đề đa ngữ & gợi ý tiêu đề đăng kênh...")
+
+        cache_bust = int(time.time())
+        tracks = await asyncio.to_thread(
+            write_all_subtitle_tracks,
+            job_id,
+            job.segments,
+            job_dir,
+            job.options,
+            use_dub,
+            cache_bust,
+        )
+        job.subtitle_tracks = tracks
+
+        ass_path: Optional[Path] = None
+        if job.options.output_mode in ("sub_only", "dub_and_sub") or bool((job.options.watermark_text or "").strip()):
+            ass_path = await asyncio.to_thread(
+                write_styled_ass,
+                job.segments,
+                job_dir,
+                job.options,
+                int(media_info["width"]),
+                int(media_info["height"]),
+                use_dub,
+                float(media_info["duration"]),
+            )
+
+        await asyncio.to_thread(
+            render_final_video,
+            source_mp4,
+            job_dir,
+            job.options,
+            dubbed_wav,
+            ass_path,
+        )
+
+        job.social_pack = await asyncio.to_thread(
+            build_social_post_pack,
+            job.title,
+            job.segments,
+            job.options.target_lang or "vi",
+        )
+
+        primary_lg = job.options.target_lang or "vi"
+        out_mp4_path = job_dir / "output.mp4"
+        if out_mp4_path.exists():
+            saved_out = await asyncio.to_thread(
+                save_to_output_folder,
+                out_mp4_path,
+                "translated",
+                f"{job.title}_{primary_lg.upper()}",
+            )
+            job.saved_disk_path = str(saved_out)
+            prim_srt_file = job_dir / f"subtitles_{primary_lg}.srt"
+            if prim_srt_file.exists():
+                await asyncio.to_thread(
+                    save_to_output_folder,
+                    prim_srt_file,
+                    "translated",
+                    f"{job.title}_{primary_lg.upper()}",
+                )
+
+        job.output_video_url = f"/api/jobs/{job_id}/media/output.mp4?v={cache_bust}"
+        job.srt_vi_url = f"/api/jobs/{job_id}/media/subtitles_{primary_lg}.srt?v={cache_bust}"
+        job.srt_bilingual_url = f"/api/jobs/{job_id}/media/subtitles_bilingual.srt?v={cache_bust}"
+        self._update(
+            job_id,
+            status="completed",
+            step="done",
+            progress=100,
+            message="Hoàn tất! Video, bộ phụ đề đa ngôn ngữ & gợi ý tiêu đề đăng bài đã sẵn sàng.",
+        )
+
+
+job_manager = JobManager()

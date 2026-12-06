@@ -1,0 +1,686 @@
+from __future__ import annotations
+
+import asyncio
+from concurrent.futures import ThreadPoolExecutor
+import math
+from pathlib import Path
+import re
+import subprocess
+from typing import Callable, Optional
+
+import numpy as np
+from PIL import Image, ImageDraw, ImageEnhance
+import soundfile as sf
+import yt_dlp
+
+from .config import BUILTIN_BEATS, DANCE_STYLES, DANCER_PRESETS, ensure_ffmpeg
+from .prompt_director import _translate_to_en
+from .schemas import DanceGenerateRequest
+from .thumbnail_gen import generate_viral_thumbnail
+from .video_engines import (
+    _fit_cover,
+    extract_last_frame,
+    fetch_photorealistic_image,
+    ffmpeg_has_videotoolbox,
+    generate_muse_cloud_clip,
+    generate_veo3_clip,
+    target_dimensions,
+)
+
+SAMPLE_RATE = 44100
+URL_RE = re.compile(r"https?://[^\s<>\"'】）\]]+")
+
+
+def download_music_from_url(raw_url: str, proj_dir: Path, max_duration: float) -> tuple[Path, float]:
+    """Download audio stream directly from Bilibili, YouTube, TikTok, or SoundCloud link."""
+    m = URL_RE.search(raw_url.strip())
+    if not m:
+        raise ValueError("Đường dẫn nhạc không hợp lệ.")
+    url = m.group(0).rstrip(".,;!")
+    ffmpeg_path, _ = ensure_ffmpeg()
+    out_tmpl = str(proj_dir / "dl_music.%(ext)s")
+
+    headers = {"User-Agent": "Mozilla/5.0 Chrome/126.0.0.0"}
+    if "bilibili.com" in url or "b23.tv" in url:
+        headers["Referer"] = "https://www.bilibili.com/"
+
+    ydl_opts = {
+        "format": "bestaudio/best",
+        "outtmpl": out_tmpl,
+        "noplaylist": True,
+        "quiet": True,
+        "no_warnings": True,
+        "ffmpeg_location": str(Path(ffmpeg_path).parent),
+        "http_headers": headers,
+    }
+    with yt_dlp.YoutubeDL(ydl_opts) as ydl:
+        ydl.extract_info(url, download=True)
+
+    candidates = sorted(proj_dir.glob("dl_music.*"), key=lambda p: p.stat().st_size, reverse=True)
+    if not candidates:
+        raise RuntimeError("Không tải được âm thanh từ đường dẫn này.")
+
+    out_wav = proj_dir / "dance_music.wav"
+    return prepare_uploaded_music(candidates[0], out_wav, max_duration)
+
+
+def synthesize_dance_music(out_wav: Path, duration: float, bpm: int = 128, style: str = "edm") -> Path:
+    """Synthesize punchy stereo club/Vinahouse/K-pop/Hip-Hop dance music in 44.1kHz."""
+    total_samples = max(SAMPLE_RATE, int(round(duration * SAMPLE_RATE)))
+    beat_sec = 60.0 / bpm
+
+    left = np.zeros(total_samples, dtype=np.float32)
+    right = np.zeros(total_samples, dtype=np.float32)
+    rng = np.random.default_rng(108)
+
+    total_beats = int(math.ceil(duration / beat_sec))
+    for b in range(total_beats):
+        s0 = int(round(b * beat_sec * SAMPLE_RATE))
+        if s0 >= total_samples:
+            break
+
+        # Hard punchy kick (extra punchy for vinahouse!)
+        k_len = min(int(0.24 * SAMPLE_RATE), total_samples - s0)
+        kt = np.arange(k_len, dtype=np.float32) / SAMPLE_RATE
+        top_f = 180.0 if style == "vinahouse" else 155.0
+        freq_curve = 46.0 + top_f * np.exp(-kt * 30.0)
+        phase = 2 * np.pi * np.cumsum(freq_curve) / SAMPLE_RATE
+        kick_amp = 0.80 if style == "vinahouse" else 0.72
+        kick = kick_amp * np.tanh(1.4 * np.sin(phase)) * np.exp(-kt * 11.0)
+        left[s0 : s0 + k_len] += kick
+        right[s0 : s0 + k_len] += kick
+
+        # Vinahouse off-beat bouncy bass hit right at half-beat!
+        if style == "vinahouse":
+            ob = s0 + int(round(0.5 * beat_sec * SAMPLE_RATE))
+            if ob < total_samples:
+                ob_len = min(int(0.20 * SAMPLE_RATE), total_samples - ob)
+                obt = np.arange(ob_len, dtype=np.float32) / SAMPLE_RATE
+                ob_bass = 0.52 * np.tanh(2.5 * np.sin(2 * np.pi * 65.41 * obt)) * np.exp(-obt * 9.0)
+                left[ob : ob + ob_len] += ob_bass
+                right[ob : ob + ob_len] += ob_bass
+
+        if b % 2 == 1:
+            c_len = min(int(0.16 * SAMPLE_RATE), total_samples - s0)
+            ct = np.arange(c_len, dtype=np.float32) / SAMPLE_RATE
+            noise = rng.standard_normal(c_len).astype(np.float32)
+            clap = 0.36 * noise * np.exp(-ct * 22.0) + 0.18 * np.sin(2 * np.pi * 210.0 * ct) * np.exp(-ct * 26.0)
+            left[s0 : s0 + c_len] += clap * 1.05
+            right[s0 : s0 + c_len] += clap * 0.95
+
+        for sub in range(4):
+            hs = s0 + int(round(sub * 0.25 * beat_sec * SAMPLE_RATE))
+            if hs >= total_samples:
+                break
+            h_len = min(int((0.09 if sub == 2 else 0.04) * SAMPLE_RATE), total_samples - hs)
+            ht = np.arange(h_len, dtype=np.float32) / SAMPLE_RATE
+            hat = (0.16 if sub == 2 else 0.07) * rng.standard_normal(h_len).astype(np.float32) * np.exp(
+                -ht * (35.0 if sub == 2 else 65.0)
+            )
+            left[hs : hs + h_len] += hat * 0.9
+            right[hs : hs + h_len] += hat * 1.1
+
+    if style == "kpop":
+        notes = [261.63, 329.63, 392.00, 329.63, 293.66, 349.23, 440.00, 392.00]
+        bass_roots = [65.41, 73.42, 82.41, 73.42]
+    elif style == "disco":
+        notes = [293.66, 369.99, 440.00, 587.33, 329.63, 440.00, 493.88, 587.33]
+        bass_roots = [73.42, 82.41, 98.00, 82.41]
+    elif style == "hiphop":
+        notes = [196.00, 233.08, 293.66, 261.63, 196.00, 233.08, 311.13, 293.66]
+        bass_roots = [49.00, 49.00, 58.27, 55.00]
+    elif style == "house":
+        notes = [220.00, 261.63, 329.63, 293.66, 196.00, 246.94, 293.66, 261.63]
+        bass_roots = [55.00, 65.41, 49.00, 61.74]
+    else:  # edm / vinahouse
+        notes = [261.63, 329.63, 392.00, 523.25, 293.66, 392.00, 493.88, 523.25]
+        bass_roots = [65.41, 73.42, 82.41, 65.41]
+
+    eighth_sec = beat_sec * 0.5
+    total_eighths = int(math.ceil(duration / eighth_sec))
+    for step in range(total_eighths):
+        s0 = int(round(step * eighth_sec * SAMPLE_RATE))
+        if s0 >= total_samples:
+            break
+        n_len = min(int(eighth_sec * 0.92 * SAMPLE_RATE), total_samples - s0)
+        nt = np.arange(n_len, dtype=np.float32) / SAMPLE_RATE
+
+        lead_f = notes[step % len(notes)]
+        bass_f = bass_roots[(step // 4) % len(bass_roots)]
+        pluck_env = np.exp(-nt * 8.0)
+        lead_l = 0.21 * (np.sin(2 * np.pi * lead_f * nt) + 0.45 * np.sin(4 * np.pi * lead_f * nt)) * pluck_env
+        lead_r = 0.21 * (np.sin(2 * np.pi * (lead_f * 1.004) * nt) + 0.45 * np.sin(4 * np.pi * lead_f * nt)) * pluck_env
+
+        pump = 1.0 - 0.65 * np.exp(-nt * 14.0) if step % 2 == 0 else 0.95
+        bass = 0.30 * np.tanh(2.2 * np.sin(2 * np.pi * bass_f * nt)) * pump
+
+        left[s0 : s0 + n_len] += lead_l + bass
+        right[s0 : s0 + n_len] += lead_r + bass
+
+    stereo = np.column_stack([left, right])
+    peak = float(np.max(np.abs(stereo))) if stereo.size > 0 else 1.0
+    if peak > 0.95:
+        stereo *= 0.95 / peak
+    sf.write(str(out_wav), stereo, SAMPLE_RATE, subtype="PCM_16")
+    return out_wav
+
+
+def prepare_uploaded_music(in_audio: Path, out_wav: Path, max_duration: float) -> tuple[Path, float]:
+    ffmpeg, _ = ensure_ffmpeg()
+    subprocess.run(
+        [
+            ffmpeg,
+            "-y",
+            "-i",
+            str(in_audio),
+            "-t",
+            f"{max_duration:.2f}",
+            "-ac",
+            "2",
+            "-ar",
+            str(SAMPLE_RATE),
+            "-acodec",
+            "pcm_s16le",
+            str(out_wav),
+        ],
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        check=True,
+    )
+    info = sf.info(str(out_wav))
+    return out_wav, float(info.duration)
+
+
+def analyze_music_beats(wav_path: Path, fps: int = 24) -> dict:
+    audio, sr = sf.read(str(wav_path), dtype="float32", always_2d=True)
+    mono = np.mean(audio, axis=1)
+    duration = mono.size / sr
+    total_frames = max(fps, int(round(duration * fps)))
+    hop = max(1, int(round(sr / fps)))
+
+    bass_env = np.zeros(total_frames, dtype=np.float32)
+    rms_env = np.zeros(total_frames, dtype=np.float32)
+    win_size = min(2048, mono.size)
+    hann = np.hanning(win_size).astype(np.float32)
+    freqs = np.fft.rfftfreq(win_size, d=1.0 / sr)
+    bass_mask = (freqs >= 38.0) & (freqs <= 165.0)
+
+    for f in range(total_frames):
+        center = f * hop
+        s0 = max(0, center - win_size // 2)
+        chunk = mono[s0 : s0 + win_size]
+        if chunk.size < win_size:
+            chunk = np.pad(chunk, (0, win_size - chunk.size))
+        rms_env[f] = float(np.sqrt(np.mean(chunk * chunk) + 1e-8))
+        spec = np.abs(np.fft.rfft(chunk * hann))
+        bass_env[f] = float(np.mean(spec[bass_mask])) if np.any(bass_mask) else rms_env[f]
+
+    if np.max(bass_env) > 1e-6:
+        p95 = float(np.percentile(bass_env, 96)) or float(np.max(bass_env))
+        bass_env = np.clip(bass_env / max(1e-6, p95), 0.0, 1.0)
+    if np.max(rms_env) > 1e-6:
+        rms_env = np.clip(rms_env / float(np.max(rms_env)), 0.0, 1.0)
+
+    onset = np.maximum(0.0, np.diff(bass_env, prepend=bass_env[0]))
+    best_bpm = 128.0
+    if onset.size > fps * 3:
+        ac = np.correlate(onset - np.mean(onset), onset - np.mean(onset), mode="full")[onset.size - 1 :]
+        min_lag = max(4, int(round(fps * 60.0 / 165.0)))
+        max_lag = min(ac.size - 1, int(round(fps * 60.0 / 88.0)))
+        if max_lag > min_lag:
+            best_lag = min_lag + int(np.argmax(ac[min_lag : max_lag + 1]))
+            best_bpm = round(60.0 * fps / best_lag, 1)
+
+    return {
+        "duration": duration,
+        "total_frames": total_frames,
+        "bpm": best_bpm,
+        "kick_env": bass_env,
+        "rms_env": rms_env,
+    }
+
+
+def _articulate_groove_warp(
+    img: Image.Image,
+    width: int,
+    height: int,
+    beat_pos: float,
+    kick_val: float,
+    cam_shot: str = "wide",
+) -> Image.Image:
+    """Apply rhythmic body groove + Multi-Cam MV framing (wide full-body / medium waist-up / close beauty)."""
+    bounce_y = abs(math.sin(math.pi * beat_pos)) * 0.022 * height
+    sway_x = math.sin(math.pi * 0.5 * beat_pos) * 0.026 * width
+    tilt_rad = math.sin(math.pi * 0.5 * beat_pos) * 0.018
+
+    bw, bh = img.size
+    if cam_shot == "closeup":
+        base_zoom = 0.56
+        focus_y = bh * 0.30
+    elif cam_shot == "medium":
+        base_zoom = 0.74
+        focus_y = bh * 0.39
+    else:
+        base_zoom = 0.90
+        focus_y = bh * 0.49
+
+    zoom = base_zoom - 0.040 * kick_val
+    crop_w = width * zoom
+    crop_h = height * zoom
+    cx = bw * 0.5 + sway_x * (0.65 if cam_shot != "wide" else 1.0)
+    cy = focus_y + bounce_y * (0.65 if cam_shot != "wide" else 1.0)
+
+    cos_t = math.cos(tilt_rad)
+    sin_t = math.sin(tilt_rad)
+    sx = crop_w / width
+    sy = crop_h / height
+
+    a = sx * cos_t
+    b = -sy * sin_t
+    d = sx * sin_t
+    e = sy * cos_t
+    c = cx - a * (width * 0.5) - b * (height * 0.5)
+    f_off = cy - d * (width * 0.5) - e * (height * 0.5)
+
+    return img.transform(
+        (width, height),
+        Image.Transform.AFFINE,
+        (a, b, c, d, e, f_off),
+        resample=Image.Resampling.BICUBIC,
+    )
+
+
+def _draw_stage_beat_fx(
+    frame: Image.Image,
+    beat_pos: float,
+    kick_val: float,
+    rms_val: float,
+    f_idx: int,
+    particles_mode: str = "sparkles",
+) -> Image.Image:
+    w, h = frame.size
+    if kick_val > 0.35:
+        frame = ImageEnhance.Brightness(frame).enhance(1.0 + 0.11 * (kick_val - 0.35))
+        frame = ImageEnhance.Contrast(frame).enhance(1.0 + 0.08 * (kick_val - 0.35))
+
+    overlay = Image.new("RGBA", (w, h), (0, 0, 0, 0))
+    draw = ImageDraw.Draw(overlay, "RGBA")
+
+    glow_alpha = int(18 + 54 * kick_val)
+    r_spot = int(min(w, h) * 0.42)
+    draw.ellipse((-r_spot // 2, -r_spot // 2, r_spot, r_spot), fill=(251, 114, 153, glow_alpha))
+    draw.ellipse((w - r_spot, -r_spot // 2, w + r_spot // 2, r_spot), fill=(0, 174, 236, glow_alpha))
+
+    # Stage particles: sparkles / sakura petals / club lasers
+    if particles_mode == "sparkles":
+        for pi in range(18):
+            px = int((w * ((pi * 0.173 + f_idx * 0.0025 * (1 + pi % 3)) % 1.0)))
+            py = int((h * ((pi * 0.291 - f_idx * 0.006 * (1 + pi % 2)) % 1.0)))
+            rad = int(2 + 4 * kick_val * ((pi % 3) + 1) * 0.4)
+            al = int(85 + 145 * kick_val)
+            draw.ellipse((px - rad, py - rad, px + rad, py + rad), fill=(255, 245, 200, al))
+    elif particles_mode == "sakura":
+        for pi in range(16):
+            px = int((w * ((pi * 0.21 + math.sin(f_idx * 0.05 + pi) * 0.06 + f_idx * 0.002) % 1.0)))
+            py = int((h * ((pi * 0.31 + f_idx * 0.007 * (1 + pi % 2)) % 1.0)))
+            draw.ellipse((px - 5, py - 3, px + 5, py + 3), fill=(255, 182, 210, 185))
+    elif particles_mode == "lasers":
+        for li in range(4):
+            angle_shift = math.sin(beat_pos * 0.8 + li * 1.4) * w * 0.42
+            lx_top = int(w * (0.2 + 0.2 * li))
+            lx_bot = int(w * 0.5 + angle_shift)
+            col = (0, 245, 212, int(45 + 110 * kick_val)) if li % 2 == 0 else (255, 55, 166, int(45 + 110 * kick_val))
+            draw.line([(lx_top, 0), (lx_bot, h)], fill=col, width=int(2 + 4 * kick_val))
+
+    # Sleek music spectrum bar at bottom
+    num_bars = 24
+    bar_area_w = int(w * 0.68)
+    start_x = (w - bar_area_w) // 2
+    step_x = bar_area_w / num_bars
+    bar_w = max(4, int(step_x * 0.58))
+    base_y = h - 26
+
+    for bi in range(num_bars):
+        wave = 0.5 + 0.5 * math.sin(beat_pos * math.pi * 2.0 + bi * 0.55 + f_idx * 0.15)
+        bh_px = int(6 + (34 * kick_val + 22 * rms_val) * wave)
+        x0 = int(start_x + bi * step_x)
+        col = (251, 114, 153, 185) if bi % 2 == 0 else (0, 205, 255, 185)
+        draw.rounded_rectangle((x0, base_y - bh_px, x0 + bar_w, base_y), radius=3, fill=col)
+
+    return Image.alpha_composite(frame.convert("RGBA"), overlay).convert("RGB")
+
+
+def render_beat_choreography_video(
+    pose_image_paths: list[Path],
+    music_wav: Path,
+    out_mp4: Path,
+    width: int,
+    height: int,
+    beat_effects: bool = True,
+    single_photo_only: bool = False,
+    camera_cut_mode: str = "multicam_mv",
+    stage_particles: str = "sparkles",
+    progress_cb: Optional[Callable[[int, str], None]] = None,
+) -> float:
+    ffmpeg, _ = ensure_ffmpeg()
+    beat_data = analyze_music_beats(music_wav, fps=24)
+    fps = 24
+    total_frames = beat_data["total_frames"]
+    bpm = beat_data["bpm"]
+    kick_env = beat_data["kick_env"]
+    rms_env = beat_data["rms_env"]
+
+    overscan_w, overscan_h = int(width * 1.20), int(height * 1.20)
+    loaded_poses = [_fit_cover(Image.open(p), overscan_w, overscan_h) for p in pose_image_paths]
+    if not loaded_poses:
+        raise RuntimeError("Không có khung hình nhân vật để dựng video nhảy.")
+
+    raw_video = out_mp4.with_name("dance_visual_only.mp4")
+    enc = "h264_videotoolbox" if ffmpeg_has_videotoolbox() else "libx264"
+    cmd = [
+        ffmpeg,
+        "-y",
+        "-f",
+        "rawvideo",
+        "-pix_fmt",
+        "rgb24",
+        "-s",
+        f"{width}x{height}",
+        "-r",
+        str(fps),
+        "-i",
+        "-",
+        "-c:v",
+        enc,
+        "-pix_fmt",
+        "yuv420p",
+    ]
+    if enc == "h264_videotoolbox":
+        cmd += ["-q:v", "72"]
+    else:
+        cmd += ["-preset", "veryfast", "-crf", "19"]
+    cmd.append(str(raw_video))
+
+    proc = subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
+    assert proc.stdin is not None
+
+    frames_per_beat = max(8.0, (60.0 / bpm) * fps)
+    beats_per_pose = 2.0
+    n_poses = len(loaded_poses)
+    shot_pattern = ["wide", "wide", "medium", "wide", "closeup", "medium"]
+
+    for f_idx in range(total_frames):
+        beat_pos = f_idx / frames_per_beat
+        kick_v = float(kick_env[f_idx])
+        rms_v = float(rms_env[f_idx])
+
+        bar_idx = int(beat_pos // 4.0)
+        cam_shot = shot_pattern[bar_idx % len(shot_pattern)] if camera_cut_mode == "multicam_mv" else "wide"
+
+        if single_photo_only or n_poses == 1:
+            frame = _articulate_groove_warp(loaded_poses[0], width, height, beat_pos, kick_v, cam_shot)
+        else:
+            pose_slot = beat_pos / beats_per_pose
+            idx_a = int(math.floor(pose_slot)) % n_poses
+            idx_b = (idx_a + 1) % n_poses
+            frac = pose_slot - math.floor(pose_slot)
+
+            if frac < 0.84:
+                frame = _articulate_groove_warp(loaded_poses[idx_a], width, height, beat_pos, kick_v, cam_shot)
+            else:
+                alpha = (frac - 0.84) / 0.16
+                alpha = 0.5 - 0.5 * math.cos(math.pi * alpha)
+                fa = _articulate_groove_warp(loaded_poses[idx_a], width, height, beat_pos, kick_v, cam_shot)
+                fb = _articulate_groove_warp(loaded_poses[idx_b], width, height, beat_pos, kick_v, cam_shot)
+                frame = Image.blend(fa, fb, alpha)
+
+        if beat_effects:
+            frame = _draw_stage_beat_fx(frame, beat_pos, kick_v, rms_v, f_idx, stage_particles)
+
+        proc.stdin.write(frame.tobytes())
+
+        if progress_cb and f_idx % 24 == 0:
+            pct = 62 + int(f_idx * 30 / max(1, total_frames))
+            progress_cb(pct, f"Đang dựng MV vũ đạo đa góc máy {bpm} BPM ({int(f_idx * 100 / total_frames)}%)...")
+
+    proc.stdin.close()
+    err = proc.stderr.read().decode("utf-8", errors="replace") if proc.stderr else ""
+    if proc.wait() != 0:
+        raise RuntimeError(f"Lỗi dựng hình nhảy theo nhạc: {err[-300:]}")
+
+    subprocess.run(
+        [
+            ffmpeg,
+            "-y",
+            "-i",
+            str(raw_video),
+            "-i",
+            str(music_wav),
+            "-map",
+            "0:v:0",
+            "-map",
+            "1:a:0",
+            "-c:v",
+            "copy",
+            "-c:a",
+            "aac",
+            "-b:a",
+            "192k",
+            "-shortest",
+            "-movflags",
+            "+faststart",
+            str(out_mp4),
+        ],
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        check=True,
+    )
+    raw_video.unlink(missing_ok=True)
+    return bpm
+
+
+async def create_female_dance_video(
+    req: DanceGenerateRequest,
+    proj_dir: Path,
+    uploaded_photo: Optional[Path] = None,
+    uploaded_music: Optional[Path] = None,
+    progress_cb: Optional[Callable[[int, str], None]] = None,
+) -> dict:
+    width, height = target_dimensions(req.aspect_ratio)
+
+    music_wav = proj_dir / "dance_music.wav"
+    if uploaded_music and uploaded_music.exists():
+        if progress_cb:
+            progress_cb(8, "Đang xử lý tệp nhạc tải lên & phân tích nhịp trống...")
+        _, actual_dur = await asyncio.to_thread(
+            prepare_uploaded_music, uploaded_music, music_wav, req.duration_seconds
+        )
+    elif req.music_url.strip():
+        if progress_cb:
+            progress_cb(8, "Đang rút nhạc trực tiếp từ đường dẫn Bilibili / YouTube / TikTok...")
+        _, actual_dur = await asyncio.to_thread(
+            download_music_from_url, req.music_url.strip(), proj_dir, req.duration_seconds
+        )
+    else:
+        if progress_cb:
+            progress_cb(8, "Đang hoà âm bản nhạc nhảy sôi động & phân tích nhịp Bass...")
+        beat_meta = next((b for b in BUILTIN_BEATS if b["id"] == req.builtin_beat_id), BUILTIN_BEATS[0])
+        await asyncio.to_thread(
+            synthesize_dance_music,
+            music_wav,
+            req.duration_seconds,
+            int(beat_meta["bpm"]),
+            str(beat_meta["style"]),
+        )
+        actual_dur = req.duration_seconds
+
+    preset = next((p for p in DANCER_PRESETS if p["id"] == req.preset_id), DANCER_PRESETS[0])
+    if req.custom_character_prompt.strip():
+        custom_en = await asyncio.to_thread(_translate_to_en, req.custom_character_prompt.strip())
+        identity = (
+            f"Photorealistic RAW full-body DSLR photograph of {custom_en}, "
+            f"ultra-realistic human skin texture, expressive eyes, natural hair, 50mm f/1.8 lens, 8k photo"
+        )
+    else:
+        identity = preset["identity_prompt"]
+
+    style_meta = next((s for s in DANCE_STYLES if s["id"] == req.dance_style_id), DANCE_STYLES[0])
+    poses_list: list[str] = style_meta["poses"]
+
+    preview_files: list[str] = []
+    pose_paths: list[Path] = []
+
+    if req.motion_mode == "veo3_dance":
+        ref_img = uploaded_photo if (uploaded_photo and uploaded_photo.exists()) else (proj_dir / "pose_01.jpg")
+        if not ref_img.exists():
+            if progress_cb:
+                progress_cb(18, "Đang tạo ảnh mẫu nhân vật nữ giống thật cho Veo 3...")
+            await asyncio.to_thread(
+                fetch_photorealistic_image, f"{identity}, {poses_list[0]}", ref_img, width, height, req.seed
+            )
+        preview_files.append(ref_img.name)
+
+        n_clips = max(1, int(math.ceil(actual_dur / 6.0)))
+        veo_clips: list[Path] = []
+        cur_frame = ref_img
+        for ci in range(n_clips):
+            if progress_cb:
+                progress_cb(25 + int(ci * 55 / n_clips), f"Google Veo 3 đang tạo đoạn nhảy #{ci + 1}/{n_clips}...")
+            c_out = proj_dir / f"veo_dance_{ci + 1:02d}.mp4"
+            dance_p = (
+                f"{identity}. {poses_list[ci % len(poses_list)]}. "
+                f"Smooth realistic dance choreography in rhythm to upbeat music, fluid full-body dance movement, 24fps."
+            )
+            await generate_veo3_clip(
+                prompt=dance_p,
+                out_mp4=c_out,
+                api_key=req.gemini_api_key or "",
+                veo_model=req.veo_model,
+                aspect_ratio=req.aspect_ratio,
+                init_image_path=cur_frame,
+            )
+            veo_clips.append(c_out)
+            cur_frame = extract_last_frame(c_out, proj_dir / f"veo_last_{ci + 1:02d}.png")
+
+        ffmpeg, _ = ensure_ffmpeg()
+        concat_txt = proj_dir / "concat.txt"
+        concat_txt.write_text("\n".join(f"file '{c.name}'" for c in veo_clips), encoding="utf-8")
+        out_mp4 = proj_dir / "output.mp4"
+        await asyncio.to_thread(
+            subprocess.run,
+            [
+                ffmpeg, "-y", "-f", "concat", "-safe", "0", "-i", str(concat_txt),
+                "-i", str(music_wav), "-map", "0:v:0", "-map", "1:a:0",
+                "-c:v", "copy", "-c:a", "aac", "-shortest", "-movflags", "+faststart", str(out_mp4),
+            ],
+            cwd=str(proj_dir), check=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+        )
+        thumb = await asyncio.to_thread(generate_viral_thumbnail, ref_img, proj_dir / "thumbnail.jpg", req.title, "AI DANCE MV", width, height)
+        beat_info = await asyncio.to_thread(analyze_music_beats, music_wav, 24)
+        return {"output_mp4": out_mp4, "thumbnail": thumb.name, "preview_images": preview_files, "bpm": beat_info["bpm"]}
+
+    if req.motion_mode == "musepose_cloud":
+        ref_img = uploaded_photo if (uploaded_photo and uploaded_photo.exists()) else (proj_dir / "pose_01.jpg")
+        if not ref_img.exists():
+            await asyncio.to_thread(
+                fetch_photorealistic_image, f"{identity}, {poses_list[0]}", ref_img, width, height, req.seed
+            )
+        preview_files.append(ref_img.name)
+        raw_muse = proj_dir / "muse_raw.mp4"
+        await generate_muse_cloud_clip(
+            prompt=f"{identity}, realistic full-body rhythmic dance performance",
+            out_mp4=raw_muse,
+            provider="fal",
+            api_key=req.muse_api_key or "",
+            endpoint="fal-ai/wan-i2v",
+            ref_image_path=ref_img,
+            driving_video_url=req.muse_driving_video_url,
+        )
+        ffmpeg, _ = ensure_ffmpeg()
+        out_mp4 = proj_dir / "output.mp4"
+        await asyncio.to_thread(
+            subprocess.run,
+            [
+                ffmpeg, "-y", "-stream_loop", "-1", "-i", str(raw_muse), "-i", str(music_wav),
+                "-map", "0:v:0", "-map", "1:a:0", "-t", f"{actual_dur:.2f}",
+                "-c:v", "libx264", "-preset", "veryfast", "-pix_fmt", "yuv420p",
+                "-c:a", "aac", "-movflags", "+faststart", str(out_mp4),
+            ],
+            check=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+        )
+        thumb = await asyncio.to_thread(generate_viral_thumbnail, ref_img, proj_dir / "thumbnail.jpg", req.title, "MUSE DANCE", width, height)
+        beat_info = await asyncio.to_thread(analyze_music_beats, music_wav, 24)
+        return {"output_mp4": out_mp4, "thumbnail": thumb.name, "preview_images": preview_files, "bpm": beat_info["bpm"]}
+
+    # Instant 100% Free Photorealistic Choreography Modes
+    if uploaded_photo and uploaded_photo.exists():
+        fitted_path = proj_dir / "pose_01.jpg"
+        img = _fit_cover(Image.open(uploaded_photo), width, height)
+        img.save(fitted_path, quality=93)
+        pose_paths.append(fitted_path)
+        preview_files.append(fitted_path.name)
+
+    if req.motion_mode == "single_photo_groove":
+        if not pose_paths:
+            if progress_cb:
+                progress_cb(25, "AI đang chụp ảnh chân dung toàn thân nhân vật nữ siêu thực...")
+            p1 = proj_dir / "pose_01.jpg"
+            await asyncio.to_thread(
+                fetch_photorealistic_image, f"{identity}, {poses_list[0]}", p1, width, height, req.seed
+            )
+            pose_paths.append(p1)
+            preview_files.append(p1.name)
+    else:
+        selected_poses = poses_list[:4]
+        if progress_cb:
+            progress_cb(20, f"AI đang tạo bộ {len(selected_poses)} động tác vũ đạo chân thực của nhân vật nữ...")
+
+        def _gen_pose(item: tuple[int, str]) -> Path:
+            idx, pose_desc = item
+            out_p = proj_dir / f"pose_{idx + 1:02d}.jpg"
+            full_p = f"{identity}, {pose_desc}, consistent face and identical outfit"
+            return fetch_photorealistic_image(full_p, out_p, width, height, req.seed)
+
+        def _run_pose_pool() -> list[Path]:
+            with ThreadPoolExecutor(max_workers=4) as pool:
+                return list(pool.map(_gen_pose, enumerate(selected_poses)))
+
+        generated = await asyncio.to_thread(_run_pose_pool)
+        for gp in generated:
+            pose_paths.append(gp)
+            preview_files.append(gp.name)
+
+    if progress_cb:
+        progress_cb(60, "Đã tạo xong hình nhân vật! Đang dựng MV đa góc máy bắt nhịp 24fps...")
+
+    out_mp4 = proj_dir / "output.mp4"
+    bpm = await asyncio.to_thread(
+        render_beat_choreography_video,
+        pose_paths,
+        music_wav,
+        out_mp4,
+        width,
+        height,
+        req.beat_effects,
+        req.motion_mode == "single_photo_groove",
+        req.camera_cut_mode,
+        req.stage_particles,
+        progress_cb,
+    )
+
+    thumb = await asyncio.to_thread(
+        generate_viral_thumbnail,
+        pose_paths[0],
+        proj_dir / "thumbnail.jpg",
+        req.song_banner_text.strip() or req.title,
+        f"DANCE • {bpm} BPM",
+        width,
+        height,
+    )
+
+    return {
+        "output_mp4": out_mp4,
+        "thumbnail": thumb.name,
+        "preview_images": preview_files,
+        "bpm": bpm,
+    }

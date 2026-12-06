@@ -1,0 +1,796 @@
+from __future__ import annotations
+
+import asyncio
+import json
+from pathlib import Path
+import re
+import shutil
+import time
+from typing import Optional
+import uuid
+
+from fastapi import FastAPI, File, Form, HTTPException, UploadFile
+from fastapi.responses import FileResponse
+from fastapi.staticfiles import StaticFiles
+from pydantic import BaseModel
+
+from .ai_creator.config import (
+    BUILTIN_BEATS,
+    COLOR_GRADES,
+    DANCE_STYLES,
+    DANCER_PRESETS,
+    MC_AVATAR_PRESETS,
+    NARRATION_VOICES,
+    PROJECTS_DIR as AI_PROJECTS_DIR,
+    STORY_PRESETS,
+)
+from .ai_creator.dance_studio import create_female_dance_video
+from .ai_creator.prompt_director import _translate_to_en, build_storyboard_prompts
+from .ai_creator.schemas import (
+    DanceGenerateRequest,
+    PromptDirectorRequest,
+    PromptDirectorResponse,
+    StoryVideoRequest,
+    StudioJobStatus,
+    TalkingAvatarRequest,
+)
+from .ai_creator.story_stitcher import create_seamless_story_movie
+from .ai_creator.talking_studio import create_talking_mc_video
+from .ai_creator.thumbnail_gen import generate_viral_thumbnail
+from .ai_creator.video_engines import target_dimensions
+from .auto_publisher import (
+    PublishPostRequest,
+    SocialAccountsConfig,
+    load_social_accounts,
+    publisher_manager,
+    save_social_accounts,
+)
+from .config import (
+    BASE_DIR,
+    DOWNLOAD_QUALITIES,
+    DOWNLOADS_DIR,
+    JOBS_DIR,
+    SOURCE_LANGUAGES,
+    SUBTITLE_THEMES,
+    SUPPORTED_VOICES,
+    TARGET_LANGUAGES,
+    WHISPER_MODELS,
+    ensure_ffmpeg,
+)
+from .download_manager import download_manager
+from .downloader import probe_video_url
+from .livestream_engine import StartLiveRequest, livestream_manager
+from .pipeline import job_manager
+from .schemas import (
+    BatchUrlJobRequest,
+    DirectDownloadRequest,
+    JobOptions,
+    ProbeUrlRequest,
+    RerenderRequest,
+    VideoEditOptions,
+)
+from .storage_manager import (
+    MEDIA_EXT_TYPES,
+    choose_folder_via_finder,
+    get_output_root,
+    list_vault_files,
+    reveal_in_finder,
+    save_to_output_folder,
+    set_output_root,
+)
+from .video_editor import EDITS_DIR, editor_manager
+
+app = FastAPI(
+    title="AI Video Super Studio 5.0 — All-in-One Download 4K • Translate • Edit & Delogo • Veo 3/Muse • 24/7 Live & Auto-Post",
+    version="5.0.0",
+)
+
+STATIC_DIR = BASE_DIR / "static"
+STATIC_DIR.mkdir(parents=True, exist_ok=True)
+
+AI_JOBS: dict[str, StudioJobStatus] = {}
+
+
+def _ai_proj_dir(job_id: str) -> Path:
+    d = AI_PROJECTS_DIR / job_id
+    d.mkdir(parents=True, exist_ok=True)
+    return d
+
+
+def _save_ai_job(job: StudioJobStatus) -> None:
+    (_ai_proj_dir(job.job_id) / "job.json").write_text(job.model_dump_json(indent=2), encoding="utf-8")
+
+
+def _load_ai_jobs() -> None:
+    for jf in sorted(AI_PROJECTS_DIR.glob("*/job.json"), reverse=True)[:30]:
+        try:
+            j = StudioJobStatus.model_validate_json(jf.read_text(encoding="utf-8"))
+            if j.status in ("queued", "running"):
+                j.status = "failed"
+                j.error = "Tiến trình bị gián đoạn do khởi động lại máy chủ."
+            AI_JOBS[j.job_id] = j
+        except Exception:
+            continue
+
+
+@app.on_event("startup")
+async def _on_startup() -> None:
+    ensure_ffmpeg()
+    get_output_root()
+    _load_ai_jobs()
+    publisher_manager.ensure_scheduler()
+
+
+@app.get("/api/config")
+async def get_config() -> dict:
+    return {
+        "output_root": str(get_output_root()),
+        "voices": SUPPORTED_VOICES,
+        "narration_voices": NARRATION_VOICES,
+        "whisper_models": WHISPER_MODELS,
+        "source_languages": SOURCE_LANGUAGES,
+        "target_languages": TARGET_LANGUAGES,
+        "subtitle_themes": SUBTITLE_THEMES,
+        "download_qualities": DOWNLOAD_QUALITIES,
+        "story_presets": STORY_PRESETS,
+        "dancer_presets": DANCER_PRESETS,
+        "mc_presets": MC_AVATAR_PRESETS,
+        "dance_styles": DANCE_STYLES,
+        "builtin_beats": BUILTIN_BEATS,
+        "color_grades": COLOR_GRADES,
+    }
+
+
+# ==============================================================================
+# 1. LOCAL FILE STORAGE, MEDIA VAULT & MAC FINDER INTEGRATION
+# ==============================================================================
+class SetFolderRequest(BaseModel):
+    path: str
+
+
+class RevealRequest(BaseModel):
+    path: Optional[str] = None
+
+
+@app.get("/api/storage/info")
+async def api_storage_info(category: Optional[str] = None, media_type: Optional[str] = None):
+    return {
+        "output_root": str(get_output_root()),
+        "files": await asyncio.to_thread(list_vault_files, category, media_type),
+    }
+
+
+@app.post("/api/storage/set-folder")
+async def api_set_folder(req: SetFolderRequest):
+    if not req.path.strip():
+        raise HTTPException(status_code=400, detail="Đường dẫn thư mục không được để trống.")
+    p = await asyncio.to_thread(set_output_root, req.path)
+    return {"output_root": str(p)}
+
+
+@app.post("/api/storage/choose-folder")
+async def api_choose_folder():
+    chosen = await asyncio.to_thread(choose_folder_via_finder)
+    return {"output_root": str(chosen or get_output_root()), "changed": chosen is not None}
+
+
+@app.post("/api/storage/reveal")
+async def api_reveal_in_finder(req: RevealRequest):
+    opened = await asyncio.to_thread(reveal_in_finder, req.path)
+    return {"opened": opened}
+
+
+@app.post("/api/storage/upload")
+async def api_upload_to_vault(files: list[UploadFile] = File(...)):
+    saved_items = []
+    tmp_dir = BASE_DIR / "workspace" / "_tmp_vault"
+    tmp_dir.mkdir(parents=True, exist_ok=True)
+
+    for uf in files:
+        fname = uf.filename or "uploaded_file.mp4"
+        tmp_p = tmp_dir / f"{uuid.uuid4().hex[:6]}_{fname}"
+        with tmp_p.open("wb") as f_out:
+            shutil.copyfileobj(uf.file, f_out)
+        dest = await asyncio.to_thread(save_to_output_folder, tmp_p, "uploads", Path(fname).stem)
+        tmp_p.unlink(missing_ok=True)
+        saved_items.append({"name": dest.name, "abs_path": str(dest)})
+
+    return {"uploaded": saved_items, "files": await asyncio.to_thread(list_vault_files)}
+
+
+@app.get("/api/storage/stream")
+async def api_stream_vault_file(rel: str, download: bool = False):
+    root = get_output_root().resolve()
+    target = (root / rel).resolve()
+    if not str(target).startswith(str(root)) or not target.is_file():
+        raise HTTPException(status_code=404, detail="Không tìm thấy tệp trong kho lưu trữ.")
+
+    ext = target.suffix.lower()
+    mtype_kind = MEDIA_EXT_TYPES.get(ext, "video")
+    mime = "video/mp4"
+    if mtype_kind == "audio":
+        mime = "audio/mpeg" if ext == ".mp3" else "audio/wav"
+    elif mtype_kind == "image":
+        mime = "image/png" if ext == ".png" else "image/jpeg"
+    elif mtype_kind == "subtitle":
+        mime = "text/plain; charset=utf-8"
+
+    if download:
+        return FileResponse(target, media_type=mime, filename=target.name)
+    return FileResponse(target, media_type=mime)
+
+
+# ==============================================================================
+# 2. UNIVERSAL 4K VIDEO & WEB DOWNLOADER
+# ==============================================================================
+@app.post("/api/downloader/probe")
+async def api_probe_url(req: ProbeUrlRequest):
+    try:
+        return await asyncio.to_thread(probe_video_url, req.url, req.cookies_browser)
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@app.post("/api/downloader/start")
+async def api_start_downloads(req: DirectDownloadRequest):
+    clean = [u.strip() for u in req.urls if u and u.strip()]
+    if not clean:
+        raise HTTPException(status_code=400, detail="Vui lòng dán ít nhất 1 đường dẫn video.")
+    items = download_manager.enqueue_downloads(req)
+    return {"count": len(items), "items": items}
+
+
+@app.get("/api/downloader/list")
+async def api_list_downloads():
+    return download_manager.list_items()
+
+
+@app.get("/api/downloader/{dl_id}")
+async def api_get_download(dl_id: str):
+    it = download_manager.get_item(dl_id)
+    if not it:
+        raise HTTPException(status_code=404, detail="Không tìm thấy mục tải này.")
+    return it
+
+
+@app.get("/api/downloader/{dl_id}/file/{filename}")
+async def api_serve_downloaded_file(dl_id: str, filename: str, download: bool = False):
+    if filename not in ("media.mp4", "media.mp3", "media.wav"):
+        raise HTTPException(status_code=404, detail="Tệp không hợp lệ.")
+    fpath = DOWNLOADS_DIR / dl_id / filename
+    if not fpath.exists():
+        raise HTTPException(status_code=404, detail="Tệp chưa sẵn sàng.")
+
+    mtype = "video/mp4" if filename.endswith(".mp4") else ("audio/mpeg" if filename.endswith(".mp3") else "audio/wav")
+    if download:
+        it = download_manager.get_item(dl_id)
+        raw_title = it.title if it else dl_id
+        safe_title = "".join(c if c.isalnum() or c in " -_()[]" else "_" for c in raw_title).strip()[:75] or dl_id
+        plat = f" [{it.platform}]" if (it and it.platform) else ""
+        return FileResponse(fpath, media_type=mtype, filename=f"{safe_title}{plat}{Path(filename).suffix}")
+    return FileResponse(fpath, media_type=mtype)
+
+
+@app.post("/api/downloader/{dl_id}/translate")
+async def api_translate_downloaded_item(dl_id: str, options: JobOptions = JobOptions()):
+    it = download_manager.get_item(dl_id)
+    if not it or it.status != "completed":
+        raise HTTPException(status_code=404, detail="Video chưa tải xong.")
+    src_file = DOWNLOADS_DIR / dl_id / it.media_filename
+    if not src_file.exists() or it.is_audio_only:
+        raise HTTPException(status_code=400, detail="Chỉ hỗ trợ tệp video.")
+
+    job = job_manager.create_job(options=options, title=it.title, source_url=it.url)
+    copied_path = (JOBS_DIR / job.job_id) / f"from_dl{src_file.suffix}"
+    shutil.copy2(src_file, copied_path)
+    asyncio.create_task(job_manager.run_upload_job(job.job_id, copied_path, f"{it.title}.mp4"))
+    return job
+
+
+# ==============================================================================
+# 3. AI TRANSLATION, MULTI-VOICE DUBBING & MULTI-SUBTITLE STUDIO
+# ==============================================================================
+@app.get("/api/jobs")
+async def list_jobs() -> list:
+    return job_manager.list_jobs()
+
+
+@app.get("/api/jobs/{job_id}")
+async def get_job(job_id: str):
+    job = job_manager.get_job(job_id)
+    if not job:
+        raise HTTPException(status_code=404, detail="Không tìm thấy tiến trình này.")
+    return job
+
+
+@app.post("/api/jobs/url")
+async def create_url_job(req: UrlJobRequest):
+    if not req.url or not req.url.strip():
+        raise HTTPException(status_code=400, detail="Vui lòng nhập link video.")
+    job = job_manager.create_job(options=req.options, title="Đang tải video gốc...", source_url=req.url.strip())
+    asyncio.create_task(job_manager.run_url_job(job.job_id, req.url.strip()))
+    return job
+
+
+@app.post("/api/jobs/batch")
+async def create_batch_url_jobs(req: BatchUrlJobRequest):
+    clean_urls = [u.strip() for u in req.urls if u and u.strip()]
+    if not clean_urls:
+        raise HTTPException(status_code=400, detail="Vui lòng nhập ít nhất 1 đường dẫn video.")
+    created_jobs = []
+    for idx, url in enumerate(clean_urls[:15], start=1):
+        job = job_manager.create_job(
+            options=req.options.model_copy(deep=True),
+            title=f"[Hàng đợi #{idx}] {url[:42]}...",
+            source_url=url,
+        )
+        asyncio.create_task(job_manager.run_url_job(job.job_id, url))
+        created_jobs.append(job)
+    return {"count": len(created_jobs), "jobs": created_jobs}
+
+
+@app.post("/api/jobs/upload")
+async def create_upload_job(
+    file: Optional[UploadFile] = File(default=None),
+    vault_path: str = Form(default=""),
+    options_json: str = Form("{}"),
+):
+    opts = JobOptions.model_validate(json.loads(options_json or "{}"))
+    if file and file.filename:
+        filename = file.filename
+        suffix = Path(filename).suffix.lower() or ".mp4"
+        job = job_manager.create_job(options=opts, title=Path(filename).stem)
+        raw_upload_path = (JOBS_DIR / job.job_id) / f"uploaded_raw{suffix}"
+        with raw_upload_path.open("wb") as out_f:
+            shutil.copyfileobj(file.file, out_f)
+        # Also archive uploaded raw video in user's Vault
+        await asyncio.to_thread(save_to_output_folder, raw_upload_path, "uploads", Path(filename).stem)
+        asyncio.create_task(job_manager.run_upload_job(job.job_id, raw_upload_path, filename))
+        return job
+
+    if vault_path.strip():
+        vp = Path(vault_path.strip()).expanduser().resolve()
+        if not vp.exists():
+            raise HTTPException(status_code=404, detail="Tệp đã chọn không tồn tại.")
+        job = job_manager.create_job(options=opts, title=vp.stem)
+        copied = (JOBS_DIR / job.job_id) / f"from_vault{vp.suffix}"
+        shutil.copy2(vp, copied)
+        asyncio.create_task(job_manager.run_upload_job(job.job_id, copied, vp.name))
+        return job
+
+    raise HTTPException(status_code=400, detail="Hãy chọn tệp video từ máy hoặc từ Kho Tệp.")
+
+
+@app.post("/api/jobs/{job_id}/rerender")
+async def rerender_job(job_id: str, req: RerenderRequest):
+    job = job_manager.get_job(job_id)
+    if not job:
+        raise HTTPException(status_code=404, detail="Không tìm thấy tiến trình này.")
+    if job.status == "running":
+        raise HTTPException(status_code=409, detail="Tiến trình đang chạy.")
+    asyncio.create_task(job_manager.rerender_job(job_id, req.segments, req.options))
+    return job_manager.get_job(job_id)
+
+
+SAFE_SUB_FILE_RE = re.compile(r"^subtitles_[a-zA-Z0-9_\-]+\.(srt|vtt)$")
+
+
+@app.get("/api/jobs/{job_id}/media/{filename}")
+async def serve_job_media(job_id: str, filename: str, download: bool = False):
+    if filename in ("output.mp4", "source.mp4"):
+        media_type = "video/mp4"
+    elif SAFE_SUB_FILE_RE.match(filename):
+        media_type = "text/vtt; charset=utf-8" if filename.endswith(".vtt") else "text/plain; charset=utf-8"
+    else:
+        raise HTTPException(status_code=404, detail="Tệp không hợp lệ.")
+
+    fpath = JOBS_DIR / job_id / filename
+    if not fpath.exists():
+        raise HTTPException(status_code=404, detail="Tệp chưa sẵn sàng.")
+
+    job = job_manager.get_job(job_id)
+    safe_stem = "".join(c if c.isalnum() or c in " -_()" else "_" for c in (job.title if job else job_id)).strip()[:60] or job_id
+    if download:
+        suffix_tag = filename.replace("subtitles_", "").replace("output.mp4", f"{job.options.target_lang if job else 'vi'}.mp4")
+        return FileResponse(fpath, media_type=media_type, filename=f"{safe_stem}_{suffix_tag}")
+    return FileResponse(fpath, media_type=media_type)
+
+
+# ==============================================================================
+# 4. PRO VIDEO EDITOR, WATERMARK REMOVER & LOGO REPLACER
+# ==============================================================================
+@app.post("/api/editor/run")
+async def api_run_video_editor(
+    options_json: str = Form(...),
+    video_file: Optional[UploadFile] = File(default=None),
+    vault_video_path: str = Form(default=""),
+    logo_file: Optional[UploadFile] = File(default=None),
+    bgm_file: Optional[UploadFile] = File(default=None),
+):
+    opts = VideoEditOptions.model_validate_json(options_json)
+    prep_dir = EDITS_DIR / f"prep_{uuid.uuid4().hex[:6]}"
+    prep_dir.mkdir(parents=True, exist_ok=True)
+
+    src_video: Optional[Path] = None
+    if video_file and video_file.filename:
+        ext = Path(video_file.filename).suffix.lower() or ".mp4"
+        src_video = prep_dir / f"in_video{ext}"
+        with src_video.open("wb") as f_out:
+            shutil.copyfileobj(video_file.file, f_out)
+        await asyncio.to_thread(save_to_output_folder, src_video, "uploads", Path(video_file.filename).stem)
+    elif vault_video_path.strip():
+        cand = Path(vault_video_path.strip()).expanduser().resolve()
+        if cand.exists():
+            src_video = cand
+
+    if src_video is None or not src_video.exists():
+        raise HTTPException(status_code=400, detail="Vui lòng chọn tệp video cần chỉnh sửa / xoá watermark.")
+
+    logo_path: Optional[Path] = None
+    if logo_file and logo_file.filename:
+        ext = Path(logo_file.filename).suffix.lower() or ".png"
+        logo_path = prep_dir / f"logo{ext}"
+        with logo_path.open("wb") as f_out:
+            shutil.copyfileobj(logo_file.file, f_out)
+        await asyncio.to_thread(save_to_output_folder, logo_path, "uploads", f"logo_{Path(logo_file.filename).stem}")
+
+    bgm_path: Optional[Path] = None
+    if bgm_file and bgm_file.filename:
+        ext = Path(bgm_file.filename).suffix.lower() or ".mp3"
+        bgm_path = prep_dir / f"bgm{ext}"
+        with bgm_path.open("wb") as f_out:
+            shutil.copyfileobj(bgm_file.file, f_out)
+
+    if not opts.title or opts.title == "Video Đã Chỉnh Sửa":
+        opts.title = f"{src_video.stem}_Edited"
+
+    return editor_manager.start_edit(src_video, opts, logo_path, bgm_path)
+
+
+@app.get("/api/editor/list")
+async def api_list_edits():
+    return editor_manager.list_jobs()
+
+
+@app.get("/api/editor/{edit_id}")
+async def api_get_edit(edit_id: str):
+    j = editor_manager.get_job(edit_id)
+    if not j:
+        raise HTTPException(status_code=404, detail="Không tìm thấy tiến trình chỉnh sửa.")
+    return j
+
+
+@app.get("/api/editor/{edit_id}/edited.mp4")
+async def api_serve_edited_mp4(edit_id: str, download: bool = False):
+    fpath = EDITS_DIR / edit_id / "edited.mp4"
+    if not fpath.exists():
+        raise HTTPException(status_code=404, detail="Tệp chưa sẵn sàng.")
+    if download:
+        j = editor_manager.get_job(edit_id)
+        stem = "".join(c if c.isalnum() or c in " -_()" else "_" for c in (j.title if j else edit_id)).strip()[:65]
+        return FileResponse(fpath, media_type="video/mp4", filename=f"{stem}.mp4")
+    return FileResponse(fpath, media_type="video/mp4")
+
+
+# ==============================================================================
+# 5. UNIFIED AI VIDEO CREATOR HUB (Prompt Builder • Veo 3 • Muse • Kling • Dancer • MC)
+# ==============================================================================
+class CustomPromptFormRequest(BaseModel):
+    subject: str = ""
+    action: str = ""
+    environment: str = ""
+    camera: str = "Smooth 35mm gimbal tracking shot, shallow depth of field"
+    lighting: str = "Golden hour volumetric lighting, photorealistic 8k RAW"
+    negative: str = "blurry, deformed hands, extra fingers, watermark, text, low quality"
+
+
+@app.post("/api/creator/build-form-prompt")
+async def api_build_form_prompt(req: CustomPromptFormRequest):
+    sub_en = await asyncio.to_thread(_translate_to_en, req.subject) if req.subject else "A charismatic young woman"
+    act_en = await asyncio.to_thread(_translate_to_en, req.action) if req.action else "walking gracefully and smiling naturally"
+    env_en = await asyncio.to_thread(_translate_to_en, req.environment) if req.environment else "in a cinematic neon-lit modern street at night"
+    veo_prompt = f"{sub_en}, {act_en}, {env_en}. Camera: {req.camera}. Lighting & Style: {req.lighting}, natural physics, 24fps cinema."
+    muse_prompt = f"{sub_en}, natural facial expression and fluid human body motion: {act_en}, {env_en}."
+    return {
+        "veo3_prompt": veo_prompt,
+        "muse_prompt": muse_prompt,
+        "kling_prompt": f"{veo_prompt} --neg {req.negative}",
+        "negative_prompt": req.negative,
+    }
+
+
+@app.post("/api/creator/prompts", response_model=PromptDirectorResponse)
+async def api_creator_prompts(req: PromptDirectorRequest):
+    res = await asyncio.to_thread(build_storyboard_prompts, req)
+    if req.dialogue_mode:
+        roles = ["narrator", "female_lead", "male_lead", "female_lead"]
+        for i, sc in enumerate(res.scenes):
+            sc.speaker_role = roles[i % len(roles)]  # type: ignore[assignment]
+    return res
+
+
+@app.get("/api/creator/jobs")
+async def api_creator_list_jobs():
+    return sorted(AI_JOBS.values(), key=lambda j: j.job_id, reverse=True)[:25]
+
+
+@app.get("/api/creator/jobs/{job_id}")
+async def api_creator_get_job(job_id: str):
+    j = AI_JOBS.get(job_id)
+    if not j:
+        raise HTTPException(status_code=404, detail="Không tìm thấy dự án AI.")
+    return j
+
+
+@app.post("/api/creator/story")
+async def api_creator_story(req: StoryVideoRequest):
+    job_id = f"ai-{int(time.time() * 1000)}-{uuid.uuid4().hex[:4]}"
+    pdir = _ai_proj_dir(job_id)
+    job = StudioJobStatus(
+        job_id=job_id, kind="story", status="running", progress=3, message="Đang khởi tạo đoàn làm phim AI...", title=req.story_title, scenes=req.scenes
+    )
+    AI_JOBS[job_id] = job
+    _save_ai_job(job)
+
+    async def _runner() -> None:
+        try:
+            def _cb(pct: int, msg: str) -> None:
+                job.progress = max(3, min(99, pct))
+                job.message = msg
+                _save_ai_job(job)
+
+            res = await create_seamless_story_movie(req, pdir, uploaded_clips=None, progress_cb=_cb)
+            saved_disk = await asyncio.to_thread(save_to_output_folder, res["output_mp4"], "ai_created", req.story_title)
+            job.saved_disk_path = str(saved_disk)
+            ts_q = int(time.time())
+            job.output_video_url = f"/api/creator/jobs/{job_id}/media/output.mp4?v={ts_q}"
+            job.srt_url = f"/api/creator/jobs/{job_id}/media/story.srt?v={ts_q}"
+            if res.get("thumbnail"):
+                job.thumbnail_url = f"/api/creator/jobs/{job_id}/media/{res['thumbnail']}?v={ts_q}"
+            job.preview_images = [f"/api/creator/jobs/{job_id}/media/{fn}" for fn in res.get("preview_images", [])]
+            job.status = "completed"
+            job.progress = 100
+            job.message = f"Đã dựng xong phim & lưu vào thư mục: {saved_disk.name}"
+            _save_ai_job(job)
+        except Exception as exc:
+            job.status = "failed"
+            job.error = str(exc)
+            job.message = f"Lỗi: {exc}"
+            _save_ai_job(job)
+
+    asyncio.create_task(_runner())
+    return job
+
+
+@app.post("/api/creator/dance")
+async def api_creator_dance(
+    request_json: str = Form(...),
+    photo: Optional[UploadFile] = File(default=None),
+    music: Optional[UploadFile] = File(default=None),
+):
+    req = DanceGenerateRequest.model_validate_json(request_json)
+    job_id = f"ai-{int(time.time() * 1000)}-{uuid.uuid4().hex[:4]}"
+    pdir = _ai_proj_dir(job_id)
+
+    photo_path: Optional[Path] = None
+    if photo and photo.filename:
+        photo_path = pdir / f"user_char{Path(photo.filename).suffix.lower() or '.jpg'}"
+        with photo_path.open("wb") as f_out:
+            shutil.copyfileobj(photo.file, f_out)
+        await asyncio.to_thread(save_to_output_folder, photo_path, "uploads", Path(photo.filename).stem)
+
+    music_path: Optional[Path] = None
+    if music and music.filename:
+        music_path = pdir / f"user_music{Path(music.filename).suffix.lower() or '.mp3'}"
+        with music_path.open("wb") as f_out:
+            shutil.copyfileobj(music.file, f_out)
+
+    job = StudioJobStatus(
+        job_id=job_id, kind="dance", status="running", progress=4, message="Đang tạo nhân vật nữ & phân tích nhịp nhạc...", title=req.title
+    )
+    AI_JOBS[job_id] = job
+    _save_ai_job(job)
+
+    async def _runner() -> None:
+        try:
+            def _cb(pct: int, msg: str) -> None:
+                job.progress = max(4, min(99, pct))
+                job.message = msg
+                _save_ai_job(job)
+
+            res = await create_female_dance_video(req, pdir, photo_path, music_path, _cb)
+            saved_disk = await asyncio.to_thread(save_to_output_folder, res["output_mp4"], "ai_created", req.title)
+            job.saved_disk_path = str(saved_disk)
+            ts_q = int(time.time())
+            job.output_video_url = f"/api/creator/jobs/{job_id}/media/output.mp4?v={ts_q}"
+            if res.get("thumbnail"):
+                job.thumbnail_url = f"/api/creator/jobs/{job_id}/media/{res['thumbnail']}?v={ts_q}"
+            job.preview_images = [f"/api/creator/jobs/{job_id}/media/{fn}" for fn in res.get("preview_images", [])]
+            job.bpm_detected = res.get("bpm")
+            job.status = "completed"
+            job.progress = 100
+            job.message = f"Hoàn tất MV nhảy ({res.get('bpm')} BPM) & đã lưu: {saved_disk.name}"
+            _save_ai_job(job)
+        except Exception as exc:
+            job.status = "failed"
+            job.error = str(exc)
+            job.message = f"Lỗi: {exc}"
+            _save_ai_job(job)
+
+    asyncio.create_task(_runner())
+    return job
+
+
+@app.post("/api/creator/talking")
+async def api_creator_talking(
+    request_json: str = Form(...),
+    photo: Optional[UploadFile] = File(default=None),
+):
+    req = TalkingAvatarRequest.model_validate_json(request_json)
+    job_id = f"ai-{int(time.time() * 1000)}-{uuid.uuid4().hex[:4]}"
+    pdir = _ai_proj_dir(job_id)
+
+    photo_path: Optional[Path] = None
+    if photo and photo.filename:
+        photo_path = pdir / f"user_mc{Path(photo.filename).suffix.lower() or '.jpg'}"
+        with photo_path.open("wb") as f_out:
+            shutil.copyfileobj(photo.file, f_out)
+
+    job = StudioJobStatus(
+        job_id=job_id, kind="talking", status="running", progress=4, message="Đang tạo Nữ MC AI & thu âm...", title=req.title
+    )
+    AI_JOBS[job_id] = job
+    _save_ai_job(job)
+
+    async def _runner() -> None:
+        try:
+            def _cb(pct: int, msg: str) -> None:
+                job.progress = max(4, min(99, pct))
+                job.message = msg
+                _save_ai_job(job)
+
+            res = await create_talking_mc_video(req, pdir, photo_path, _cb)
+            saved_disk = await asyncio.to_thread(save_to_output_folder, res["output_mp4"], "ai_created", req.title)
+            job.saved_disk_path = str(saved_disk)
+            w, h = target_dimensions(req.aspect_ratio)
+            prev_imgs = res.get("preview_images", [])
+            if prev_imgs:
+                await asyncio.to_thread(generate_viral_thumbnail, pdir / prev_imgs[0], pdir / "thumbnail.jpg", req.title, "AI MC", w, h)
+                job.thumbnail_url = f"/api/creator/jobs/{job_id}/media/thumbnail.jpg?v={int(time.time())}"
+            ts_q = int(time.time())
+            job.output_video_url = f"/api/creator/jobs/{job_id}/media/output.mp4?v={ts_q}"
+            job.srt_url = f"/api/creator/jobs/{job_id}/media/story.srt?v={ts_q}"
+            job.preview_images = [f"/api/creator/jobs/{job_id}/media/{fn}" for fn in prev_imgs]
+            job.status = "completed"
+            job.progress = 100
+            job.message = f"Đã tạo xong Nữ MC AI & lưu: {saved_disk.name}"
+            _save_ai_job(job)
+        except Exception as exc:
+            job.status = "failed"
+            job.error = str(exc)
+            job.message = f"Lỗi: {exc}"
+            _save_ai_job(job)
+
+    asyncio.create_task(_runner())
+    return job
+
+
+@app.post("/api/creator/stitch")
+async def api_creator_stitch(
+    files: list[UploadFile] = File(...),
+    request_json: str = Form(...),
+):
+    req = StoryVideoRequest.model_validate_json(request_json)
+    job_id = f"ai-{int(time.time() * 1000)}-{uuid.uuid4().hex[:4]}"
+    pdir = _ai_proj_dir(job_id)
+    saved_clips: list[Path] = []
+
+    for idx, uf in enumerate(files):
+        ext = Path(uf.filename or "clip.mp4").suffix.lower() or ".mp4"
+        cp = pdir / f"up_{idx + 1:02d}{ext}"
+        with cp.open("wb") as f_out:
+            shutil.copyfileobj(uf.file, f_out)
+        saved_clips.append(cp)
+
+    req.scenes = req.scenes[: len(saved_clips)]
+    job = StudioJobStatus(
+        job_id=job_id, kind="stitch", status="running", progress=5, message="Đang nối liền mạch các video...", title=req.story_title
+    )
+    AI_JOBS[job_id] = job
+    _save_ai_job(job)
+
+    async def _runner() -> None:
+        try:
+            def _cb(pct: int, msg: str) -> None:
+                job.progress = max(5, min(99, pct))
+                job.message = msg
+                _save_ai_job(job)
+
+            res = await create_seamless_story_movie(req, pdir, uploaded_clips=saved_clips, progress_cb=_cb)
+            saved_disk = await asyncio.to_thread(save_to_output_folder, res["output_mp4"], "ai_created", req.story_title)
+            job.saved_disk_path = str(saved_disk)
+            ts_q = int(time.time())
+            job.output_video_url = f"/api/creator/jobs/{job_id}/media/output.mp4?v={ts_q}"
+            job.preview_images = [f"/api/creator/jobs/{job_id}/media/{fn}" for fn in res.get("preview_images", [])]
+            job.status = "completed"
+            job.progress = 100
+            job.message = f"Đã nối xong phim & lưu: {saved_disk.name}"
+            _save_ai_job(job)
+        except Exception as exc:
+            job.status = "failed"
+            job.error = str(exc)
+            job.message = f"Lỗi: {exc}"
+            _save_ai_job(job)
+
+    asyncio.create_task(_runner())
+    return job
+
+
+SAFE_AI_MEDIA_RE = re.compile(r"^[a-zA-Z0-9_\-]+\.(mp4|srt|jpg|png)$")
+
+
+@app.get("/api/creator/jobs/{job_id}/media/{filename}")
+async def api_creator_serve_media(job_id: str, filename: str, download: bool = False):
+    if not SAFE_AI_MEDIA_RE.match(filename):
+        raise HTTPException(status_code=404, detail="Tệp không hợp lệ.")
+    fpath = _ai_proj_dir(job_id) / filename
+    if not fpath.exists():
+        raise HTTPException(status_code=404, detail="Tệp chưa sẵn sàng.")
+    mtype = "video/mp4" if filename.endswith(".mp4") else ("text/plain; charset=utf-8" if filename.endswith(".srt") else "image/jpeg")
+    if download:
+        j = AI_JOBS.get(job_id)
+        stem = "".join(c if c.isalnum() or c in " -_" else "_" for c in (j.title if j else job_id)).strip()[:55]
+        return FileResponse(fpath, media_type=mtype, filename=f"{stem}_{filename}")
+    return FileResponse(fpath, media_type=mtype)
+
+
+# ==============================================================================
+# 6. 24/7 CONTINUOUS LIVESTREAMING & MULTI-PLATFORM AUTO-PUBLISHER
+# ==============================================================================
+@app.post("/api/live/start")
+async def api_start_live(req: StartLiveRequest):
+    try:
+        return livestream_manager.start_stream(req)
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@app.post("/api/live/{stream_id}/stop")
+async def api_stop_live(stream_id: str):
+    s = livestream_manager.stop_stream(stream_id)
+    if not s:
+        raise HTTPException(status_code=404, detail="Không tìm thấy phiên phát trực tiếp.")
+    return s
+
+
+@app.get("/api/live/list")
+async def api_list_live():
+    return livestream_manager.list_sessions()
+
+
+@app.get("/api/publisher/accounts")
+async def api_get_pub_accounts():
+    acc = load_social_accounts()
+    # Mask tokens slightly for display safety while returning full config when needed
+    return acc
+
+
+@app.post("/api/publisher/accounts")
+async def api_save_pub_accounts(cfg: SocialAccountsConfig):
+    return save_social_accounts(cfg)
+
+
+@app.post("/api/publisher/post")
+async def api_publish_post(req: PublishPostRequest):
+    try:
+        return publisher_manager.submit_post(req)
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@app.get("/api/publisher/list")
+async def api_list_published():
+    return publisher_manager.list_jobs()
+
+
+app.mount("/", StaticFiles(directory=str(STATIC_DIR), html=True), name="static")

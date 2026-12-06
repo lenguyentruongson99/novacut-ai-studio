@@ -1,0 +1,766 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>AI Video Super Studio 5.0 — Tải 4K • Dịch Đa Ngữ • Edit Xoá Logo • Veo 3/Muse • Live 24/7 & Auto-Post</title>
+  <link rel="stylesheet" href="/style.css" />
+</head>
+<body>
+  <div class="bg-glow bg-glow-pink"></div>
+  <div class="bg-glow bg-glow-cyan"></div>
+
+  <header class="topbar">
+    <div class="container topbar-inner">
+      <div class="brand">
+        <div class="brand-logo">5.0</div>
+        <div>
+          <h1>AI Video <span>Super Studio 5.0</span></h1>
+          <p>Tải 4K/Web • Dịch Đa Ngữ • Edit & Xoá Logo • Veo 3 / Muse / Nữ Nhảy • Live 24/7 & Đăng Tự Động YT/TikTok/FB</p>
+        </div>
+      </div>
+
+      <!-- THANH THƯ MỤC LƯU TỆP THẬT TRÊN MÁY MAC -->
+      <div class="folder-bar">
+        <span class="folder-path" id="outputFolderLabel" title="Mọi video tải về và tạo xong đều tự lưu thật vào thư mục này">📂 Đang tải...</span>
+        <button type="button" class="btn-folder" id="chooseFolderBtn">📁 Đổi thư mục lưu</button>
+        <button type="button" class="btn-folder btn-folder-open" id="openFolderBtn">🔍 Mở trong Finder</button>
+      </div>
+    </div>
+  </header>
+
+  <main class="container main-grid">
+    <!-- THANH ĐIỀU HƯỚNG 6 PHÒNG CHỨC NĂNG -->
+    <nav class="super-nav">
+      <button type="button" class="ws-btn active" data-ws="downloader">⬇️ 1. Tải Video 4K / Web</button>
+      <button type="button" class="ws-btn" data-ws="translator">🌐 2. Dịch & Lồng Tiếng</button>
+      <button type="button" class="ws-btn" data-ws="editor">✂️ 3. Edit • Xoá & Thay Logo</button>
+      <button type="button" class="ws-btn" data-ws="creator">🎬 4. Tạo Phim Veo 3 / Muse & Nữ Nhảy</button>
+      <button type="button" class="ws-btn" data-ws="livepub">📡 5. Live 24/7 & Đăng Tự Động</button>
+      <button type="button" class="ws-btn" data-ws="vault">📂 6. Kho Tệp Trên Máy</button>
+    </nav>
+
+    <!-- ======================================================================= -->
+    <!-- PHÒNG 1: TẢI VIDEO & NHẠC CHẤT LƯỢNG CAO ĐA NỀN TẢNG                    -->
+    <!-- ======================================================================= -->
+    <div id="ws-downloader" class="ws-pane active">
+      <section class="card">
+        <div class="dl-hero-head">
+          <div>
+            <h2>⬇️ Tải Video & Nhạc Chất Lượng Cao — Tự Động Lưu Thật Vào Tệp Máy</h2>
+            <p class="field-hint">YouTube (4K 2160p / 2K / 1080p60), TikTok & Douyin (HD Không Logo), Bilibili, Facebook, IG, X và tự quét bắt luồng `.m3u8`/`.mp4` trên mọi trang Web!</p>
+          </div>
+          <div class="platform-badges">
+            <span>▶️ YouTube 4K</span><span>🎵 TikTok No-Logo</span><span>📺 Bilibili</span><span>📘 FB / IG</span><span>🌐 Mọi Web</span>
+          </div>
+        </div>
+
+        <div class="section-block">
+          <label class="field-label">Dán 1 hoặc nhiều link video (mỗi dòng 1 link)</label>
+          <div class="dl-input-wrap">
+            <textarea id="dlUrlsInput" rows="3" placeholder="Dán link YouTube, TikTok, Bilibili, Facebook hoặc bất kỳ trang Web có video nào..."></textarea>
+            <div class="dl-side-btns">
+              <button type="button" class="btn-ghost" id="dlPasteBtn">📋 Dán nhanh</button>
+              <button type="button" class="btn-probe" id="dlProbeBtn">🔍 Kiểm tra Độ phân giải</button>
+            </div>
+          </div>
+        </div>
+
+        <div class="probe-card hidden" id="probePreviewCard">
+          <img id="probeThumb" src="" alt="Thumb" />
+          <div class="probe-info">
+            <div class="probe-badges">
+              <span class="pill pill-free" id="probePlatformBadge">YouTube</span>
+              <span class="pill pill-tech" id="probeResBadges">4K • 1080p</span>
+            </div>
+            <h3 id="probeTitle">Tiêu đề</h3>
+            <p id="probeMeta" class="field-hint"></p>
+          </div>
+        </div>
+
+        <div class="dl-options-grid">
+          <div class="form-group">
+            <label class="field-label">🎯 Độ phân giải / Định dạng</label>
+            <select id="dlQualitySelect"></select>
+          </div>
+          <div class="form-group">
+            <label class="field-label">✂️ Cắt đoạn nhanh (bỏ trống để tải trọn video)</label>
+            <div class="clip-range-pair">
+              <input type="text" id="dlClipStartInput" placeholder="Từ (VD: 00:30)" />
+              <input type="text" id="dlClipEndInput" placeholder="Đến (VD: 02:15)" />
+            </div>
+          </div>
+          <div class="form-group">
+            <label class="field-label">🔑 Mở khoá VIP / 1080p60+ bằng Cookie Trình duyệt</label>
+            <select id="dlCookieSelect">
+              <option value="none" selected>⚡ Tự động Không cần Cookie</option>
+              <option value="chrome">🌐 Chrome</option>
+              <option value="safari">🧭 Safari</option>
+              <option value="brave">🦁 Brave</option>
+              <option value="edge">💠 Edge</option>
+              <option value="firefox">🦊 Firefox</option>
+            </select>
+          </div>
+        </div>
+
+        <button type="button" class="btn-primary" id="startDownloadBtn">⬇️ Tải Về & Tự Lưu Vào Thư Mục Máy</button>
+      </section>
+
+      <section class="card" style="margin-top:18px;">
+        <div class="history-header">
+          <h3>📥 Danh sách Video đã tải (Mở Finder • Đưa sang Edit Xoá Logo • Đưa sang Dịch • Đưa sang Live 24/7)</h3>
+          <button type="button" class="btn-ghost-sm" id="refreshDownloadsBtn">Làm mới</button>
+        </div>
+        <div class="dl-items-list" id="dlItemsList"></div>
+      </section>
+    </div>
+
+    <!-- ======================================================================= -->
+    <!-- PHÒNG 2: DỊCH, LỒNG TIẾNG ĐA GIỌNG & SUB ĐA NGÔN NGỮ                    -->
+    <!-- ======================================================================= -->
+    <div id="ws-translator" class="ws-pane">
+      <section class="card">
+        <div class="input-tabs">
+          <button class="tab-btn active" id="tabUrlBtn" type="button">🔗 Dán Link Video</button>
+          <button class="tab-btn" id="tabBatchBtn" type="button">📦 Dịch Hàng Loạt Link</button>
+          <button class="tab-btn" id="tabFileBtn" type="button">📂 Chọn Tệp Video Từ Máy / Kho Tệp</button>
+        </div>
+
+        <div class="tab-panel active" id="panelUrl">
+          <div class="url-input-group">
+            <input type="text" id="biliUrlInput" placeholder="Dán link Bilibili, YouTube, TikTok, Facebook hoặc trang Web..." />
+            <button type="button" class="btn-ghost" id="pasteClipboardBtn">📋 Dán nhanh</button>
+          </div>
+        </div>
+
+        <div class="tab-panel" id="panelBatch">
+          <textarea id="batchUrlsInput" rows="3" placeholder="Mỗi dòng 1 link video..."></textarea>
+        </div>
+
+        <div class="tab-panel" id="panelFile">
+          <div class="grid-2-gap">
+            <div class="dropzone" id="dropzone">
+              <input type="file" id="videoFileInput" accept="video/*" hidden />
+              <div class="dropzone-icon">🎬</div>
+              <div class="dropzone-title" id="dropzoneTitle">Kéo thả hoặc bấm chọn tệp Video từ máy</div>
+              <div class="dropzone-sub" id="dropzoneSub">MP4, MOV, MKV, WEBM</div>
+            </div>
+            <div class="form-group">
+              <label class="field-label">Hoặc chọn nhanh Video có sẵn trong Kho Tệp trên máy:</label>
+              <select id="trVaultVideoSelect"><option value="">-- Chọn từ Kho Tệp Đã Lưu --</option></select>
+            </div>
+          </div>
+        </div>
+
+        <div class="section-block">
+          <div class="mode-grid">
+            <label class="mode-card selected"><input type="radio" name="outputMode" value="dub_and_sub" checked /><div class="mode-icon">🎙️ + 💬</div><div class="mode-title">Lồng tiếng AI + Phụ đề</div><div class="mode-desc">Phân vai Nam/Nữ, giữ nhạc nền & gắn Sub.</div></label>
+            <label class="mode-card"><input type="radio" name="outputMode" value="dub_only" /><div class="mode-icon">🎙️</div><div class="mode-title">Chỉ Lồng tiếng (Siêu tốc)</div><div class="mode-desc">Giữ nguyên độ nét khung hình gốc.</div></label>
+            <label class="mode-card"><input type="radio" name="outputMode" value="sub_only" /><div class="mode-icon">💬</div><div class="mode-title">Chỉ Gắn Phụ đề + Đa Sub</div><div class="mode-desc">Giữ âm gốc & xuất trọn bộ Sub các thứ tiếng.</div></label>
+          </div>
+        </div>
+
+        <div class="quick-row-4">
+          <div class="form-group"><label class="field-label">1. Ngôn ngữ gốc</label><select id="sourceLangSelect"></select></div>
+          <div class="form-group"><label class="field-label">2. Dịch & Lồng sang</label><select id="targetLangSelect"></select></div>
+          <div class="form-group"><label class="field-label">3. Giọng đọc chính</label><select id="voiceSelect"></select></div>
+          <div class="form-group">
+            <label class="field-label">4. Phân vai giọng</label>
+            <select id="voiceModeSelect">
+              <option value="single">👤 1 Giọng xuyên suốt</option>
+              <option value="auto_gender" selected>🎭 Tự nhận diện Nam / Nữ theo video gốc</option>
+              <option value="alternating">🔄 Đối thoại Nữ - Nam luân phiên</option>
+            </select>
+          </div>
+        </div>
+
+        <div class="pro-features-bar">
+          <div class="form-group"><label class="field-label">🎨 Kiểu chữ Phụ đề</label><select id="subThemeSelect"></select></div>
+          <div class="form-group">
+            <label class="field-label">📱 Đổi Khung Hình</label>
+            <select id="targetAspectSelect">
+              <option value="original">📐 Giữ nguyên gốc</option>
+              <option value="9:16_blur">📱 Dọc 9:16 TikTok (Nền mờ)</option>
+              <option value="16:9_blur">🖥️ Ngang 16:9 YouTube</option>
+            </select>
+          </div>
+          <div class="pro-toggles">
+            <label class="check-pill"><input type="checkbox" id="vocalIsolationCheck" /><span>🎵 Tách lọc Giọng gốc giữ Nhạc nền</span></label>
+            <label class="check-pill"><input type="checkbox" id="blurOrigSubCheck" /><span>🌫️ Làm mờ che Phụ đề cứng gốc</span></label>
+          </div>
+        </div>
+
+        <div class="section-block multisub-box">
+          <div class="multisub-header">
+            <span class="field-label">🌍 Xuất kèm gói Phụ đề Đa Ngôn Ngữ (.SRT):</span>
+            <button type="button" class="btn-ghost-sm" id="presetGlobalSubsBtn">✨ Việt + Anh + Thái + Tây Ban Nha</button>
+          </div>
+          <div class="lang-chips" id="extraSubChips"></div>
+        </div>
+
+        <details class="advanced-panel">
+          <summary>⚙️ Đóng dấu Watermark, Lật gương, Whisper & AI API Key...</summary>
+          <div class="advanced-grid">
+            <div class="form-group"><label class="field-label">🏷️ Watermark góc phải</label><input type="text" id="watermarkInput" placeholder="@TenKenhCuaBan" /></div>
+            <div class="form-group checkbox-stack">
+              <label class="check-item"><input type="checkbox" id="mirrorFlipCheck" /><span>🪞 Lật gương khung hình</span></label>
+              <label class="check-item"><input type="checkbox" id="colorBoostCheck" /><span>✨ Tăng tươi màu</span></label>
+              <label class="check-item"><input type="checkbox" id="bilingualCheck" /><span>📖 Phụ đề Song ngữ</span></label>
+              <label class="check-item"><input type="checkbox" id="preferCcCheck" checked /><span>⚡ Ưu tiên lấy Sub CC gốc</span></label>
+            </div>
+            <div class="form-group"><label class="field-label">Mô hình Whisper</label><select id="whisperModelSelect"><option value="base">Base (Siêu nhanh)</option><option value="small" selected>Small (Khuyên dùng)</option><option value="medium">Medium (Cực chuẩn)</option></select></div>
+            <div class="form-group"><label class="field-label">Bộ dịch</label><select id="translationEngineSelect"><option value="free" selected>Miễn phí đa luồng</option><option value="gemini">Gemini API</option><option value="openai">OpenAI / DeepSeek API</option></select></div>
+            <div class="api-box hidden" id="apiConfigBox">
+              <div class="form-group"><label class="field-label">API Key</label><input type="password" id="apiKeyInput" /></div>
+              <div class="form-group"><label class="field-label">Model</label><input type="text" id="apiModelInput" value="gemini-2.5-flash" /></div>
+              <div class="form-group hidden" id="apiBaseUrlGroup"><label class="field-label">Base URL</label><input type="text" id="apiBaseUrlInput" value="https://api.openai.com/v1" /></div>
+            </div>
+            <div class="form-group"><label class="field-label">Âm lượng nền: <strong id="duckVolLabel">14%</strong></label><input type="range" id="duckVolRange" min="0" max="60" value="14" /></div>
+            <div class="form-group"><label class="field-label">Tốc độ giọng: <strong id="speechRateLabel">+5%</strong></label><input type="range" id="speechRateRange" min="-20" max="35" value="5" /></div>
+            <div class="form-group"><label class="field-label">Cỡ chữ Sub: <strong id="fontSizeLabel">22</strong></label><input type="range" id="fontSizeRange" min="15" max="36" value="22" /></div>
+          </div>
+        </details>
+
+        <button type="button" class="btn-primary" id="startBtn">🚀 Bắt đầu Dịch, Lồng tiếng & Tự Lưu Vào Tệp</button>
+      </section>
+
+      <section class="card progress-card hidden" id="progressCard" style="margin-top:18px;">
+        <div class="progress-header"><div><h2 id="jobTitleHeading">Đang xử lý...</h2><p id="jobStepMessage" class="progress-msg"></p></div><div class="progress-pct" id="jobPctText">0%</div></div>
+        <div class="progress-bar-track"><div class="progress-bar-fill" id="progressBarFill" style="width:0%"></div></div>
+        <div class="pipeline-steps"><div class="p-step" data-step="download">1. Tải Video</div><div class="p-step" data-step="transcribe">2. AI Nghe</div><div class="p-step" data-step="translate">3. Dịch Đa Ngữ</div><div class="p-step" data-step="dub">4. Lồng Tiếng</div><div class="p-step" data-step="render">5. Xuất & Lưu File</div></div>
+        <div class="error-banner hidden" id="errorBanner"></div>
+      </section>
+
+      <section class="result-workspace hidden" id="resultWorkspace" style="margin-top:18px;">
+        <div class="card player-card">
+          <div class="player-topbar">
+            <div><span class="badge-done" id="detectedLangBadge">✓ Đã lưu tệp</span><h3 id="resultVideoTitle">Video</h3></div>
+            <div class="video-switch"><button type="button" class="switch-btn active" id="viewTranslatedBtn">✨ Bản Đã Dịch</button><button type="button" class="switch-btn" id="viewOriginalBtn">🎞️ Bản Gốc</button></div>
+          </div>
+          <div class="video-wrapper"><video id="resultVideoPlayer" controls playsinline crossorigin="anonymous"></video></div>
+          <div class="download-actions">
+            <a class="btn-download-main" id="downloadVideoLink" href="#" download>⬇️ Tải Video (.MP4)</a>
+            <button type="button" class="btn-ghost" id="revealTranslatedBtn">📂 Mở trong Finder</button>
+            <a class="btn-download-sub" id="downloadBiSrtLink" href="#" download>📄 Sub Song ngữ (.SRT)</a>
+          </div>
+          <div class="multilang-downloads"><div class="srt-links-grid" id="multiSrtLinks"></div></div>
+          <div class="social-kit-box hidden" id="socialKitBox">
+            <div class="social-kit-head"><span>🔥 Gợi ý Tiêu đề & Hashtag</span><button type="button" class="btn-ghost-sm" id="copySocialBtn">📋 Copy</button></div>
+            <div class="social-titles" id="socialTitlesList"></div><div class="social-summary" id="socialSummaryText"></div><div class="social-tags" id="socialHashtagsText"></div>
+          </div>
+        </div>
+        <div class="card transcript-card">
+          <div class="transcript-header"><div><h3>📝 Chỉnh sửa & Đổi vai (<span id="segmentCountSpan">0</span> câu)</h3></div><button type="button" class="btn-rerender" id="rerenderBtn">🔄 Xuất lại</button></div>
+          <div class="segments-list" id="segmentsList"></div>
+        </div>
+      </section>
+
+      <section class="card" style="margin-top:18px;">
+        <div class="history-header"><h3>🕒 Lịch sử phiên dịch</h3><button type="button" class="btn-ghost-sm" id="refreshHistoryBtn">Làm mới</button></div>
+        <div class="history-list" id="historyList"></div>
+      </section>
+    </div>
+
+    <!-- ======================================================================= -->
+    <!-- PHÒNG 3: EDIT VIDEO • XOÁ WATERMARK / CHE NGUỒN & THAY LOGO             -->
+    <!-- ======================================================================= -->
+    <div id="ws-editor" class="ws-pane">
+      <section class="card">
+        <h2>✂️ Phòng Edit Video Pro — Kéo Chuột Xoá Watermark, Che Nguồn & Thay Logo Riêng</h2>
+        <p class="field-hint" style="margin-bottom:14px;">Chọn video từ máy hoặc Kho Tệp, sau đó <strong>nhấn giữ và kéo chuột trực tiếp lên khung xem trước bên trái</strong> để khoanh vùng logo/nguồn cần xoá (tối đa 6 vùng cùng lúc)!</p>
+
+        <div class="editor-layout">
+          <!-- Khung xem trước + Vẽ hộp xoá logo trực tiếp -->
+          <div class="editor-stage-col">
+            <div class="grid-2-gap" style="margin-bottom:10px;">
+              <div>
+                <label class="field-label">📂 Tải tệp Video từ máy lên để Edit</label>
+                <input type="file" id="edVideoFileInput" accept="video/*" />
+              </div>
+              <div>
+                <label class="field-label">Hoặc chọn Video đã lưu trong Kho Tệp</label>
+                <select id="edVaultVideoSelect"><option value="">-- Chọn Video từ Kho Tệp --</option></select>
+              </div>
+            </div>
+
+            <div class="canvas-stage-wrap" id="edStageWrap">
+              <video id="edPreviewVideo" controls playsinline></video>
+              <canvas id="edOverlayCanvas"></canvas>
+            </div>
+
+            <div class="erase-toolbar">
+              <select id="edDrawModeSelect" style="width:auto;">
+                <option value="delogo" selected>🧽 Chế độ vẽ: Xoá sạch nội suy điểm ảnh (Delogo)</option>
+                <option value="blur">🌫️ Chế độ vẽ: Làm mờ kính (Frosted Blur)</option>
+                <option value="solid_bar">⬛ Chế độ vẽ: Đè dải hộp tối che nguồn</option>
+              </select>
+              <button type="button" class="btn-ghost-sm" id="edPresetTopRightBtn">+ Góc trên phải</button>
+              <button type="button" class="btn-ghost-sm" id="edPresetTopLeftBtn">+ Góc trên trái</button>
+              <button type="button" class="btn-ghost-sm" id="edPresetBotRightBtn">+ Góc dưới phải</button>
+              <button type="button" class="btn-ghost-sm" id="edPresetBotSubBtn">+ Dải chữ đáy</button>
+              <button type="button" class="btn-ghost-sm" id="edClearRegionsBtn" style="color:#fca5a5;">🗑️ Xoá khung vẽ</button>
+            </div>
+            <div class="small-note" id="edRegionsSummary">Chưa khoanh vùng xoá nào — Hãy kéo chuột trên mặt video hoặc bấm nút góc nhanh ở trên!</div>
+          </div>
+
+          <!-- Cột công cụ Thay Logo, Cắt Ghép, Đổi Tốc Độ, Màu Sắc -->
+          <div class="editor-controls-col">
+            <div class="subpanel">
+              <h4>🏷️ Thay Logo Nguồn & Gắn Thương Hiệu Mới</h4>
+              <div class="form-group" style="margin-top:8px;">
+                <label class="field-label">Tải ảnh Logo PNG/JPG trong suốt của bạn lên</label>
+                <input type="file" id="edLogoFileInput" accept="image/*" />
+              </div>
+              <div class="grid-2-gap" style="margin-top:8px;">
+                <div class="form-group">
+                  <label class="field-label">Vị trí đặt Logo mới</label>
+                  <select id="edLogoPosSelect">
+                    <option value="cover_region_1" selected>🎯 Đè thẳng lên vị trí Logo cũ vừa xoá (#1)</option>
+                    <option value="top_right">↗️ Góc trên phải</option>
+                    <option value="top_left">↖️ Góc trên trái</option>
+                    <option value="bottom_right">↘️ Góc dưới phải</option>
+                    <option value="bottom_left">↙️ Góc dưới trái</option>
+                  </select>
+                </div>
+                <div class="form-group">
+                  <label class="field-label">Cỡ Logo: <strong id="edLogoScaleLabel">15%</strong></label>
+                  <input type="range" id="edLogoScaleRange" min="5" max="40" value="15" />
+                </div>
+              </div>
+              <div class="form-group" style="margin-top:8px;">
+                <label class="field-label">Chữ tên kênh góc trên / Tiêu đề nổi thu hút trên đầu (Hook)</label>
+                <div class="grid-2-gap">
+                  <input type="text" id="edBrandTextInput" placeholder="@TenKenhMoi" />
+                  <input type="text" id="edTopHookInput" placeholder="VD: PHẦN 1: SỰ THẬT BẤT NGỜ..." />
+                </div>
+              </div>
+              <div class="form-group" style="margin-top:8px;">
+                <label class="field-label">Dòng chữ thông tin nguồn mới dưới đáy (tuỳ chọn)</label>
+                <input type="text" id="edBotBannerInput" placeholder="VD: Theo dõi kênh để xem phần tiếp theo!" />
+              </div>
+            </div>
+
+            <div class="subpanel" style="margin-top:12px;">
+              <h4>🎬 Cắt Ghép • Tốc Độ • Khung Hình • Chỉnh Màu & Nhạc Nền</h4>
+              <div class="grid-2-gap" style="margin-top:8px;">
+                <div class="form-group">
+                  <label class="field-label">Cắt đoạn (Từ → Đến)</label>
+                  <div class="clip-range-pair">
+                    <input type="text" id="edTrimStart" placeholder="00:00" />
+                    <input type="text" id="edTrimEnd" placeholder="Đến hết" />
+                  </div>
+                </div>
+                <div class="form-group">
+                  <label class="field-label">Tốc độ Video: <strong id="edSpeedLabel">1.0x</strong></label>
+                  <input type="range" id="edSpeedRange" min="50" max="200" step="5" value="100" />
+                </div>
+                <div class="form-group">
+                  <label class="field-label">Cắt viền Trên / Dưới (% che bar nguồn)</label>
+                  <div class="clip-range-pair">
+                    <input type="text" id="edCropTop" value="0" placeholder="Trên %" />
+                    <input type="text" id="edCropBot" value="0" placeholder="Dưới %" />
+                  </div>
+                </div>
+                <div class="form-group">
+                  <label class="field-label">Đổi Khung Hình</label>
+                  <select id="edAspectSelect">
+                    <option value="original">Giữ nguyên gốc</option>
+                    <option value="9:16_blur">Dọc 9:16 TikTok nền mờ</option>
+                    <option value="16:9_blur">Ngang 16:9 YouTube</option>
+                    <option value="1:1_blur">Vuông 1:1</option>
+                  </select>
+                </div>
+                <div class="form-group">
+                  <label class="field-label">Bộ Lọc Màu & Độ Nét</label>
+                  <select id="edColorSelect">
+                    <option value="none">Màu gốc</option>
+                    <option value="vivid">Rực rỡ Sống động</option>
+                    <option value="warm_film">Phim nhựa Ấm áp</option>
+                    <option value="cool_cinema">Điện ảnh Lạnh</option>
+                    <option value="sharpen_hd">Tăng Nét Sắc Căng HD</option>
+                    <option value="bw_noir">Đen Trắng Nghệ Thuật</option>
+                  </select>
+                </div>
+                <div class="form-group">
+                  <label class="field-label">Xoay & Lật gương</label>
+                  <div class="clip-range-pair">
+                    <select id="edRotateSelect"><option value="0">0°</option><option value="90">90°</option><option value="180">180°</option><option value="270">270°</option></select>
+                    <label class="check-item"><input type="checkbox" id="edMirrorCheck" /><span>Lật gương</span></label>
+                  </div>
+                </div>
+              </div>
+
+              <div class="grid-2-gap" style="margin-top:8px;">
+                <div class="form-group">
+                  <label class="field-label">🎵 Chèn / Thay Nhạc Nền MP3 từ máy</label>
+                  <input type="file" id="edBgmFileInput" accept="audio/*" />
+                </div>
+                <div class="form-group">
+                  <label class="field-label">Âm lượng Tiếng gốc (<span id="edOrigVolLbl">100%</span>) / Nhạc mới</label>
+                  <input type="range" id="edOrigVolRange" min="0" max="150" value="100" />
+                </div>
+              </div>
+            </div>
+
+            <button type="button" class="btn-primary" id="runEditBtn">✂️ Xuất Video Đã Edit & Lưu Vào Thư Mục Máy</button>
+          </div>
+        </div>
+
+        <div class="card hidden" id="edResultBox" style="margin-top:16px;background:rgba(16,185,129,0.08);">
+          <div class="history-header">
+            <h3 id="edStatusMsg">Đang chỉnh sửa...</h3>
+            <div style="display:flex;gap:8px;">
+              <a class="btn-download-main hidden" id="edDownloadBtn" href="#" download>⬇️ Lưu File Về Máy</a>
+              <button type="button" class="btn-ghost hidden" id="edRevealBtn">📂 Mở trong Finder</button>
+            </div>
+          </div>
+          <video id="edResultVideo" controls playsinline class="hidden" style="width:100%;max-height:460px;margin-top:10px;border-radius:12px;background:#000;"></video>
+        </div>
+      </section>
+    </div>
+
+    <!-- ======================================================================= -->
+    <!-- PHÒNG 4: TẠO VIDEO AI (PROMPT FORM • VEO 3 • MUSE • KLING • NỮ NHẢY • MC) -->
+    <!-- ======================================================================= -->
+    <div id="ws-creator" class="ws-pane">
+      <div class="input-tabs" style="margin-bottom:14px;">
+        <button type="button" class="tab-btn active" data-ctab="c-story">🎬 Tạo Phim Liền Mạch (Veo 3 / Muse / Kling)</button>
+        <button type="button" class="tab-btn" data-ctab="c-dance">💃 Nhân Vật Nữ Giống Thật Nhảy Theo Nhạc</button>
+        <button type="button" class="tab-btn" data-ctab="c-mc">🎤 Nữ MC / KOL Thuyết Minh</button>
+        <button type="button" class="tab-btn" data-ctab="c-form">🪄 Biểu Mẫu Tạo Prompt Đa Công Cụ</button>
+        <button type="button" class="tab-btn" data-ctab="c-stitch">🔗 Nối Các Clip Có Sẵn</button>
+      </div>
+
+      <!-- 4A: Phim Câu Chuyện Liền Mạch -->
+      <div class="ctab-pane active card" id="c-story">
+        <h3>🎬 Đạo Diễn AI Tạo Phim Câu Chuyện Liền Mạch (Kết nối Veo 3 • Muse • Kling • Luma • Wan & Điện Ảnh Miễn Phí)</h3>
+        <div class="preset-pills" id="storyPresetPills" style="margin:10px 0;"></div>
+        <div class="grid-2-gap">
+          <div class="form-group" style="grid-column:1/-1;">
+            <label class="field-label">Nhập ý tưởng câu chuyện (tiếng Việt)</label>
+            <textarea id="storyIdeaInput" rows="2"></textarea>
+          </div>
+          <div class="form-group"><label class="field-label">Mô tả nhân vật (để trống AI tự thiết kế)</label><input type="text" id="storyCharInput" placeholder="VD: Cô gái Việt 22 tuổi tóc dài đen..." /></div>
+          <div class="form-group">
+            <label class="field-label">Số cảnh & Ngôn ngữ kể chuyện</label>
+            <div class="clip-range-pair">
+              <select id="sceneCountSelect"><option value="3">3 cảnh</option><option value="4" selected>4 cảnh</option><option value="5">5 cảnh</option></select>
+              <select id="storyLangSelect"><option value="vi" selected>Tiếng Việt</option><option value="en">English</option><option value="th">Tiếng Thái</option><option value="es">Tây Ban Nha</option><option value="zh">Tiếng Trung</option></select>
+            </div>
+          </div>
+        </div>
+        <button type="button" class="btn-probe" style="margin-top:10px;width:100%;" id="generatePromptsBtn">🪄 AI Tự Viết Kịch Bản Phân Cảnh, Đối Thoại Đa Vai & Prompt Veo 3 / Muse</button>
+
+        <div class="form-group" style="margin-top:12px;"><label class="field-label">Character Continuity Bible (Giữ khuôn mặt & trang phục xuyên suốt)</label><input type="text" id="characterBibleInput" /></div>
+        <div class="dl-items-list" id="scenesContainer" style="margin-top:10px;"></div>
+
+        <div class="quick-row-4" style="margin-top:14px;">
+          <div class="form-group">
+            <label class="field-label">Công cụ Tạo Video AI</label>
+            <select id="storyVideoEngineSelect">
+              <option value="free_cinema" selected>⚡ Điện Ảnh AI Miễn Phí (Chạy ngay không cần Key)</option>
+              <option value="veo3">🎬 Google Veo 3 / Veo 3.1 API (Nối tiếp khung cuối)</option>
+              <option value="muse_cloud">🎭 Tencent Muse Cloud (Fal / Replicate)</option>
+              <option value="kling_cloud">🔥 Kling AI 1.6 Cloud (Fal.ai)</option>
+              <option value="luma_cloud">🌙 Luma Dream Machine Cloud</option>
+              <option value="wan_cloud">🌊 Wan 2.1 Video Cloud</option>
+            </select>
+          </div>
+          <div class="form-group"><label class="field-label">Giọng đọc</label><select id="storyVoiceSelect"></select></div>
+          <div class="form-group"><label class="field-label">Bộ Màu Điện Ảnh</label><select id="storyColorGradeSelect"></select></div>
+          <div class="form-group">
+            <label class="field-label">Khung hình & Chuyển cảnh</label>
+            <div class="clip-range-pair">
+              <select id="storyAspectSelect"><option value="16:9">16:9</option><option value="9:16">9:16</option></select>
+              <select id="storyTransitionSelect"><option value="fade">Hoà tan</option><option value="smoothleft">Lướt ngang</option><option value="fadeblack">Fade đen</option></select>
+            </div>
+          </div>
+        </div>
+
+        <div class="api-box hidden" id="storyCloudPanel" style="margin-top:12px;">
+          <div class="form-group"><label class="field-label">Gemini API Key (cho Veo 3) / Fal.ai / Replicate Key</label><input type="password" id="creatorCloudKeyInput" placeholder="Nhập API Key của công cụ đã chọn..." /></div>
+          <div class="form-group"><label class="field-label">Model / Endpoint tuỳ chỉnh</label><input type="text" id="creatorEndpointInput" value="veo-3.0-generate-preview" /></div>
+        </div>
+
+        <button type="button" class="btn-primary" id="createStoryMovieBtn">🎬 Dựng Phim Câu Chuyện Liền Mạch & Lưu Tệp</button>
+      </div>
+
+      <!-- 4B: Nhân Vật Nữ Nhảy Theo Nhạc -->
+      <div class="ctab-pane card hidden" id="c-dance">
+        <h3>💃 Phòng Tạo Nhân Vật Nữ Giống Thật Nhảy Theo Nhạc (8 Mẫu Nữ • Nhạc Vinahouse / Link Nhạc • Đa Góc Máy)</h3>
+        <div class="grid-2-gap" style="margin-top:12px;">
+          <div class="form-group"><label class="field-label">1. Chọn mẫu Nhân vật nữ giống thật</label><select id="dancerPresetSelect"></select></div>
+          <div class="form-group"><label class="field-label">2. Động tác nhảy</label><select id="danceStyleSelect"></select></div>
+          <div class="form-group" style="grid-column:1/-1;"><label class="field-label">Hoặc tự mô tả ngoại hình nhân vật nữ bằng tiếng Việt</label><input type="text" id="customDancerInput" placeholder="VD: Cô gái 22 tuổi mặc đầm dạ hội lấp lánh nhảy sân khấu..." /></div>
+          <div class="form-group"><label class="field-label">3. Kho nhạc nhảy có sẵn (Vinahouse 136 BPM, EDM, K-Pop...)</label><select id="builtinBeatSelect"></select></div>
+          <div class="form-group"><label class="field-label">🔗 Hoặc dán Link Nhạc từ YouTube / TikTok / Bilibili</label><input type="text" id="danceMusicUrlInput" placeholder="https://..." /></div>
+          <div class="form-group"><label class="field-label">📂 Tải Ảnh Nhân Vật từ tệp máy (tuỳ chọn)</label><input type="file" id="dancerPhotoInput" accept="image/*" /></div>
+          <div class="form-group"><label class="field-label">🎵 Tải Tệp Nhạc MP3/WAV từ máy (tuỳ chọn)</label><input type="file" id="danceMusicInput" accept="audio/*" /></div>
+          <div class="form-group">
+            <label class="field-label">Chế độ AI & Góc máy MV</label>
+            <div class="clip-range-pair">
+              <select id="danceMotionModeSelect"><option value="multi_pose_ai" selected>Đa tư thế AI nhảy (Miễn phí)</option><option value="single_photo_groove">Giữ 1 ảnh gốc nhún nhảy</option><option value="veo3_dance">Veo 3 Dance API</option><option value="musepose_cloud">MusePose Cloud API</option></select>
+              <select id="danceCamCutSelect"><option value="multicam_mv" selected>Đảo Đa Góc Máy MV</option><option value="steady_full">Toàn thân cố định</option></select>
+            </div>
+          </div>
+          <div class="form-group">
+            <label class="field-label">Hiệu ứng sân khấu & Thời lượng (<span id="danceDurLabel">14s</span>)</label>
+            <div class="clip-range-pair">
+              <select id="stageParticlesSelect"><option value="sparkles">Hạt lấp lánh</option><option value="sakura">Hoa anh đào</option><option value="lasers">Tia Laser</option></select>
+              <input type="range" id="danceDurRange" min="8" max="35" value="14" />
+            </div>
+          </div>
+        </div>
+        <button type="button" class="btn-primary" id="createDanceBtn">💃 Tạo MV Nhân Vật Nữ Nhảy Bắt Nhịp Nhạc & Lưu Tệp</button>
+      </div>
+
+      <!-- 4C: Nữ MC Nói Chuyện -->
+      <div class="ctab-pane card hidden" id="c-mc">
+        <h3>🎤 Phòng Tạo Nữ MC / KOL Giống Thật Nói Chuyện, Tin Tức & Bán Hàng</h3>
+        <div class="grid-2-gap" style="margin-top:12px;">
+          <div class="form-group"><label class="field-label">Mẫu Nữ MC</label><select id="mcPresetSelect"></select></div>
+          <div class="form-group"><label class="field-label">Giọng đọc</label><select id="mcVoiceSelect"></select></div>
+          <div class="form-group"><label class="field-label">Tự mô tả Nữ MC (tuỳ chọn)</label><input type="text" id="mcCustomPromptInput" /></div>
+          <div class="form-group"><label class="field-label">Hoặc tải ảnh chân dung từ máy</label><input type="file" id="mcPhotoInput" accept="image/*" /></div>
+          <div class="form-group" style="grid-column:1/-1;"><label class="field-label">Nội dung lời thuyết minh</label><textarea id="mcScriptInput" rows="3">Xin chào mọi người! Chào mừng các bạn đã đến với kênh của mình. Hôm nay chúng ta hãy cùng khám phá công nghệ video trí tuệ nhân tạo cực kỳ ấn tượng nhé!</textarea></div>
+        </div>
+        <button type="button" class="btn-primary" id="createMcBtn">🎤 Tạo Video Nữ MC Thuyết Minh & Lưu Tệp</button>
+      </div>
+
+      <!-- 4D: Biểu Mẫu Nhập Form Tạo Prompt Chi Tiết -->
+      <div class="ctab-pane card hidden" id="c-form">
+        <h3>🪄 Biểu Mẫu Thiết Kế Prompt Chuẩn Điện Ảnh Cho Veo 3 • Muse • Kling AI • Runway • Sora</h3>
+        <p class="field-hint">Điền bằng tiếng Việt vào các ô bên dưới, hệ thống tự dịch và biên tập thành bộ Prompt chuyên nghiệp:</p>
+        <div class="grid-2-gap" style="margin-top:12px;">
+          <div class="form-group"><label class="field-label">1. Chủ thể / Nhân vật chi tiết</label><input type="text" id="pfSubject" placeholder="VD: Cô gái Việt 22 tuổi mặc áo dài lụa trắng cầm đèn lồng..." /></div>
+          <div class="form-group"><label class="field-label">2. Hành động & Biểu cảm</label><input type="text" id="pfAction" placeholder="VD: Bước đi uyển chuyển, quay lại mỉm cười dịu dàng dưới mưa hoa..." /></div>
+          <div class="form-group"><label class="field-label">3. Bối cảnh / Không gian</label><input type="text" id="pfEnv" placeholder="VD: Phố cổ Hội An rực rỡ đèn lồng phản chiếu trên mặt nước đêm trăng..." /></div>
+          <div class="form-group">
+            <label class="field-label">4. Chuyển động Camera</label>
+            <select id="pfCamera">
+              <option value="Smooth 35mm gimbal tracking shot, shallow depth of field">Gimbal 35mm bám sát mượt mà, xoá phông điện ảnh</option>
+              <option value="Slow cinematic push-in close-up 85mm f/1.4 portrait lens">Zoom chậm tiến vào cận mặt thần thái (85mm f/1.4)</option>
+              <option value="Sweeping FPV drone crane shot revealing epic scenery">Flycam / Crane mở rộng toàn cảnh hùng vĩ</option>
+              <option value="Dynamic handheld street fashion rhythm shot">Máy cầm tay năng động thời trang đường phố</option>
+            </select>
+          </div>
+          <div class="form-group">
+            <label class="field-label">5. Ánh sáng & Chất liệu phim</label>
+            <select id="pfLighting">
+              <option value="Golden hour warm volumetric sunlight, Kodak Vision3 8k RAW photorealistic">Nắng vàng Hoàng hôn ấm áp (Kodak Film 8K)</option>
+              <option value="Cyberpunk neon magenta and cyan reflections, wet street, ARRI Alexa 8k">Đêm Neon Cyberpunk lung linh (ARRI Alexa 8K)</option>
+              <option value="Soft studio beauty key light and warm rim light, ultra-realistic skin pores">Ánh sáng Studio Beauty siêu thực sắc nét</option>
+            </select>
+          </div>
+          <div class="form-group"><label class="field-label">6. Negative Prompt (Tránh lỗi)</label><input type="text" id="pfNegative" value="blurry, deformed hands, extra fingers, morphing face, watermark, text, cartoon" /></div>
+        </div>
+        <button type="button" class="btn-probe" style="margin-top:12px;width:100%;" id="buildFormPromptBtn">✨ Tạo Trọn Bộ Prompt Veo 3 / Muse / Kling</button>
+        <div id="pfOutputBox" class="hidden" style="margin-top:12px;">
+          <label class="field-label">Prompt chuẩn Google Veo 3 / Sora / Runway:</label>
+          <textarea id="pfOutVeo" rows="3"></textarea>
+          <label class="field-label" style="margin-top:8px;">Prompt chuẩn Tencent Muse (MuseV / MusePose):</label>
+          <textarea id="pfOutMuse" rows="2"></textarea>
+          <label class="field-label" style="margin-top:8px;">Prompt chuẩn Kling AI:</label>
+          <textarea id="pfOutKling" rows="2"></textarea>
+        </div>
+      </div>
+
+      <!-- 4E: Nối các clip có sẵn -->
+      <div class="ctab-pane card hidden" id="c-stitch">
+        <h3>🔗 Ghép Nối Liền Mạch Nhiều Tệp Video Có Sẵn + Lồng Tiếng Câu Chuyện</h3>
+        <input type="file" id="stitchFilesInput" accept="video/*" multiple style="margin-top:10px;" />
+        <div id="stitchNarrationsBox" class="dl-items-list" style="margin-top:12px;"></div>
+        <button type="button" class="btn-primary" id="runStitchBtn">🔗 Nối Liền Mạch & Lưu Vào Tệp Máy</button>
+      </div>
+
+      <!-- Tiến trình & Kết quả AI Creator -->
+      <section class="card hidden" id="aiCreatorResultCard" style="margin-top:18px;">
+        <div class="history-header">
+          <div><h3 id="aiJobTitle">Đang dựng...</h3><p id="aiJobMsg" class="progress-msg"></p></div>
+          <div class="progress-pct" id="aiJobPct">0%</div>
+        </div>
+        <div class="progress-bar-track"><div class="progress-bar-fill" id="aiJobFill" style="width:0%"></div></div>
+        <div id="aiCompletedArea" class="hidden" style="margin-top:14px;">
+          <video id="aiResVideo" controls playsinline style="width:100%;max-height:480px;border-radius:12px;background:#000;"></video>
+          <div class="download-actions">
+            <a class="btn-download-main" id="aiDlMp4" href="#" download>⬇️ Tải Video (.MP4)</a>
+            <a class="btn-download-sub hidden" id="aiDlThumb" href="#" download>🖼️ Tải Ảnh Bìa Thumbnail</a>
+            <button type="button" class="btn-ghost" id="aiRevealBtn">📂 Mở Tệp Trong Finder</button>
+          </div>
+          <div class="dl-items-list" id="aiGallery" style="margin-top:12px;"></div>
+        </div>
+      </section>
+    </div>
+
+    <!-- ======================================================================= -->
+    <!-- PHÒNG 5: PHÁT TRỰC TIẾP LIÊN TỤC 24/7 & ĐĂNG TỰ ĐỘNG YT / TIKTOK / FB   -->
+    <!-- ======================================================================= -->
+    <div id="ws-livepub" class="ws-pane">
+      <div class="editor-layout">
+        <!-- CỘT TRÁI: PHÁT TRỰC TIẾP LIÊN TỤC 24/7 (MULTI-RTMP) -->
+        <section class="card">
+          <h2>🔴 Phát Trực Tiếp Liên Tục 24/7 (YouTube Live • TikTok Live • Facebook Live)</h2>
+          <p class="field-hint" style="margin-bottom:12px;">Chọn 1 hoặc nhiều video trong Kho Tệp để phát lặp vô tận 24/7 đồng thời lên nhiều nền tảng với chế độ tự kết nối lại khi mạng chập chờn!</p>
+
+          <div class="form-group">
+            <label class="field-label">1. Chọn các Video đưa vào Danh sách phát lặp 24/7 (giữ Cmd/Ctrl để chọn nhiều tệp)</label>
+            <select id="liveVideosSelect" multiple size="5" style="height:125px;"></select>
+          </div>
+
+          <div class="subpanel" style="margin-top:12px;">
+            <h4>2. Bật nền tảng & Nhập Khoá Luồng (Stream Key)</h4>
+
+            <div class="rtmp-row">
+              <label class="check-item"><input type="checkbox" id="liveYtCheck" checked /><strong>▶️ YouTube Live</strong></label>
+              <input type="password" id="liveYtKey" placeholder="Dán YouTube Stream Key (rtmp://a.rtmp.youtube.com/live2)" />
+            </div>
+
+            <div class="rtmp-row">
+              <label class="check-item"><input type="checkbox" id="liveFbCheck" /><strong>📘 Facebook Live</strong></label>
+              <input type="password" id="liveFbKey" placeholder="Dán Facebook Stream Key (rtmps://live-api-s.facebook.com:443/rtmp)" />
+            </div>
+
+            <div class="rtmp-row">
+              <label class="check-item"><input type="checkbox" id="liveTtCheck" /><strong>🎵 TikTok Live</strong></label>
+              <div class="clip-range-pair">
+                <input type="text" id="liveTtServer" placeholder="TikTok Server URL (rtmp://...)" />
+                <input type="password" id="liveTtKey" placeholder="TikTok Stream Key" />
+              </div>
+            </div>
+
+            <div class="rtmp-row">
+              <label class="check-item"><input type="checkbox" id="liveCustomCheck" /><strong>🌐 RTMP Tuỳ chỉnh (Twitch / Bilibili / Restream)</strong></label>
+              <div class="clip-range-pair">
+                <input type="text" id="liveCustomServer" placeholder="rtmp://..." />
+                <input type="password" id="liveCustomKey" placeholder="Stream Key" />
+              </div>
+            </div>
+          </div>
+
+          <div class="grid-2-gap" style="margin-top:12px;">
+            <div class="form-group">
+              <label class="field-label">Chuẩn Khung Hình Phát Live</label>
+              <select id="liveResSelect">
+                <option value="1080p">🖥️ Ngang 1080p Full HD (YouTube / FB)</option>
+                <option value="720p" selected>⚡ Ngang 720p HD Ổn định 24/7</option>
+                <option value="9:16_1080p">📱 Dọc 1080×1920 (TikTok / YouTube Shorts Live)</option>
+                <option value="9:16_720p">📱 Dọc 720×1280 Nhẹ mượt</option>
+              </select>
+            </div>
+            <div class="form-group">
+              <label class="field-label">Bitrate CBR (kbps)</label>
+              <input type="text" id="liveBitrateInput" value="3200" />
+            </div>
+          </div>
+
+          <div style="display:flex;gap:14px;margin-top:10px;">
+            <label class="check-item"><input type="checkbox" id="liveLoopCheck" checked /><span>🔁 Phát lặp vô tận 24/7</span></label>
+            <label class="check-item"><input type="checkbox" id="liveReconnectCheck" checked /><span>🛡️ Tự động nối lại nếu mất mạng</span></label>
+          </div>
+
+          <button type="button" class="btn-primary" id="startLiveBtn" style="background:linear-gradient(135deg,#ef4444,#db2777);">
+            🔴 Bắt Đầu Phát Trực Tiếp Liên Tục 24/7 Ngay
+          </button>
+
+          <div id="activeStreamsList" style="margin-top:14px;display:flex;flex-direction:column;gap:10px;"></div>
+        </section>
+
+        <!-- CỘT PHẢI: ĐĂNG VIDEO TỰ ĐỘNG & LÊN LỊCH ĐĂNG ĐA NỀN TẢNG -->
+        <section class="card">
+          <h2>🚀 Đăng Video Tự Động & Hẹn Giờ Đăng (YouTube • TikTok • Facebook)</h2>
+          <p class="field-hint" style="margin-bottom:12px;">Tự động tải tệp `.MP4` lên kênh qua API chính thức hoặc lên lịch hẹn giờ tự đăng mỗi ngày!</p>
+
+          <div class="form-group">
+            <label class="field-label">1. Chọn Video từ Kho Tệp cần đăng</label>
+            <select id="pubVideoSelect"></select>
+          </div>
+
+          <div class="form-group" style="margin-top:10px;">
+            <label class="field-label">2. Tiêu đề Video / Shorts / Reels</label>
+            <input type="text" id="pubTitleInput" placeholder="Nhập tiêu đề thu hút..." />
+          </div>
+
+          <div class="form-group" style="margin-top:10px;">
+            <label class="field-label">3. Nội dung mô tả & Hashtag</label>
+            <textarea id="pubDescInput" rows="2" placeholder="Mô tả chi tiết video..."></textarea>
+            <input type="text" id="pubTagsInput" value="#viral #shorts #xuhuong #trending" style="margin-top:6px;" />
+          </div>
+
+          <div class="grid-2-gap" style="margin-top:10px;">
+            <div class="form-group">
+              <label class="field-label">4. Chọn Nền tảng Đăng tự động</label>
+              <div class="checkbox-stack">
+                <label class="check-item"><input type="checkbox" id="pubYtCheck" checked /><span>▶️ YouTube Video / Shorts</span></label>
+                <label class="check-item"><input type="checkbox" id="pubTtCheck" /><span>🎵 TikTok Direct Post</span></label>
+                <label class="check-item"><input type="checkbox" id="pubFbCheck" /><span>📘 Facebook Page / Reels</span></label>
+                <label class="check-item"><input type="checkbox" id="pubWhCheck" /><span>🔗 Webhook (Make/n8n/Zapier)</span></label>
+              </div>
+            </div>
+            <div class="form-group">
+              <label class="field-label">5. Hẹn giờ tự đăng (bỏ trống = Đăng ngay)</label>
+              <input type="datetime-local" id="pubScheduleInput" />
+              <div class="small-note" style="margin-top:6px;">Hoặc mở nhanh trang Upload Web kèm hiện sẵn tệp trong Finder:</div>
+              <div style="display:flex;gap:6px;margin-top:6px;flex-wrap:wrap;">
+                <a class="btn-ghost-sm" href="https://studio.youtube.com" target="_blank">YouTube Studio ↗</a>
+                <a class="btn-ghost-sm" href="https://www.tiktok.com/tiktokstudio/upload" target="_blank">TikTok Upload ↗</a>
+                <a class="btn-ghost-sm" href="https://business.facebook.com/latest/reels_composer" target="_blank">FB Reels ↗</a>
+              </div>
+            </div>
+          </div>
+
+          <details class="advanced-panel" style="margin-top:12px;">
+            <summary>🔑 Cấu hình Tài khoản API Đăng Tự Động (YouTube OAuth2, TikTok Token, Facebook Page Token)</summary>
+            <div class="grid-2-gap" style="margin-top:10px;">
+              <div class="form-group"><label class="field-label">YouTube OAuth2 Access Token</label><input type="password" id="accYtToken" /></div>
+              <div class="form-group"><label class="field-label">YouTube Refresh Token (Tự gia hạn)</label><input type="password" id="accYtRefresh" /></div>
+              <div class="form-group"><label class="field-label">YouTube Client ID</label><input type="text" id="accYtClientId" /></div>
+              <div class="form-group"><label class="field-label">YouTube Client Secret</label><input type="password" id="accYtClientSecret" /></div>
+              <div class="form-group"><label class="field-label">Facebook Page ID</label><input type="text" id="accFbPageId" /></div>
+              <div class="form-group"><label class="field-label">Facebook Page Access Token</label><input type="password" id="accFbToken" /></div>
+              <div class="form-group"><label class="field-label">TikTok Access Token</label><input type="password" id="accTtToken" /></div>
+              <div class="form-group"><label class="field-label">Automation Webhook URL</label><input type="text" id="accWebhookUrl" /></div>
+            </div>
+            <button type="button" class="btn-probe" style="margin-top:10px;" id="savePubAccountsBtn">💾 Lưu Cấu Hình Tài Khoản</button>
+          </details>
+
+          <button type="button" class="btn-primary" id="submitPublishBtn">🚀 Đăng Tự Động / Lên Lịch Đăng Ngay</button>
+
+          <div id="pubHistoryList" style="margin-top:14px;display:flex;flex-direction:column;gap:8px;"></div>
+        </section>
+      </div>
+    </div>
+
+    <!-- ======================================================================= -->
+    <!-- PHÒNG 6: KHO TỆP TRÊN MÁY (UPLOAD VIDEO, HÌNH ẢNH, LOGO, NHẠC & DUYỆT)  -->
+    <!-- ======================================================================= -->
+    <div id="ws-vault" class="ws-pane">
+      <section class="card">
+        <div class="history-header">
+          <div>
+            <h2>📂 Kho Tệp Đa Phương Tiện Trên Máy (`Output_Files`)</h2>
+            <p class="field-hint">Tải lên Video, Hình ảnh, Logo PNG, Nhạc MP3 từ máy tính hoặc duyệt toàn bộ sản phẩm đã tải về & làm xong!</p>
+          </div>
+          <div style="display:flex;gap:8px;">
+            <button type="button" class="btn-probe" id="vaultUploadTriggerBtn">➕ Tải Video / Ảnh / Logo / Nhạc Từ Máy Vào Kho</button>
+            <input type="file" id="vaultFilesInput" multiple accept="video/*,image/*,audio/*" hidden />
+            <button type="button" class="btn-ghost-sm" id="refreshVaultBtn">Làm mới</button>
+          </div>
+        </div>
+
+        <div class="lang-chips" style="margin:12px 0;" id="vaultFilterChips">
+          <button type="button" class="lang-chip active" data-vcat="">Tất cả tệp</button>
+          <button type="button" class="lang-chip" data-vcat="downloads">01. Video Tải Về</button>
+          <button type="button" class="lang-chip" data-vcat="translated">02. Đã Dịch & Lồng Tiếng</button>
+          <button type="button" class="lang-chip" data-vcat="ai_created">03. Video AI (Veo 3/Muse/Nhảy)</button>
+          <button type="button" class="lang-chip" data-vcat="edited">04. Đã Edit & Xoá Logo</button>
+          <button type="button" class="lang-chip" data-vcat="uploads">05. Tệp Nguyên Liệu Tải Lên</button>
+        </div>
+
+        <div class="dl-items-list" id="vaultGrid"></div>
+      </section>
+    </div>
+  </main>
+
+  <script src="/app.js"></script>
+</body>
+</html>

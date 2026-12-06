@@ -1,0 +1,117 @@
+from __future__ import annotations
+
+from typing import Literal, Optional
+from pydantic import BaseModel, Field
+
+
+VideoEngineType = Literal["free_cinema", "veo3", "muse_cloud", "kling_cloud", "luma_cloud", "wan_cloud"]
+AspectRatioType = Literal["16:9", "9:16"]
+TransitionStyle = Literal["fade", "smoothleft", "circleopen", "fadeblack", "dissolve"]
+SpeakerRoleType = Literal["narrator", "female_lead", "male_lead"]
+
+
+class ScenePlan(BaseModel):
+    scene_number: int
+    title: str
+    speaker_role: SpeakerRoleType = "narrator"
+    narration: str
+    veo3_prompt: str
+    muse_prompt: str
+    camera_motion: Literal["zoom_in", "zoom_out", "pan_right", "pan_left", "drift_up"] = "zoom_in"
+    duration_hint: float = 5.5
+    clip_url: Optional[str] = None
+
+
+class PromptDirectorRequest(BaseModel):
+    idea: str
+    scene_count: int = Field(default=4, ge=2, le=8)
+    narration_lang: str = "vi"
+    dialogue_mode: bool = False
+    visual_style: str = "Photorealistic 8k cinema, 35mm anamorphic lens, natural skin texture, rich lighting"
+    character_desc: str = ""
+    llm_engine: Literal["free", "gemini", "openai"] = "free"
+    api_key: Optional[str] = None
+    api_model: Optional[str] = None
+    api_base_url: Optional[str] = None
+
+
+class PromptDirectorResponse(BaseModel):
+    story_title: str
+    character_bible: str
+    scenes: list[ScenePlan]
+
+
+class StoryVideoRequest(BaseModel):
+    story_title: str = "Phim AI Liền Mạch"
+    character_bible: str = ""
+    scenes: list[ScenePlan]
+    video_engine: VideoEngineType = "free_cinema"
+    aspect_ratio: AspectRatioType = "16:9"
+    voice_id: str = "vi-VN-HoaiMyNeural"
+    narration_lang: str = "vi"
+    burn_subtitles: bool = True
+    color_grade: str = "natural"
+    bgm_style: Literal["cinematic", "warm", "cyber", "none"] = "cinematic"
+    bgm_volume: float = Field(default=0.18, ge=0.0, le=0.6)
+    transition: TransitionStyle = "fade"
+    transition_duration: float = Field(default=0.65, ge=0.25, le=1.5)
+
+    gemini_api_key: Optional[str] = None
+    veo_model: str = "veo-3.0-generate-preview"
+    muse_provider: Literal["fal", "replicate"] = "fal"
+    muse_api_key: Optional[str] = None
+    muse_model_endpoint: Optional[str] = None
+
+
+class DanceGenerateRequest(BaseModel):
+    title: str = "AI Female Dancer MV"
+    preset_id: str = "kpop_street"
+    custom_character_prompt: str = ""
+    dance_style_id: str = "kpop_groove"
+    motion_mode: Literal["multi_pose_ai", "single_photo_groove", "veo3_dance", "musepose_cloud"] = "multi_pose_ai"
+    camera_cut_mode: Literal["multicam_mv", "steady_full"] = "multicam_mv"
+    stage_particles: Literal["sparkles", "sakura", "lasers", "none"] = "sparkles"
+    song_banner_text: str = ""
+    aspect_ratio: AspectRatioType = "9:16"
+    builtin_beat_id: str = "vinahouse_136"
+    music_url: str = ""  # Optional Bilibili / YouTube / TikTok music link!
+    duration_seconds: float = Field(default=14.0, ge=6.0, le=45.0)
+    beat_effects: bool = True
+    seed: int = 2026
+
+    gemini_api_key: Optional[str] = None
+    veo_model: str = "veo-3.0-generate-preview"
+    muse_api_key: Optional[str] = None
+    muse_driving_video_url: Optional[str] = None
+
+
+class TalkingAvatarRequest(BaseModel):
+    title: str = "Nữ MC AI Thuyết Minh"
+    preset_id: str = "mc_news_studio"
+    custom_avatar_prompt: str = ""
+    script_text: str = "Xin chào mọi người! Chào mừng các bạn đã quay trở lại với kênh của mình. Hôm nay chúng ta sẽ cùng khám phá những điều thú vị nhất nhé!"
+    voice_id: str = "vi-VN-HoaiMyNeural"
+    aspect_ratio: AspectRatioType = "9:16"
+    burn_subtitles: bool = True
+    bgm_volume: float = Field(default=0.10, ge=0.0, le=0.4)
+    seed: int = 2028
+    cloud_mode: Literal["free_live", "veo3_talk", "musetalk_cloud"] = "free_live"
+    api_key: Optional[str] = None
+
+
+class StudioJobStatus(BaseModel):
+    job_id: str
+    kind: Literal["story", "dance", "stitch", "talking"]
+    status: Literal["queued", "running", "completed", "failed"]
+    progress: int = 0
+    step: str = "init"
+    message: str = ""
+    title: str = ""
+    error: Optional[str] = None
+    output_video_url: Optional[str] = None
+    thumbnail_url: Optional[str] = None
+    saved_disk_path: Optional[str] = None
+    preview_images: list[str] = Field(default_factory=list)
+    scenes: list[ScenePlan] = Field(default_factory=list)
+    srt_url: Optional[str] = None
+    bpm_detected: Optional[float] = None

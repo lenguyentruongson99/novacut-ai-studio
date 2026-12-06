@@ -1,0 +1,379 @@
+from __future__ import annotations
+
+import subprocess
+from pathlib import Path
+from typing import Optional
+
+from .config import SUBTITLE_THEME_MAP, TARGET_LANG_MAP, ensure_ffmpeg
+from .media_utils import ffmpeg_has_encoder
+from .schemas import JobOptions, SegmentItem, SubtitleTrackInfo
+
+MAC_UNICODE_FONT_DIR = Path("/System/Library/Fonts/Supplemental")
+MAC_UNICODE_FONT_FILE = MAC_UNICODE_FONT_DIR / "Arial Unicode.ttf"
+
+
+def _fmt_srt_time(seconds: float) -> str:
+    seconds = max(0.0, seconds)
+    ms = int(round((seconds - int(seconds)) * 1000))
+    total_s = int(seconds)
+    if ms >= 1000:
+        ms -= 1000
+        total_s += 1
+    h = total_s // 3600
+    m = (total_s % 3600) // 60
+    s = total_s % 60
+    return f"{h:02d}:{m:02d}:{s:02d},{ms:03d}"
+
+
+def _fmt_vtt_time(seconds: float) -> str:
+    return _fmt_srt_time(seconds).replace(",", ".")
+
+
+def _fmt_ass_time(seconds: float) -> str:
+    seconds = max(0.0, seconds)
+    cs = int(round((seconds - int(seconds)) * 100))
+    total_s = int(seconds)
+    if cs >= 100:
+        cs -= 100
+        total_s += 1
+    h = total_s // 3600
+    m = (total_s % 3600) // 60
+    s = total_s % 60
+    return f"{h}:{m:02d}:{s:02d}.{cs:02d}"
+
+
+def _seg_times(seg: SegmentItem, use_dub_timing: bool) -> tuple[float, float]:
+    if use_dub_timing and seg.dub_start is not None and seg.dub_end is not None:
+        return seg.dub_start, max(seg.dub_start + 0.25, seg.dub_end)
+    return seg.start, max(seg.start + 0.25, seg.end)
+
+
+def _write_single_srt_and_vtt(
+    segments: list[SegmentItem],
+    texts: list[str],
+    srt_path: Path,
+    vtt_path: Path,
+    use_dub_timing: bool,
+) -> None:
+    srt_blocks: list[str] = []
+    vtt_blocks: list[str] = ["WEBVTT\n"]
+
+    for idx, (seg, txt) in enumerate(zip(segments, texts), start=1):
+        s, e = _seg_times(seg, use_dub_timing)
+        clean_txt = (txt or seg.orig_text).strip()
+        srt_blocks.append(f"{idx}\n{_fmt_srt_time(s)} --> {_fmt_srt_time(e)}\n{clean_txt}\n")
+        vtt_blocks.append(f"{idx}\n{_fmt_vtt_time(s)} --> {_fmt_vtt_time(e)}\n{clean_txt}\n")
+
+    srt_path.write_text("\n".join(srt_blocks), encoding="utf-8")
+    vtt_path.write_text("\n".join(vtt_blocks), encoding="utf-8")
+
+
+def write_all_subtitle_tracks(
+    job_id: str,
+    segments: list[SegmentItem],
+    job_dir: Path,
+    options: JobOptions,
+    use_dub_timing: bool = False,
+    cache_bust: int = 0,
+) -> list[SubtitleTrackInfo]:
+    primary_lang = options.target_lang or "vi"
+    primary_texts = [(s.vi_text or s.orig_text).strip() for s in segments]
+    orig_texts = [s.orig_text.strip() for s in segments]
+
+    prim_srt = job_dir / f"subtitles_{primary_lang}.srt"
+    prim_vtt = job_dir / f"subtitles_{primary_lang}.vtt"
+    _write_single_srt_and_vtt(segments, primary_texts, prim_srt, prim_vtt, use_dub_timing)
+
+    legacy_main_srt = job_dir / "subtitles_vi.srt"
+    if prim_srt != legacy_main_srt:
+        legacy_main_srt.write_text(prim_srt.read_text(encoding="utf-8"), encoding="utf-8")
+
+    bi_lines: list[str] = []
+    for idx, seg in enumerate(segments, start=1):
+        s, e = _seg_times(seg, use_dub_timing)
+        main_txt = (seg.vi_text or seg.orig_text).strip()
+        orig_txt = seg.orig_text.strip()
+        bi_lines.append(f"{idx}\n{_fmt_srt_time(s)} --> {_fmt_srt_time(e)}\n{main_txt}\n{orig_txt}\n")
+    (job_dir / "subtitles_bilingual.srt").write_text("\n".join(bi_lines), encoding="utf-8")
+
+    orig_srt = job_dir / "subtitles_orig.srt"
+    orig_vtt = job_dir / "subtitles_orig.vtt"
+    _write_single_srt_and_vtt(segments, orig_texts, orig_srt, orig_vtt, use_dub_timing)
+
+    q = f"?v={cache_bust}" if cache_bust else ""
+    tracks: list[SubtitleTrackInfo] = [
+        SubtitleTrackInfo(
+            lang=primary_lang,
+            label=TARGET_LANG_MAP.get(primary_lang, {"name": primary_lang})["name"],
+            srt_url=f"/api/jobs/{job_id}/media/subtitles_{primary_lang}.srt{q}",
+            vtt_url=f"/api/jobs/{job_id}/media/subtitles_{primary_lang}.vtt{q}",
+        )
+    ]
+
+    for extra_lg in dict.fromkeys(options.extra_sub_langs):
+        if extra_lg not in TARGET_LANG_MAP or extra_lg == primary_lang:
+            continue
+        extra_texts = [
+            (s.extra_translations.get(extra_lg) or s.vi_text or s.orig_text).strip()
+            for s in segments
+        ]
+        ex_srt = job_dir / f"subtitles_{extra_lg}.srt"
+        ex_vtt = job_dir / f"subtitles_{extra_lg}.vtt"
+        _write_single_srt_and_vtt(segments, extra_texts, ex_srt, ex_vtt, use_dub_timing)
+        tracks.append(
+            SubtitleTrackInfo(
+                lang=extra_lg,
+                label=TARGET_LANG_MAP[extra_lg]["name"],
+                srt_url=f"/api/jobs/{job_id}/media/subtitles_{extra_lg}.srt{q}",
+                vtt_url=f"/api/jobs/{job_id}/media/subtitles_{extra_lg}.vtt{q}",
+            )
+        )
+
+    tracks.append(
+        SubtitleTrackInfo(
+            lang="orig",
+            label="📝 Ngôn ngữ gốc (Original)",
+            srt_url=f"/api/jobs/{job_id}/media/subtitles_orig.srt{q}",
+            vtt_url=f"/api/jobs/{job_id}/media/subtitles_orig.vtt{q}",
+        )
+    )
+    return tracks
+
+
+def _escape_ass(text: str) -> str:
+    return (
+        text.replace("\\", r"\\")
+        .replace("{", r"\{")
+        .replace("}", r"\}")
+        .replace("\n", r"\N")
+    )
+
+
+def effective_output_resolution(options: JobOptions, orig_w: int, orig_h: int) -> tuple[int, int]:
+    if options.target_aspect == "9:16_blur":
+        return 720, 1280
+    if options.target_aspect == "16:9_blur":
+        return 1280, 720
+    return orig_w, orig_h
+
+
+def write_styled_ass(
+    segments: list[SegmentItem],
+    job_dir: Path,
+    options: JobOptions,
+    video_width: int,
+    video_height: int,
+    use_dub_timing: bool = False,
+    total_duration: float = 3600.0,
+) -> Path:
+    out_w, out_h = effective_output_resolution(options, video_width, video_height)
+    short_side = min(max(1, out_w), max(1, out_h))
+    scale = 720.0 / short_side
+    play_x = int(round(out_w * scale))
+    play_y = int(round(out_h * scale))
+
+    vi_font_px = int(round(options.sub_font_size * 1.75))
+    orig_font_px = max(18, int(round(vi_font_px * 0.68)))
+
+    if options.target_aspect == "9:16_blur" and video_width > video_height:
+        # Place subtitle cleanly right below the centered 16:9 frame on vertical 9:16 canvas!
+        margin_v = int(play_y * 0.22)
+    else:
+        margin_v = 44 if options.sub_position == "bottom" else int(play_y * 0.16)
+
+    margin_lr = int(play_x * 0.06)
+    font_name = "Arial Unicode MS" if MAC_UNICODE_FONT_FILE.exists() else "Arial"
+    theme = SUBTITLE_THEME_MAP.get(options.sub_theme, SUBTITLE_THEME_MAP["classic_white"])
+
+    header = f"""[Script Info]
+ScriptType: v4.00+
+PlayResX: {play_x}
+PlayResY: {play_y}
+ScaledBorderAndShadow: yes
+WrapStyle: 0
+
+[V4+ Styles]
+Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding
+Style: MainSub,{font_name},{vi_font_px},{theme["primary"]},&H0000FFFF,{theme["outline"]},{theme["back"]},-1,0,0,0,100,100,0,0,{theme["border_style"]},2.8,1.2,2,{margin_lr},{margin_lr},{margin_v},1
+Style: Watermark,{font_name},26,&H50FFFFFF,&H50FFFFFF,&H70000000,&H00000000,-1,0,0,0,100,100,0,0,1,1.6,0.8,9,28,28,26,1
+
+[Events]
+Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
+"""
+    events: list[str] = []
+
+    wm = (options.watermark_text or "").strip()
+    if wm:
+        end_wm = max(total_duration + 10.0, 3600.0)
+        events.append(f"Dialogue: 2,0:00:00.00,{_fmt_ass_time(end_wm)},Watermark,,0,0,0,,{_escape_ass(wm)}")
+
+    if options.output_mode in ("sub_only", "dub_and_sub"):
+        for seg in segments:
+            s, e = _seg_times(seg, use_dub_timing)
+            main_txt = _escape_ass((seg.vi_text or seg.orig_text).strip())
+            if not main_txt:
+                continue
+
+            if options.bilingual_sub and seg.orig_text.strip():
+                orig_txt = _escape_ass(seg.orig_text.strip())
+                line_text = f"{main_txt}\\N{{\\fs{orig_font_px}\\b0\\c&H00D8E2EC&}}{orig_txt}"
+            else:
+                line_text = main_txt
+
+            events.append(
+                f"Dialogue: 0,{_fmt_ass_time(s)},{_fmt_ass_time(e)},MainSub,,0,0,0,,{line_text}"
+            )
+
+    ass_path = job_dir / "subtitles.ass"
+    ass_path.write_text(header + "\n".join(events) + "\n", encoding="utf-8")
+    return ass_path
+
+
+def _needs_video_filter(options: JobOptions) -> bool:
+    return any(
+        [
+            options.output_mode in ("sub_only", "dub_and_sub"),
+            options.blur_original_sub,
+            options.target_aspect != "original",
+            bool((options.watermark_text or "").strip()),
+            options.mirror_flip,
+            options.color_boost,
+        ]
+    )
+
+
+def _build_video_filter_complex(options: JobOptions, ass_file: Optional[Path]) -> str:
+    chain: list[str] = []
+    cur = "[0:v]"
+
+    # 1. Optional mirror flip (BEFORE any text/subtitle so text is never mirrored!)
+    if options.mirror_flip:
+        chain.append(f"{cur}hflip[vflip]")
+        cur = "[vflip]"
+
+    # 2. Optional color enhancement
+    if options.color_boost:
+        chain.append(f"{cur}eq=saturation=1.14:contrast=1.05:brightness=0.01[vcol]")
+        cur = "[vcol]"
+
+    # 3. Optional frosted blur over original hardcoded bottom subtitle region
+    if options.blur_original_sub:
+        h_frac = max(0.08, min(0.30, options.blur_sub_height_pct / 100.0))
+        y_frac = max(0.65, 0.97 - h_frac)
+        chain.append(
+            f"{cur}split[vmain][vsubsrc];"
+            f"[vsubsrc]crop=iw:ih*{h_frac:.3f}:0:ih*{y_frac:.3f},boxblur=16:3[vsubblur];"
+            f"[vmain][vsubblur]overlay=0:H*{y_frac:.3f}[vdehard]"
+        )
+        cur = "[vdehard]"
+
+    # 4. Optional aspect ratio conversion with blurred background fill (e.g. 16:9 -> 9:16 TikTok)
+    if options.target_aspect == "9:16_blur":
+        tw, th = 720, 1280
+        chain.append(
+            f"{cur}split[vbg0][vfg0];"
+            f"[vbg0]scale={tw}:{th}:force_original_aspect_ratio=increase,crop={tw}:{th},boxblur=24:4,eq=brightness=-0.08[vbg];"
+            f"[vfg0]scale={tw}:{th}:force_original_aspect_ratio=decrease[vfg];"
+            f"[vbg][vfg]overlay=(W-w)/2:(H-h)/2[vreframe]"
+        )
+        cur = "[vreframe]"
+    elif options.target_aspect == "16:9_blur":
+        tw, th = 1280, 720
+        chain.append(
+            f"{cur}split[vbg0][vfg0];"
+            f"[vbg0]scale={tw}:{th}:force_original_aspect_ratio=increase,crop={tw}:{th},boxblur=24:4,eq=brightness=-0.08[vbg];"
+            f"[vfg0]scale={tw}:{th}:force_original_aspect_ratio=decrease[vfg];"
+            f"[vbg][vfg]overlay=(W-w)/2:(H-h)/2[vreframe]"
+        )
+        cur = "[vreframe]"
+
+    # 5. Subtitles & Watermark via ASS
+    if ass_file is not None and (
+        options.output_mode in ("sub_only", "dub_and_sub") or bool((options.watermark_text or "").strip())
+    ):
+        ass_expr = (
+            f"ass={ass_file.name}:fontsdir={MAC_UNICODE_FONT_DIR}"
+            if MAC_UNICODE_FONT_FILE.exists()
+            else f"ass={ass_file.name}"
+        )
+        chain.append(f"{cur}{ass_expr}[vout]")
+        cur = "[vout]"
+    else:
+        chain.append(f"{cur}null[vout]")
+
+    return ";".join(chain)
+
+
+def render_final_video(
+    source_video: Path,
+    job_dir: Path,
+    options: JobOptions,
+    dubbed_wav: Optional[Path],
+    ass_file: Optional[Path],
+) -> Path:
+    ffmpeg, _ = ensure_ffmpeg()
+    output_mp4 = job_dir / "output.mp4"
+
+    use_dub_audio = options.output_mode in ("dub_only", "dub_and_sub") and dubbed_wav is not None
+    needs_vf = _needs_video_filter(options)
+
+    if use_dub_audio and not needs_vf:
+        cmd = [
+            ffmpeg,
+            "-y",
+            "-i",
+            str(source_video),
+            "-i",
+            str(dubbed_wav),
+            "-map",
+            "0:v:0",
+            "-map",
+            "1:a:0",
+            "-c:v",
+            "copy",
+            "-c:a",
+            "aac",
+            "-b:a",
+            "192k",
+            "-movflags",
+            "+faststart",
+            str(output_mp4),
+        ]
+        proc = subprocess.run(cmd, cwd=str(job_dir), stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+        if proc.returncode == 0:
+            return output_mp4
+
+    encoders_to_try = ["libx264"]
+    if ffmpeg_has_encoder("h264_videotoolbox"):
+        encoders_to_try = ["h264_videotoolbox", "libx264"]
+
+    fc = _build_video_filter_complex(options, ass_file)
+
+    last_err = ""
+    for enc in encoders_to_try:
+        cmd = [ffmpeg, "-y", "-i", str(source_video)]
+        if use_dub_audio and dubbed_wav is not None:
+            cmd += ["-i", str(dubbed_wav), "-filter_complex", fc, "-map", "[vout]", "-map", "1:a:0"]
+        else:
+            cmd += ["-filter_complex", fc, "-map", "[vout]", "-map", "0:a?"]
+
+        cmd += ["-c:v", enc, "-pix_fmt", "yuv420p"]
+        if enc == "h264_videotoolbox":
+            cmd += ["-q:v", "68"]
+        else:
+            cmd += ["-preset", "veryfast", "-crf", "20"]
+
+        cmd += ["-c:a", "aac", "-b:a", "192k", "-movflags", "+faststart", str(output_mp4)]
+
+        proc = subprocess.run(
+            cmd,
+            cwd=str(job_dir),
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+        )
+        if proc.returncode == 0:
+            return output_mp4
+        last_err = "\n".join(proc.stderr.splitlines()[-15:])
+
+    raise RuntimeError(f"Không thể xuất tệp video đầu ra:\n{last_err}")
