@@ -28,6 +28,7 @@ def _load_font(size_px: int) -> ImageFont.FreeTypeFont | ImageFont.ImageFont:
 class FrameLayoutPlan:
     needs_framing: bool
     is_motion_bg: bool
+    fit_mode: str
     out_w: int
     out_h: int
     vid_x: int
@@ -43,11 +44,18 @@ class FrameLayoutPlan:
 ASPECT_RATIOS_WH: dict[str, tuple[int, int]] = {
     "16:9": (16, 9),
     "16:9_blur": (16, 9),
+    "fb_watch_16_9": (16, 9),
     "9:16": (9, 16),
     "9:16_blur": (9, 16),
+    "tiktok_9_16": (9, 16),
+    "fb_reels_9_16": (9, 16),
     "1:1": (1, 1),
     "1:1_blur": (1, 1),
+    "fb_square_1_1": (1, 1),
     "4:5": (4, 5),
+    "fb_feed_4_5": (4, 5),
+    "2:3": (2, 3),
+    "fb_ad_2_3": (2, 3),
     "4:3": (4, 3),
     "3:4": (3, 4),
     "21:9": (21, 9),
@@ -194,6 +202,7 @@ def build_frame_layout_and_assets(
     src_w: int,
     src_h: int,
     aspect_mode: str = "original",
+    aspect_fit_mode: str = "contain_frame",
     output_res: str = "auto",
     custom_w: int = 1920,
     custom_h: int = 1080,
@@ -210,8 +219,10 @@ def build_frame_layout_and_assets(
     out_w, out_h = compute_canvas_dimensions(src_w, src_h, aspect_mode, output_res, custom_w, custom_h)
 
     same_aspect = abs((src_w / max(1, src_h)) - (out_w / max(1, out_h))) < 0.015
+    is_full_fill = aspect_fit_mode in ("stretch_exact", "crop_fill")
+
     if (
-        same_aspect
+        (same_aspect or is_full_fill)
         and video_scale_pct >= 99
         and corner_radius <= 0
         and not frame_top_text.strip()
@@ -219,8 +230,9 @@ def build_frame_layout_and_assets(
         and custom_bg_image is None
     ):
         return FrameLayoutPlan(
-            needs_framing=(out_w != src_w or out_h != src_h),
+            needs_framing=(out_w != src_w or out_h != src_h or not same_aspect),
             is_motion_bg=False,
+            fit_mode=aspect_fit_mode,
             out_w=out_w,
             out_h=out_h,
             vid_x=0,
@@ -230,16 +242,19 @@ def build_frame_layout_and_assets(
             corner_radius=0,
         )
 
-    # Fit source aspect inside (out_w, out_h) then multiply by video_scale_pct
-    fit_scale = min(out_w / max(1, src_w), out_h / max(1, src_h))
     inset_factor = max(0.42, min(1.0, video_scale_pct / 100.0))
-
-    # Reserve graceful breathing room for top/bottom text if scale was left at 100% on matching aspect
-    if (frame_top_text.strip() or frame_bottom_text.strip()) and inset_factor > 0.86 and same_aspect:
+    if (frame_top_text.strip() or frame_bottom_text.strip()) and inset_factor > 0.86 and (same_aspect or is_full_fill):
         inset_factor = 0.84
 
-    vid_w = max(64, min(out_w, int(round(src_w * fit_scale * inset_factor)) // 2 * 2))
-    vid_h = max(64, min(out_h, int(round(src_h * fit_scale * inset_factor)) // 2 * 2))
+    if is_full_fill:
+        # When stretch_exact or crop_fill is chosen WITH inset < 100%, the inner card itself has the exact target aspect!
+        vid_w = max(64, min(out_w, int(round(out_w * inset_factor)) // 2 * 2))
+        vid_h = max(64, min(out_h, int(round(out_h * inset_factor)) // 2 * 2))
+    else:
+        # Fit source aspect inside (out_w, out_h) — automatically shrinks even 4K/8K oversized videos cleanly inside target frame!
+        fit_scale = min(out_w / max(1, src_w), out_h / max(1, src_h))
+        vid_w = max(64, min(out_w, int(round(src_w * fit_scale * inset_factor)) // 2 * 2))
+        vid_h = max(64, min(out_h, int(round(src_h * fit_scale * inset_factor)) // 2 * 2))
 
     rem_x = max(0, out_w - vid_w)
     rem_y = max(0, out_h - vid_h)
@@ -371,6 +386,7 @@ def build_frame_layout_and_assets(
     return FrameLayoutPlan(
         needs_framing=True,
         is_motion_bg=is_motion,
+        fit_mode=aspect_fit_mode,
         out_w=out_w,
         out_h=out_h,
         vid_x=vx,

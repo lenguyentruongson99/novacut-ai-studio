@@ -66,7 +66,9 @@ novacut-ai-studio/
 │   ├── video_narrator.py      # Gửi nội dung -> AI đọc trong video + căn khớp Sub
 │   ├── tts_studio.py          # Phòng thu giọng đọc AI TTS độc lập
 │   ├── video_editor.py        # Biên tập đa Logo, Blur/Mosaic, Đen trắng & Màu sắc
-│   ├── frame_designer.py      # Đa khung hình (720p-4K) & Khung viền 3D đăng YouTube
+│   ├── frame_designer.py      # Đa khung hình TikTok/FB/YT (720p-4K), Bóp khít 4K & Viền 3D
+│   ├── vocal_separator.py     # Tách xoá giọng nói gốc giữ nhạc nền & chống Content ID
+│   ├── viral_advisor.py       # Cố vấn thuật toán đề xuất, Hook 3 giây đầu & Hashtag xu hướng
 │   ├── livestream_engine.py   # Tiếp sóng Live-to-Live đa nick & Phát lặp 24/7
 │   ├── auto_publisher.py      # Đăng tự động & hẹn giờ YouTube / FB / TikTok
 │   ├── continuity_memory.py   # Bộ nhớ lịch sử nhân vật & tạo Prompt hàng loạt

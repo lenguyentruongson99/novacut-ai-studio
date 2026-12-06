@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>NovaCut AI Studio — Tải 4K • Dịch Đa Ngữ • Giọng Đọc TTS • Edit Logo & Làm Mờ • Tạo Phim AI</title>
-  <link rel="stylesheet" href="/style.css?v=6.4" />
+  <link rel="stylesheet" href="/style.css?v=6.5" />
 </head>
 <body>
   <div class="bg-glow bg-glow-pink"></div>
@@ -41,7 +41,7 @@
       <button type="button" class="ws-btn active" data-ws="downloader">⬇️ 1. Tải Video 4K/Web</button>
       <button type="button" class="ws-btn" data-ws="translator">🌐 2. Dịch & Gắn Sub</button>
       <button type="button" class="ws-btn" data-ws="tts">🎙️ 3. Đọc Vào Video & TTS</button>
-      <button type="button" class="ws-btn" data-ws="editor">✂️ 4. Edit • Khung Viền • Logo • Màu</button>
+      <button type="button" class="ws-btn" data-ws="editor">✂️ 4. Edit • TikTok/FB • Tách Giọng • Xu Hướng</button>
       <button type="button" class="ws-btn" data-ws="creator">🎬 5. Tạo Phim AI & Nữ Nhảy</button>
       <button type="button" class="ws-btn" data-ws="livepub">📡 6. Tiếp Sóng Live & Đăng Kênh</button>
       <button type="button" class="ws-btn" data-ws="vault">📂 7. Kho Tệp Máy Mac</button>
@@ -191,11 +191,14 @@
             <label class="field-label">📱 Đổi Khung Hình</label>
             <select id="targetAspectSelect">
               <option value="original">📐 Giữ nguyên gốc</option>
-              <option value="16:9_yt_inset">🖥️ Đăng YouTube 16:9 (Thu nhỏ 80% + Viền Vàng 3D)</option>
-              <option value="16:9_blur">🖥️ Ngang 16:9 YouTube (Đầy khung)</option>
-              <option value="9:16_blur">📱 Dọc 9:16 TikTok / Shorts (Nền mờ)</option>
-              <option value="1:1_blur">🟦 Vuông 1:1 Facebook / IG</option>
-              <option value="4:5_blur">📲 Dọc 4:5 FB / IG Quảng cáo</option>
+              <option value="9:16_blur">🎵 TikTok / FB Reels 9:16 (Nền mờ sang trọng)</option>
+              <option value="9:16_crop">🎵 TikTok / FB Reels 9:16 (Phóng tràn kín màn hình)</option>
+              <option value="9:16_stretch">🎵 TikTok 9:16 (Tự bóp khít 100% đúng tỷ lệ)</option>
+              <option value="4:5_blur">📘 Facebook Bảng Tin 4:5 (Ăn tương tác Mobile cao nhất!)</option>
+              <option value="2:3_blur">📘 Facebook Story / Quảng Cáo 2:3</option>
+              <option value="1:1_blur">📘 Facebook / IG Vuông 1:1</option>
+              <option value="16:9_yt_inset">▶️ Đăng YouTube 16:9 (Thu nhỏ 80% + Viền 3D chống bản quyền)</option>
+              <option value="16:9_blur">▶️ Ngang 16:9 YouTube / FB Watch</option>
               <option value="21:9_blur">🎬 Điện ảnh 21:9 CinemaScope</option>
             </select>
           </div>
@@ -382,13 +385,14 @@
               <input type="range" id="narSubSizeRange" min="16" max="42" value="24" />
             </div>
             <div class="form-group">
-              <label class="field-label">🔊 Xử lý Tiếng gốc / Nhạc nền</label>
+              <label class="field-label">🔊 Tách Giọng Gốc / Nhạc Nền (Tránh Bản Quyền)</label>
               <select id="narAudioModeSelect">
-                <option value="duck" selected>🔉 Hạ nhỏ tiếng gốc làm nền (16%)</option>
-                <option value="mute_orig">🔇 Tắt hẳn tiếng gốc (Chỉ giọng đọc)</option>
-                <option value="bgm_warm">🎹 Thay bằng Nhạc nền Piano ấm</option>
-                <option value="bgm_cinematic">🎬 Thay bằng Nhạc nền Điện ảnh</option>
-                <option value="bgm_upbeat">✨ Thay bằng Nhạc nền Vlog vui tươi</option>
+                <option value="strip_vocal_keep_bgm" selected>🔇 Xoá Giọng Nói Gốc — Giữ Nhạc Nền + Giọng Mới (Lách Bản Quyền!)</option>
+                <option value="bgm_warm">🛡️ Xoá 100% Âm Gốc → Thay Nhạc Piano Không Bản Quyền</option>
+                <option value="bgm_cinematic">🛡️ Xoá 100% Âm Gốc → Thay Nhạc Điện Ảnh Không Bản Quyền</option>
+                <option value="bgm_upbeat">🛡️ Xoá 100% Âm Gốc → Thay Nhạc Vlog Tươi Vui</option>
+                <option value="mute_orig">🎙️ Tắt hẳn tiếng gốc (Chỉ giữ Giọng đọc mới)</option>
+                <option value="duck">🔉 Hạ nhỏ tiếng gốc làm nền (16%)</option>
               </select>
             </div>
           </div>
@@ -414,11 +418,14 @@
               <div class="clip-range-pair">
                 <select id="narAspectSelect">
                   <option value="original">Giữ nguyên tỷ lệ gốc</option>
-                  <option value="16:9_yt_inset">🖥️ Đăng YouTube 16:9 (Thu nhỏ 80% + Viền 3D)</option>
-                  <option value="16:9_blur">🖥️ Ngang 16:9 YouTube</option>
-                  <option value="9:16_blur">📱 Dọc 9:16 TikTok / Shorts</option>
-                  <option value="1:1_blur">🟦 Vuông 1:1 FB / IG</option>
-                  <option value="4:5_blur">📲 Dọc 4:5 FB / IG Ads</option>
+                  <option value="9:16_blur">🎵 TikTok / FB Reels 9:16 (Nền mờ)</option>
+                  <option value="9:16_crop">🎵 TikTok / FB Reels 9:16 (Phóng tràn màn)</option>
+                  <option value="9:16_stretch">🎵 TikTok 9:16 (Bóp khít 100% khung)</option>
+                  <option value="4:5_blur">📘 Facebook Bảng Tin 4:5 (1080×1350)</option>
+                  <option value="2:3_blur">📘 Facebook Story / Ads 2:3</option>
+                  <option value="1:1_blur">📘 Facebook / IG Vuông 1:1</option>
+                  <option value="16:9_yt_inset">▶️ YouTube 16:9 (Thu nhỏ 80% + Viền 3D)</option>
+                  <option value="16:9_blur">▶️ Ngang 16:9 YouTube / FB Watch</option>
                   <option value="21:9_blur">🎬 Điện ảnh 21:9</option>
                 </select>
                 <label class="check-item"><input type="checkbox" id="narBurnSubCheck" checked /><span>Hiện Sub cứng trong Video</span></label>
@@ -621,10 +628,12 @@
               <button type="button" class="btn-ghost-sm" id="edClearRegionsBtn" style="color:#fca5a5;">🧹 Xoá hết vùng mờ</button>
             </div>
             <div style="display:flex;gap:7px;flex-wrap:wrap;margin-top:8px;">
-              <button type="button" class="btn-probe" id="edSnapFrameBtn" style="padding:6px 11px;font-size:12px;">📸 Chụp Ảnh Khung Hình Hiện Tại (.PNG)</button>
-              <button type="button" class="btn-probe" id="edExtractMp3Btn" style="padding:6px 11px;font-size:12px;">🎵 Tách Riêng Nhạc MP3 320kbps</button>
-              <button type="button" class="btn-send-tr" id="edGoNarrateBtn" style="padding:6px 11px;font-size:12px;">🎬 Gửi Nội Dung Đọc & Hiện Sub Cho Video Này</button>
+              <button type="button" class="btn-probe" id="edSeparateVocalsBtn" style="padding:6px 11px;font-size:12px;border-color:#f59e0b;color:#fde68a;">🔇 Tách Xoá Giọng Nói Gốc (Giữ Nhạc Nền + Xuất Video Sạch)</button>
+              <button type="button" class="btn-probe" id="edSnapFrameBtn" style="padding:6px 11px;font-size:12px;">📸 Chụp Khung Hình (.PNG)</button>
+              <button type="button" class="btn-probe" id="edExtractMp3Btn" style="padding:6px 11px;font-size:12px;">🎵 Tách Nhạc MP3</button>
+              <button type="button" class="btn-send-tr" id="edGoNarrateBtn" style="padding:6px 11px;font-size:12px;">🎬 Lồng Giọng Mới & Sub Mới Chống Bản Quyền</button>
             </div>
+            <div id="edStemResultBanner" class="hidden" style="margin-top:8px;padding:10px 12px;border-radius:10px;background:rgba(16,185,129,0.15);border:1px solid rgba(52,211,153,0.45);font-size:12.5px;color:#d1fae5;"></div>
             <div class="small-note" id="edRegionsSummary" style="margin-top:4px;">💡 Mẹo: Kéo chuột trên mặt video để làm mờ chỗ không thích, hoặc bấm vào bất kỳ Logo / Khung mờ nào đã vẽ để kéo sang chỗ khác, chỉnh cỡ hoặc bấm Delete xoá đi!</div>
 
             <!-- DANH SÁCH LỚP LOGO & VÙNG LÀM MỜ ĐỂ SỬA / XOÁ DỄ DÀNG NẾU GẮN SAI -->
@@ -685,43 +694,60 @@
               <input type="text" id="edBotBannerInput" placeholder="Dòng chữ chạy dưới đáy (tuỳ chọn)" style="margin-top:6px;" />
             </div>
 
-            <!-- 1B. ĐA KHUNG HÌNH, KÍCH CỠ (720p -> 4K) & VIỀN THU NHỎ ĐĂNG YOUTUBE -->
+            <!-- 1B. TỶ LỆ TIKTOK / FACEBOOK / YOUTUBE, BÓP KHÍT TỶ LỆ VIDEO LỚN & VIỀN STUDIO 3D -->
             <div class="subpanel" style="margin-top:12px;border-color:rgba(250,204,92,0.42);">
-              <h4>📐 Đa Khung Hình • Kích Cỡ (720p→4K) • Thiết Kế Viền Xung Quanh Khi Thu Nhỏ Đăng YouTube</h4>
-              <div class="small-note" style="margin-top:4px;color:#fde68a;">Chọn nhanh mẫu khung thu nhỏ đẹp chuẩn đăng YouTube / TikTok (xem trước trực tiếp bên trái):</div>
+              <h4>📐 Chuẩn Tỷ Lệ TikTok • Facebook • YouTube & Tự Bóp Khít Mọi Video Kích Thước Lớn (4K/8K)</h4>
+              <div class="small-note" style="margin-top:4px;color:#fde68a;">Chọn nhanh mẫu chuẩn thuật toán từng nền tảng:</div>
               <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:6px;">
-                <button type="button" class="btn-ghost-sm ed-fpreset" data-fpreset="yt_ambient_80">✨ YT Thu Nhỏ 80% + Nền Mờ Bóng 3D</button>
-                <button type="button" class="btn-ghost-sm ed-fpreset" data-fpreset="yt_gold_76">🏆 YT Khung Rạp Vàng 76%</button>
-                <button type="button" class="btn-ghost-sm ed-fpreset" data-fpreset="yt_news_78">📺 YT Bản Tin / Review 78%</button>
-                <button type="button" class="btn-ghost-sm ed-fpreset" data-fpreset="yt_neon_80">🌃 YT Neon Cyber 80%</button>
-                <button type="button" class="btn-ghost-sm ed-fpreset" data-fpreset="tt_card_88">📱 TikTok 9:16 Bo Góc 88%</button>
-                <button type="button" class="btn-ghost-sm ed-fpreset" data-fpreset="sq_1_1">🟦 Vuông 1:1</button>
-                <button type="button" class="btn-ghost-sm ed-fpreset" data-fpreset="reset_100" style="color:#93c5fd;">🔄 Đầy Khung 100%</button>
+                <button type="button" class="btn-ghost-sm ed-fpreset" data-fpreset="tt_crop_viral">🎵 TikTok 9:16 Tràn Màn + Xu Hướng</button>
+                <button type="button" class="btn-ghost-sm ed-fpreset" data-fpreset="tt_stretch">🎵 TikTok 9:16 Bóp Khít 100%</button>
+                <button type="button" class="btn-ghost-sm ed-fpreset" data-fpreset="tt_card_88">🎵 TikTok 9:16 Thẻ Bo Góc 88%</button>
+                <button type="button" class="btn-ghost-sm ed-fpreset" data-fpreset="fb_4_5">📘 FB Bảng Tin 4:5 (Ăn Đề Xuất)</button>
+                <button type="button" class="btn-ghost-sm ed-fpreset" data-fpreset="fb_9_16">📘 FB Reels / Story 9:16</button>
+                <button type="button" class="btn-ghost-sm ed-fpreset" data-fpreset="sq_1_1">📘 FB / IG Vuông 1:1</button>
+                <button type="button" class="btn-ghost-sm ed-fpreset" data-fpreset="yt_gold_76">🏆 YT Thu Nhỏ 76% Viền Vàng</button>
+                <button type="button" class="btn-ghost-sm ed-fpreset" data-fpreset="yt_ambient_80">✨ YT Thu Nhỏ 80% Nền Mờ</button>
+                <button type="button" class="btn-ghost-sm ed-fpreset" data-fpreset="yt_news_78">📺 YT Bản Tin 78%</button>
+                <button type="button" class="btn-ghost-sm ed-fpreset" data-fpreset="reset_100" style="color:#93c5fd;">🔄 Về Gốc 100%</button>
               </div>
 
               <div class="grid-2-gap" style="margin-top:10px;">
                 <div class="form-group">
-                  <label class="field-label">1. Tỷ lệ Khung Hình Đích</label>
+                  <label class="field-label">1. Tỷ lệ Khung Hình Chuẩn Nền Tảng</label>
                   <select id="edAspectSelect">
                     <option value="original">📐 Giữ nguyên tỷ lệ gốc</option>
-                    <option value="16:9">🖥️ 16:9 Ngang Chuẩn Đăng YouTube / TV</option>
-                    <option value="9:16">📱 9:16 Dọc TikTok / Shorts / Reels</option>
-                    <option value="1:1">🟦 1:1 Vuông Facebook / Instagram</option>
-                    <option value="4:5">📲 4:5 Chân Dung FB / IG Quảng Cáo</option>
-                    <option value="4:3">📺 4:3 Cổ Điển / iPad</option>
-                    <option value="3:4">📕 3:4 Tiểu Hồng Thư (Xiaohongshu)</option>
-                    <option value="21:9">🎬 21:9 Điện Ảnh Màn Rộng CinemaScope</option>
+                    <option value="tiktok_9_16">🎵 TikTok / Shorts Chuẩn Dọc 9:16 (1080×1920)</option>
+                    <option value="fb_reels_9_16">📘 Facebook Reels / Story Dọc 9:16 (1080×1920)</option>
+                    <option value="fb_feed_4_5">📘 Facebook Bảng Tin Dọc 4:5 (1080×1350 — Tối ưu Mobile)</option>
+                    <option value="fb_ad_2_3">📘 Facebook Quảng Cáo / Story 2:3 (1080×1620)</option>
+                    <option value="fb_square_1_1">📘 Facebook / Instagram Vuông 1:1 (1080×1080)</option>
+                    <option value="fb_watch_16_9">📘 Facebook Watch / Fanpage Ngang 16:9 (1920×1080)</option>
+                    <option value="16:9">▶️ YouTube Chuẩn Ngang 16:9 (1920×1080 / 2K / 4K)</option>
+                    <option value="9:16">📱 Dọc 9:16 Đa Năng</option>
+                    <option value="1:1">🟦 Vuông 1:1</option>
+                    <option value="4:5">📲 Chân Dung 4:5</option>
+                    <option value="4:3">📺 Cổ Điển 4:3 (1440×1080)</option>
+                    <option value="3:4">📕 Tiểu Hồng Thư 3:4 (1080×1440)</option>
+                    <option value="21:9">🎬 Điện Ảnh Màn Rộng 21:9</option>
                     <option value="custom">⚙️ Tự nhập Kích cỡ Rộng × Cao (px)</option>
                   </select>
                 </div>
                 <div class="form-group">
-                  <label class="field-label">2. Độ phân giải / Kích cỡ xuất</label>
+                  <label class="field-label">2. Cách Ép / Bóp Video Cỡ Lớn Vào Tỷ Lệ Đã Chọn</label>
+                  <select id="edFitModeSelect">
+                    <option value="contain_frame" selected>✨ Thu gọn trọn hình vào khung + Nền mờ / Viền 3D (Không mất hình)</option>
+                    <option value="stretch_exact">↔️ Tự bóp / ép khít 100% đúng tỷ lệ cài đặt (0 viền, 0 mất góc!)</option>
+                    <option value="crop_fill">🔍 Phóng tràn lấp kín khung tỷ lệ mới (Cắt giữa tự động)</option>
+                  </select>
+                </div>
+                <div class="form-group" style="grid-column:1/-1;">
+                  <label class="field-label">3. Độ phân giải / Kích cỡ xuất (Video gốc to 4K/8K tự động nén mượt về đúng chuẩn này)</label>
                   <select id="edOutResSelect">
-                    <option value="auto" selected>⚡ Tự động giữ nét gốc (Chuẩn HD/FHD)</option>
-                    <option value="720p">HD 720p (Nhẹ, xuất cực nhanh)</option>
-                    <option value="1080p">💎 Full HD 1080p (Chuẩn sắc nét YT / TikTok)</option>
-                    <option value="1440p">🔥 2K QHD 1440p (Mở codec VP9 nét cao trên YT)</option>
-                    <option value="2160p">🏆 4K Ultra HD 2160p (Siêu nét TV / YouTube 4K)</option>
+                    <option value="auto" selected>⚡ Chuẩn Full HD 1080p Sắc Nét (Khuyên dùng cho TikTok / FB / YT)</option>
+                    <option value="720p">HD 720p (Nhẹ, xuất siêu nhanh)</option>
+                    <option value="1080p">💎 Full HD 1080p (Chuẩn nét cao 60fps/30fps)</option>
+                    <option value="1440p">🔥 2K QHD 1440p (Mở codec VP9 nét căng trên YouTube)</option>
+                    <option value="2160p">🏆 4K Ultra HD 2160p</option>
                   </select>
                 </div>
               </div>
@@ -885,9 +911,14 @@
               </details>
             </div>
 
-            <!-- 3. ĐỔI NHẠC / THAY GIỌNG TTS / TẮT TIẾNG GỐC -->
-            <div class="subpanel" style="margin-top:12px;">
-              <h4>🎵 Đổi Nhạc Mới • Ghép Giọng TTS • Hoặc Tắt Tiếng Gốc</h4>
+            <!-- 3. TÁCH XOÁ GIỌNG GỐC, KHIÊN CHỐNG BẢN QUYỀN & ĐỔI NHẠC / GHÉP GIỌNG MỚI -->
+            <div class="subpanel" style="margin-top:12px;border-color:rgba(52,211,153,0.4);">
+              <h4>🛡️ Tách Xoá Giọng Nói Gốc • Khiên Lách Bản Quyền • Ghép Giọng Mới & Đẩy Xu Hướng</h4>
+              <div class="checkbox-stack" style="margin-top:8px;padding:8px 10px;border-radius:9px;background:rgba(16,185,129,0.09);border:1px solid rgba(52,211,153,0.28);">
+                <label class="check-item"><input type="checkbox" id="edStripVocalsCheck" /><span>🔇 <strong>Xoá bỏ Giọng nói gốc</strong> — Giữ lại Nhạc nền / Tiếng động hiện trường (để ghép Giọng mới / Sub mới không trùng giọng cũ!)</span></label>
+                <label class="check-item"><input type="checkbox" id="edAntiCopyrightCheck" /><span>🛡️ <strong>Bật Khiên Lách Bản Quyền Kép</strong> (Đổi nhịp vi mô 1.04x + Lệch tần âm chống Content ID + Xoá sạch Metadata gốc)</span></label>
+                <label class="check-item"><input type="checkbox" id="edViralBarCheck" /><span>⚡ <strong>Thanh Tiến Trình Vàng Chạy Ngang Đáy</strong> (Giữ chân khán giả xem hết 100% video — tăng mạnh điểm đề xuất FYP/Reels!)</span></label>
+              </div>
               <div class="form-group" style="margin-top:8px;">
                 <label class="field-label">Chế độ âm thanh đầu ra</label>
                 <select id="edAudioModeSelect">
@@ -953,6 +984,62 @@
             <button type="button" class="btn-back-nav" id="edRollbackBtn">⏪ Quay Lại Sửa Bản Trước (Nếu chưa ưng)</button>
           </div>
           <video id="edResultVideo" controls playsinline class="hidden" style="width:100%;max-height:460px;margin-top:12px;border-radius:12px;background:#000;"></video>
+        </div>
+
+        <!-- BẢNG CỐ VẤN ĐẨY XU HƯỚNG, ĂN ĐỀ XUẤT & KỊCH BẢN HOOK 3 GIÂY ĐẦU -->
+        <div class="subpanel" id="viralAdvisorPanel" style="margin-top:18px;border-color:rgba(244,63,94,0.45);">
+          <div class="dl-hero-head">
+            <div>
+              <h3>🔥 Trợ Lý Đẩy Xu Hướng, Ăn Đề Xuất Thuật Toán & Tránh Đánh Bản Quyền (TikTok • Facebook • YouTube)</h3>
+              <p class="field-hint">Tự động chấm điểm thuật toán video hiện tại, sinh <strong>5 câu mở đầu Hook 3 giây đầu giữ chân người xem</strong> (1 chạm đưa sang đọc lồng tiếng + gắn Sub mới!), bộ Tiêu đề, Hashtag chuẩn ngách & Khung giờ vàng đăng bài!</p>
+            </div>
+          </div>
+          <div class="quick-row-4" style="margin-top:10px;">
+            <div class="form-group" style="grid-column:span 2;">
+              <label class="field-label">Chủ đề / Nội dung chính của Video</label>
+              <input type="text" id="viralTopicInput" placeholder="VD: Khám phá hành tinh kỳ lạ trong Hệ Mặt Trời / Review cảnh phim..." />
+            </div>
+            <div class="form-group">
+              <label class="field-label">Ngách nội dung</label>
+              <select id="viralNicheSelect">
+                <option value="tin_tuc_kham_pha" selected>🌍 Khám Phá / Tin Tức / Kiến Thức</option>
+                <option value="review_phim">🎬 Review Phim / Tóm Tắt Phim</option>
+                <option value="hai_giaitri">😂 Hài Hước / Giải Trí</option>
+                <option value="ban_hang_affiliate">🛒 Bán Hàng / Review Sản Phẩm</option>
+                <option value="story_tam_su">💭 Tâm Sự / Chữa Lành / Podcast</option>
+              </select>
+            </div>
+            <div class="form-group">
+              <label class="field-label">Nền tảng ưu tiên</label>
+              <select id="viralPlatSelect">
+                <option value="tiktok" selected>🎵 TikTok (Xu Hướng FYP)</option>
+                <option value="facebook">📘 Facebook Reels / Fanpage</option>
+                <option value="youtube">▶️ YouTube Shorts / Video</option>
+                <option value="all">🌐 Cả 3 Nền Tảng</option>
+              </select>
+            </div>
+          </div>
+          <button type="button" class="btn-probe" id="runViralAdvisorBtn" style="margin-top:10px;width:100%;padding:11px;border-color:#fb7185;color:#fecdd3;">
+            🔥 Phân Tích Điểm Ăn Đề Xuất + Tạo 5 Câu Hook 3 Giây Đầu & Bộ Hashtag Lên Xu Hướng Ngay
+          </button>
+
+          <div id="viralResultArea" class="hidden" style="margin-top:12px;">
+            <div id="viralScoresRow" style="display:flex;gap:10px;flex-wrap:wrap;margin-bottom:10px;"></div>
+            <div class="grid-2-gap">
+              <div class="subpanel">
+                <h4>🎯 5 Câu Mở Đầu Hook 3 Giây Giữ Chân (>72% View Rate)</h4>
+                <div id="viralHooksList" style="display:flex;flex-direction:column;gap:7px;margin-top:8px;"></div>
+              </div>
+              <div class="subpanel">
+                <h4>📈 Tiêu Đề Kích Thích Click, Hashtag Chuẩn Ngách & Giờ Vàng</h4>
+                <div id="viralMetaBox" style="display:flex;flex-direction:column;gap:8px;margin-top:8px;font-size:12.8px;"></div>
+              </div>
+            </div>
+            <div class="subpanel" style="margin-top:10px;">
+              <h4>🛡️ Kiểm Định Kỹ Thuật Đề Xuất & Bí Kíp Lách Bản Quyền An Toàn</h4>
+              <div id="viralChecklistBox" style="display:flex;flex-direction:column;gap:6px;margin-top:8px;font-size:12.6px;"></div>
+            </div>
+          </div>
         </div>
       </section>
     </div>
@@ -1460,6 +1547,6 @@
     </div>
   </main>
 
-  <script src="/app.js?v=6.4"></script>
+  <script src="/app.js?v=6.5"></script>
 </body>
 </html>

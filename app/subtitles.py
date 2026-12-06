@@ -273,10 +273,17 @@ def _build_video_filter_complex(options: JobOptions, ass_file: Optional[Path]) -
         "16:9_blur": (1920, 1080),
         "1:1_blur": (1080, 1080),
         "4:5_blur": (1080, 1350),
+        "2:3_blur": (1080, 1620),
         "4:3_blur": (1440, 1080),
         "21:9_blur": (1920, 822),
     }
-    if options.target_aspect == "16:9_yt_inset":
+    if options.target_aspect == "9:16_crop":
+        chain.append(f"{cur}scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920,setsar=1[vreframe]")
+        cur = "[vreframe]"
+    elif options.target_aspect == "9:16_stretch":
+        chain.append(f"{cur}scale=1080:1920,setsar=1[vreframe]")
+        cur = "[vreframe]"
+    elif options.target_aspect == "16:9_yt_inset":
         tw, th, vw, vh = 1920, 1080, 1536, 864
         chain.append(
             f"{cur}split[vbg0][vfg0];"
@@ -310,10 +317,10 @@ def _build_video_filter_complex(options: JobOptions, ass_file: Optional[Path]) -
             if MAC_UNICODE_FONT_FILE.exists()
             else f"ass={ass_file.name}"
         )
-        chain.append(f"{cur}{ass_expr},scale=trunc(iw/2)*2:trunc(ih/2)*2[vout]")
+        chain.append(f"{cur}{ass_expr},scale=trunc(iw/2)*2:trunc(ih/2)*2,setsar=1[vout]")
         cur = "[vout]"
     else:
-        chain.append(f"{cur}scale=trunc(iw/2)*2:trunc(ih/2)*2[vout]")
+        chain.append(f"{cur}scale=trunc(iw/2)*2:trunc(ih/2)*2,setsar=1[vout]")
 
     return ";".join(chain)
 

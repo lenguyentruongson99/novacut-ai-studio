@@ -103,6 +103,8 @@ from .video_editor import (
     extract_video_mp3,
 )
 from .video_narrator import NARRATOR_DIR, VideoNarrateRequest, narrator_manager
+from .viral_advisor import ViralBlueprintRequest, generate_viral_blueprint
+from .vocal_separator import separate_media_vocals
 
 app = FastAPI(
     title="NovaCut AI Studio — Tải 4K • Dịch Lồng Tiếng • Giọng TTS • Edit Logo/Làm Mờ • Tạo Phim AI",
@@ -644,6 +646,25 @@ async def api_editor_extract_mp3(req: QuickToolRequest):
         raise HTTPException(status_code=404, detail="Hãy chọn 1 video từ Kho Tệp hoặc Máy Mac trước khi tách nhạc MP3.")
     saved = await asyncio.to_thread(extract_video_mp3, vp)
     return {"saved_path": str(saved), "name": saved.name}
+
+
+@app.post("/api/editor/separate-vocals")
+async def api_editor_separate_vocals(req: QuickToolRequest):
+    vp = Path(req.video_path).expanduser().resolve()
+    if not vp.exists():
+        raise HTTPException(status_code=404, detail="Hãy chọn 1 video trước khi tách giọng nói gốc.")
+    try:
+        return await asyncio.to_thread(separate_media_vocals, vp, True, True)
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@app.post("/api/viral/blueprint")
+async def api_viral_blueprint(req: ViralBlueprintRequest):
+    try:
+        return await asyncio.to_thread(generate_viral_blueprint, req)
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
 
 
 # ==============================================================================

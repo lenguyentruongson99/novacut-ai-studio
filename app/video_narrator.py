@@ -16,6 +16,7 @@ from .downloader import download_universal_media
 from .media_utils import ffmpeg_has_encoder, get_media_info, run_cmd, run_ffmpeg_with_progress
 from .storage_manager import save_to_output_folder
 from .tts_studio import _fmt_srt_ts, _pick_gender_voice, _synth_bgm_block
+from .vocal_separator import _stft_separate_block
 
 NARRATOR_DIR = WORKSPACE_DIR / "narrator_jobs"
 NARRATOR_DIR.mkdir(parents=True, exist_ok=True)
@@ -45,17 +46,28 @@ class VideoNarrateRequest(BaseModel):
     sub_font_size: int = Field(default=24, ge=14, le=46)
     sub_margin_v_pct: int = Field(default=14, ge=4, le=48)
 
-    # Audio & Visual Styling
-    orig_audio_mode: Literal["duck", "mute_orig", "bgm_warm", "bgm_cinematic", "bgm_upbeat"] = "duck"
+    # Audio & Visual Styling (including Original Voice Stripping & Anti-Copyright!)
+    orig_audio_mode: Literal[
+        "duck",
+        "strip_vocal_keep_bgm",
+        "mute_orig",
+        "bgm_warm",
+        "bgm_cinematic",
+        "bgm_upbeat",
+    ] = "strip_vocal_keep_bgm"
+    anti_copyright_shield: bool = True
     orig_duck_vol: float = Field(default=0.16, ge=0.0, le=1.0)
     voice_vol: float = Field(default=1.15, ge=0.5, le=2.0)
     aspect_mode: Literal[
         "original",
         "9:16_blur",
+        "9:16_crop",
+        "9:16_stretch",
         "16:9_blur",
         "16:9_yt_inset",
         "1:1_blur",
         "4:5_blur",
+        "2:3_blur",
         "21:9_blur",
     ] = "original"
     color_preset: str = "none"
@@ -417,7 +429,7 @@ class VideoNarratorManager:
 
                 # Mix background audio (ducked original video audio OR synthetic BGM OR clean voice)
                 bg_stereo = np.zeros((total_frames, 2), dtype=np.float32)
-                if req.orig_audio_mode == "duck" and has_orig_audio:
+                if req.orig_audio_mode in ("duck", "strip_vocal_keep_bgm") and has_orig_audio:
                     orig_a_wav = jdir / "orig_44k.wav"
                     spd_af = f",atempo={max(0.5, min(2.0, video_speed)):.4f}" if abs(video_speed - 1.0) > 0.02 else ""
                     lp_args = ["-stream_loop", "-1"] if loop_video else []
@@ -426,12 +438,16 @@ class VideoNarratorManager:
                         "-vn", "-af", f"aresample={SAMPLE_RATE}{spd_af}", "-ac", "2", "-acodec", "pcm_s16le", str(orig_a_wav),
                     ])
                     oa, _ = sf.read(str(orig_a_wav), dtype="float32", always_2d=True)
+                    if req.orig_audio_mode == "strip_vocal_keep_bgm":
+                        oa, _ = _stft_separate_block(oa, SAMPLE_RATE)
                     use_n = min(total_frames, oa.shape[0])
-                    gain_env = np.full(use_n, 0.78, dtype=np.float32)
+                    base_idle = 0.65 if req.orig_audio_mode == "strip_vocal_keep_bgm" else 0.78
+                    duck_lv = max(float(req.orig_duck_vol), 0.28) if req.orig_audio_mode == "strip_vocal_keep_bgm" else float(req.orig_duck_vol)
+                    gain_env = np.full(use_n, base_idle, dtype=np.float32)
                     for ts_0, ts_1, _ in timed_subs:
                         i0 = max(0, int((ts_0 - 0.12) * SAMPLE_RATE))
                         i1 = min(use_n, int((ts_1 + 0.18) * SAMPLE_RATE))
-                        gain_env[i0:i1] = float(req.orig_duck_vol)
+                        gain_env[i0:i1] = duck_lv
                     sm = int(0.15 * SAMPLE_RATE)
                     if use_n > sm > 4:
                         win = np.hanning(sm).astype(np.float32)
@@ -451,10 +467,13 @@ class VideoNarratorManager:
 
                 nar_dims = {
                     "9:16_blur": (1080, 1920),
+                    "9:16_crop": (1080, 1920),
+                    "9:16_stretch": (1080, 1920),
                     "16:9_blur": (1920, 1080),
                     "16:9_yt_inset": (1920, 1080),
                     "1:1_blur": (1080, 1080),
                     "4:5_blur": (1080, 1350),
+                    "2:3_blur": (1080, 1620),
                     "21:9_blur": (1920, 822),
                 }
                 out_w, out_h = nar_dims.get(req.aspect_mode, (orig_w, orig_h))
@@ -479,9 +498,16 @@ class VideoNarratorManager:
                 "16:9_blur": (1920, 1080),
                 "1:1_blur": (1080, 1080),
                 "4:5_blur": (1080, 1350),
+                "2:3_blur": (1080, 1620),
                 "21:9_blur": (1920, 822),
             }
-            if req.aspect_mode == "16:9_yt_inset":
+            if req.aspect_mode == "9:16_crop":
+                fc_parts.append(f"{v_cur}scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920,setsar=1[vref]")
+                v_cur = "[vref]"
+            elif req.aspect_mode == "9:16_stretch":
+                fc_parts.append(f"{v_cur}scale=1080:1920,setsar=1[vref]")
+                v_cur = "[vref]"
+            elif req.aspect_mode == "16:9_yt_inset":
                 tw, th, vw, vh = 1920, 1080, 1536, 864
                 fc_parts.append(
                     f"{v_cur}split[va][vb];"
@@ -520,7 +546,7 @@ class VideoNarratorManager:
                 fc_parts.append(f"{v_cur}{ass_expr}[vsub]")
                 v_cur = "[vsub]"
 
-            fc_parts.append(f"{v_cur}scale=trunc(iw/2)*2:trunc(ih/2)*2,format=yuv420p[vout]")
+            fc_parts.append(f"{v_cur}scale=trunc(iw/2)*2:trunc(ih/2)*2,setsar=1,format=yuv420p[vout]")
 
             out_mp4 = jdir / "narrated.mp4"
             enc = "h264_videotoolbox" if ffmpeg_has_encoder("h264_videotoolbox") else "libx264"
@@ -532,6 +558,7 @@ class VideoNarratorManager:
                 "-i", str(master_wav),
                 "-filter_complex", ";".join(fc_parts),
                 "-map", "[vout]", "-map", "1:a:0",
+                "-map_metadata", "-1",
                 "-t", f"{target_out_dur:.3f}",
                 "-c:v", enc, "-pix_fmt", "yuv420p", "-tag:v", "avc1",
             ]

@@ -10,10 +10,13 @@ VoiceModeType = Literal["single", "auto_gender", "alternating"]
 TargetAspectType = Literal[
     "original",
     "9:16_blur",
+    "9:16_crop",
+    "9:16_stretch",
     "16:9_blur",
     "16:9_yt_inset",
     "1:1_blur",
     "4:5_blur",
+    "2:3_blur",
     "4:3_blur",
     "21:9_blur",
 ]
@@ -182,16 +185,24 @@ class VideoEditOptions(BaseModel):
         "original",
         "16:9",
         "16:9_blur",
+        "fb_watch_16_9",
         "9:16",
         "9:16_blur",
+        "tiktok_9_16",
+        "fb_reels_9_16",
         "1:1",
         "1:1_blur",
+        "fb_square_1_1",
         "4:5",
+        "fb_feed_4_5",
+        "2:3",
+        "fb_ad_2_3",
         "4:3",
         "3:4",
         "21:9",
         "custom",
     ] = "original"
+    aspect_fit_mode: Literal["contain_frame", "crop_fill", "stretch_exact"] = "contain_frame"
     output_res: Literal["auto", "720p", "1080p", "1440p", "2160p"] = "auto"
     custom_width: int = Field(default=1920, ge=256, le=3840)
     custom_height: int = Field(default=1080, ge=256, le=3840)
@@ -227,6 +238,11 @@ class VideoEditOptions(BaseModel):
     vignette: bool = False
     fade_in_out: bool = False
     loudnorm: bool = False
+
+    # Anti-Copyright Shield, Vocal Removal & Viral Retention Boosters
+    strip_orig_vocals: bool = False
+    anti_copyright_shield: bool = False
+    viral_progress_bar: bool = False
 
     # Custom Burned-in Subtitles / SRT inside Editor with Vertical Alignment
     custom_srt_text: str = ""

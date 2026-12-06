@@ -7,6 +7,7 @@ import time
 import uuid
 from typing import Callable, Optional
 
+import soundfile as sf
 import yt_dlp
 
 from .config import SUBTITLE_THEMES, SUBTITLE_THEME_MAP, WORKSPACE_DIR, ensure_ffmpeg
@@ -15,6 +16,7 @@ from .frame_designer import build_frame_layout_and_assets
 from .media_utils import ffmpeg_has_encoder, get_media_info, run_cmd, run_ffmpeg_with_progress
 from .schemas import EditJobStatus, EraseRegion, LogoLayerItem, VideoEditOptions
 from .storage_manager import save_to_output_folder
+from .vocal_separator import _stft_separate_block
 
 EDITS_DIR = WORKSPACE_DIR / "edits"
 EDITS_DIR.mkdir(parents=True, exist_ok=True)
@@ -205,9 +207,13 @@ def _has_any_visual_change(opts: VideoEditOptions, has_logos: bool, has_bg_img: 
             opts.mirror_flip,
             opts.vertical_flip,
             opts.aspect_mode != "original",
+            opts.aspect_fit_mode != "contain_frame",
             opts.output_res != "auto",
             opts.video_scale_pct < 100,
             opts.corner_radius > 0,
+            opts.strip_orig_vocals,
+            opts.anti_copyright_shield,
+            opts.viral_progress_bar,
             bool(opts.frame_top_text.strip()),
             bool(opts.frame_bottom_text.strip()),
             opts.color_preset != "none",
@@ -256,7 +262,12 @@ def process_video_edit(
         trimmed_dur = t_end - (t_start or 0.0)
     elif t_start is not None and t_start > 0 and orig_dur > t_start:
         trimmed_dur = orig_dur - t_start
-    expected_out_dur = max(0.5, trimmed_dur / max(0.5, float(opts.speed)))
+
+    eff_speed = float(opts.speed)
+    if opts.anti_copyright_shield and abs(eff_speed - 1.0) <= 0.015:
+        eff_speed = 1.04  # Imperceptible 4% cadence shift breaks visual scene-cut timeline hash!
+
+    expected_out_dur = max(0.5, trimmed_dur / max(0.5, eff_speed))
 
     trim_args_in: list[str] = ["-ss", f"{t_start:.2f}"] if (t_start is not None and t_start > 0) else []
     trim_args_out: list[str] = (
@@ -410,6 +421,30 @@ def process_video_edit(
         bgm_ss = ["-ss", f"{opts.bgm_offset_sec:.2f}"] if opts.bgm_offset_sec > 0 else []
         extra_inputs += ["-stream_loop", "-1", *bgm_ss, "-i", str(bgm_audio)]
 
+    # Optional: Strip Original Human Vocals while preserving background SFX/Music!
+    stripped_orig_idx: Optional[int] = None
+    if opts.strip_orig_vocals and has_orig_audio and opts.audio_mode in ("keep_orig", "mix_music"):
+        if progress_cb:
+            progress_cb(8, "Đang tách xoá giọng nói gốc giữ lại nhạc nền / tiếng động...")
+        raw_wav = work_dir / "orig_for_strip.wav"
+        clean_wav = work_dir / "orig_vocal_stripped.wav"
+        run_cmd([
+            ffmpeg, "-y", "-threads", "0", *trim_args_in, "-i", str(input_video), *trim_args_out,
+            "-vn", "-ar", "44100", "-ac", "2", "-acodec", "pcm_s16le", str(raw_wav),
+        ])
+        with sf.SoundFile(str(raw_wav), "r") as f_in, \
+             sf.SoundFile(str(clean_wav), "w", samplerate=44100, channels=2, subtype="PCM_16") as f_out:
+            while True:
+                blk = f_in.read(44100 * 60, dtype="float32", always_2d=True)
+                if blk.shape[0] == 0:
+                    break
+                bgm_blk, _ = _stft_separate_block(blk, 44100)
+                f_out.write(bgm_blk)
+        raw_wav.unlink(missing_ok=True)
+        stripped_orig_idx = next_input_idx
+        next_input_idx += 1
+        extra_inputs += ["-i", str(clean_wav)]
+
     # 4. Pro Color Presets + Fine-Grained Sliders FIRST so Brand Logos keep their true brand colors!
     preset_filters = {
         "bw_classic": "hue=s=0,eq=contrast=1.08:brightness=0.01",
@@ -434,6 +469,10 @@ def process_video_edit(
         fc.append(
             f"{v_cur}eq=brightness={opts.brightness:.3f}:contrast={opts.contrast:.3f}:saturation={opts.saturation:.3f}{vn}"
         )
+        v_cur = vn
+    elif opts.anti_copyright_shield and opts.color_preset == "none":
+        vn = _next_v()
+        fc.append(f"{v_cur}eq=brightness=0.008:contrast=1.035:saturation=1.065{vn}")
         v_cur = vn
 
     if opts.warmth != 0:
@@ -477,12 +516,13 @@ def process_video_edit(
         v_cur = vn
         cur_h = new_h
 
-    # 7. Multi-Aspect Ratio, Multi-Resolution (720p..4K) & YouTube Shrunk-Video Surround Frame Studio!
+    # 7. Multi-Aspect Ratio (TikTok/FB/YT), Auto-Squeeze Fit & YouTube Shrunk-Video Surround Frame Studio!
     plan = build_frame_layout_and_assets(
         work_dir=work_dir,
         src_w=cur_w,
         src_h=cur_h,
         aspect_mode=opts.aspect_mode,
+        aspect_fit_mode=opts.aspect_fit_mode,
         output_res=opts.output_res,
         custom_w=opts.custom_width,
         custom_h=opts.custom_height,
@@ -497,6 +537,11 @@ def process_video_edit(
         custom_bg_image=bg_image,
     )
 
+    def _fit_scale_chain(in_lbl: str, tw: int, th: int) -> str:
+        if plan.fit_mode == "crop_fill":
+            return f"{in_lbl}scale={tw}:{th}:force_original_aspect_ratio=increase:flags=lanczos,crop={tw}:{th},setsar=1"
+        return f"{in_lbl}scale={tw}:{th}:flags=lanczos,setsar=1"
+
     if plan.needs_framing:
         if (
             plan.vid_w == plan.out_w
@@ -505,7 +550,7 @@ def process_video_edit(
             and plan.mask_png is None
         ):
             vn = _next_v()
-            fc.append(f"{v_cur}scale={plan.out_w}:{plan.out_h}:flags=lanczos{vn}")
+            fc.append(f"{_fit_scale_chain(v_cur, plan.out_w, plan.out_h)}{vn}")
             v_cur = vn
             cur_w, cur_h = plan.out_w, plan.out_h
         else:
@@ -558,13 +603,13 @@ def process_video_edit(
             if mask_idx is not None:
                 vfg0, vms, vfg = _next_v(), _next_v(), _next_v()
                 fc.append(
-                    f"{v_vid_in}scale={plan.vid_w}:{plan.vid_h}:flags=lanczos,format=rgba{vfg0};"
+                    f"{_fit_scale_chain(v_vid_in, plan.vid_w, plan.vid_h)},format=rgba{vfg0};"
                     f"[{mask_idx}:v]format=gray,loop=-1:size=1:start=0{vms};"
                     f"{vfg0}{vms}alphamerge{vfg}"
                 )
             else:
                 vfg = _next_v()
-                fc.append(f"{v_vid_in}scale={plan.vid_w}:{plan.vid_h}:flags=lanczos{vfg}")
+                fc.append(f"{_fit_scale_chain(v_vid_in, plan.vid_w, plan.vid_h)}{vfg}")
 
             vcomp = _next_v()
             fc.append(f"{v_bg_lbl}{vfg}overlay={plan.vid_x}:{plan.vid_y}:shortest=1:format=auto{vcomp}")
@@ -601,11 +646,20 @@ def process_video_edit(
         fc.append(f"{v_cur}{ass_expr}{vn}")
         v_cur = vn
 
-    # 9. Playback Speed & Optional Smooth Fade-In / Fade-Out
-    if abs(opts.speed - 1.0) > 0.02:
-        pts = 1.0 / opts.speed
+    # 9. Playback Speed, Viral Retention Progress Bar & Smooth Fade-In / Fade-Out
+    if abs(eff_speed - 1.0) > 0.015:
+        pts = 1.0 / eff_speed
         vn = _next_v()
         fc.append(f"{v_cur}setpts={pts:.5f}*PTS{vn}")
+        v_cur = vn
+
+    if opts.viral_progress_bar and expected_out_dur > 1.5:
+        bar_h = max(6, int(round(cur_h * 0.0055)))
+        vpbar, vn = _next_v(), _next_v()
+        fc.append(
+            f"color=c=0xfacc15@0.94:s={cur_w}x{bar_h}:d={expected_out_dur:.3f}{vpbar};"
+            f"{v_cur}{vpbar}overlay=x='-W+W*t/{expected_out_dur:.3f}':y=H-{bar_h}:shortest=1{vn}"
+        )
         v_cur = vn
 
     if opts.fade_in_out and expected_out_dur > 2.0:
@@ -615,11 +669,13 @@ def process_video_edit(
         fc.append(f"{v_cur}fade=t=in:st=0:d={fd_dur:.2f},fade=t=out:st={fo_st:.2f}:d={fd_dur:.2f}{vn}")
         v_cur = vn
 
-    fc.append(f"{v_cur}scale=trunc(iw/2)*2:trunc(ih/2)*2,format=yuv420p[vfinal]")
+    fc.append(f"{v_cur}scale=trunc(iw/2)*2:trunc(ih/2)*2,setsar=1,format=yuv420p[vfinal]")
 
-    # 10. Audio Mixing / Music Replacement / Mute / Loudnorm
+    # 10. Audio Mixing / Vocal Removal / Anti-Copyright Shield / Loudnorm
     has_out_audio = False
-    a_tail = ",loudnorm=I=-16:TP=-1.5:LRA=11" if opts.loudnorm else ""
+    orig_a_lbl = f"[{stripped_orig_idx}:a]" if stripped_orig_idx is not None else "[0:a]"
+    anti_cid_af = ",asetrate=44100*1.021,aresample=44100,atempo=0.97943" if opts.anti_copyright_shield else ""
+    a_tail = ",loudnorm=I=-15:TP=-1.5:LRA=11" if (opts.loudnorm or opts.anti_copyright_shield) else ""
     if opts.fade_in_out and expected_out_dur > 2.0:
         fd_d = min(0.8, expected_out_dur * 0.15)
         a_tail += f",afade=t=in:st=0:d={fd_d:.2f},afade=t=out:st={max(0.2, expected_out_dur - fd_d):.2f}:d={fd_d:.2f}"
@@ -630,10 +686,10 @@ def process_video_edit(
         fc.append(f"[{bgm_input_idx}:a]volume={opts.bgm_vol:.2f}{a_tail}[afinal]")
         has_out_audio = True
     elif opts.audio_mode == "mix_music" and bgm_input_idx is not None and has_orig_audio:
-        if abs(opts.speed - 1.0) > 0.02:
-            fc.append(f"[0:a]atempo={opts.speed:.4f},volume={opts.orig_audio_vol:.2f}[ao]")
+        if abs(eff_speed - 1.0) > 0.015:
+            fc.append(f"{orig_a_lbl}atempo={eff_speed:.4f}{anti_cid_af},volume={opts.orig_audio_vol:.2f}[ao]")
         else:
-            fc.append(f"[0:a]volume={opts.orig_audio_vol:.2f}[ao]")
+            fc.append(f"{orig_a_lbl}volume={opts.orig_audio_vol:.2f}{anti_cid_af}[ao]")
         fc.append(f"[{bgm_input_idx}:a]volume={opts.bgm_vol:.2f}[abgm]")
         fc.append(f"[ao][abgm]amix=inputs=2:duration=first:dropout_transition=2{a_tail}[afinal]")
         has_out_audio = True
@@ -641,10 +697,10 @@ def process_video_edit(
         fc.append(f"[{bgm_input_idx}:a]volume={opts.bgm_vol:.2f}{a_tail}[afinal]")
         has_out_audio = True
     elif has_orig_audio:
-        if abs(opts.speed - 1.0) > 0.02:
-            fc.append(f"[0:a]atempo={opts.speed:.4f},volume={opts.orig_audio_vol:.2f}{a_tail}[afinal]")
+        if abs(eff_speed - 1.0) > 0.015:
+            fc.append(f"{orig_a_lbl}atempo={eff_speed:.4f}{anti_cid_af},volume={opts.orig_audio_vol:.2f}{a_tail}[afinal]")
         else:
-            fc.append(f"[0:a]volume={opts.orig_audio_vol:.2f}{a_tail}[afinal]")
+            fc.append(f"{orig_a_lbl}volume={opts.orig_audio_vol:.2f}{anti_cid_af}{a_tail}[afinal]")
         has_out_audio = True
 
     encoders = ["h264_videotoolbox", "libx264"] if ffmpeg_has_encoder("h264_videotoolbox") else ["libx264"]
@@ -664,6 +720,8 @@ def process_video_edit(
             ";".join(fc),
             "-map",
             "[vfinal]",
+            "-map_metadata",
+            "-1",
         ]
         if has_out_audio:
             cmd += ["-map", "[afinal]", "-c:a", "aac", "-b:a", "192k"]

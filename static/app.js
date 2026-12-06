@@ -1490,6 +1490,7 @@
         cropTop: document.getElementById("edCropTop").value,
         cropBot: document.getElementById("edCropBot").value,
         aspect: document.getElementById("edAspectSelect").value,
+        fitMode: document.getElementById("edFitModeSelect").value,
         outRes: document.getElementById("edOutResSelect").value,
         customW: document.getElementById("edCustomWidthInput").value,
         customH: document.getElementById("edCustomHeightInput").value,
@@ -1510,6 +1511,9 @@
         vignette: document.getElementById("edVignetteCheck").checked,
         fade: document.getElementById("edFadeCheck").checked,
         loudnorm: document.getElementById("edLoudnormCheck").checked,
+        stripVoc: document.getElementById("edStripVocalsCheck").checked,
+        antiCopy: document.getElementById("edAntiCopyrightCheck").checked,
+        viralBar: document.getElementById("edViralBarCheck").checked,
         customSrt: document.getElementById("edCustomSrtInput").value,
         subPos: document.getElementById("edSubPosRange").value,
         subSize: document.getElementById("edSubSizeRange").value,
@@ -1549,6 +1553,7 @@
     document.getElementById("edCropTop").value = snap.cropTop || "0";
     document.getElementById("edCropBot").value = snap.cropBot || "0";
     document.getElementById("edAspectSelect").value = snap.aspect || "original";
+    document.getElementById("edFitModeSelect").value = snap.fitMode || "contain_frame";
     document.getElementById("edOutResSelect").value = snap.outRes || "auto";
     document.getElementById("edCustomWidthInput").value = snap.customW || "1920";
     document.getElementById("edCustomHeightInput").value = snap.customH || "1080";
@@ -1577,6 +1582,9 @@
     document.getElementById("edVignetteCheck").checked = !!snap.vignette;
     document.getElementById("edFadeCheck").checked = !!snap.fade;
     document.getElementById("edLoudnormCheck").checked = !!snap.loudnorm;
+    document.getElementById("edStripVocalsCheck").checked = !!snap.stripVoc;
+    document.getElementById("edAntiCopyrightCheck").checked = !!snap.antiCopy;
+    document.getElementById("edViralBarCheck").checked = !!snap.viralBar;
     document.getElementById("edCustomSrtInput").value = snap.customSrt || "";
     document.getElementById("edSubPosRange").value = snap.subPos || "12";
     document.getElementById("edSubPosLbl").textContent = `${snap.subPos || "12"}%`;
@@ -1680,6 +1688,7 @@
     document.getElementById("edCropTop").value = "0";
     document.getElementById("edCropBot").value = "0";
     document.getElementById("edAspectSelect").value = "original";
+    document.getElementById("edFitModeSelect").value = "contain_frame";
     document.getElementById("edOutResSelect").value = "auto";
     document.getElementById("edVidScaleRange").value = "100";
     document.getElementById("edVidScaleLbl").textContent = "100%";
@@ -1706,6 +1715,9 @@
     document.getElementById("edVignetteCheck").checked = false;
     document.getElementById("edFadeCheck").checked = false;
     document.getElementById("edLoudnormCheck").checked = false;
+    document.getElementById("edStripVocalsCheck").checked = false;
+    document.getElementById("edAntiCopyrightCheck").checked = false;
+    document.getElementById("edViralBarCheck").checked = false;
     document.getElementById("edCustomSrtInput").value = "";
     document.getElementById("edAudioModeSelect").value = "keep_orig";
     updateFlipPreviewUI();
@@ -1830,14 +1842,23 @@
 
     const arCss = {
       "16:9": "16 / 9",
+      fb_watch_16_9: "16 / 9",
       "9:16": "9 / 16",
+      tiktok_9_16: "9 / 16",
+      fb_reels_9_16: "9 / 16",
       "1:1": "1 / 1",
+      fb_square_1_1: "1 / 1",
       "4:5": "4 / 5",
+      fb_feed_4_5: "4 / 5",
+      "2:3": "2 / 3",
+      fb_ad_2_3: "2 / 3",
       "4:3": "4 / 3",
       "3:4": "3 / 4",
       "21:9": "21 / 9",
     };
     wrap.style.aspectRatio = arCss[aspect] || "";
+    const fitMode = document.getElementById("edFitModeSelect").value;
+    edPreviewVideo.style.objectFit = fitMode === "stretch_exact" ? "fill" : fitMode === "crop_fill" ? "cover" : "contain";
 
     const topLbl = document.getElementById("edFrameTopPreviewLbl");
     const botLbl = document.getElementById("edFrameBotPreviewLbl");
@@ -1854,8 +1875,42 @@
     btn.addEventListener("click", () => {
       pushEditorUndo();
       const p = btn.dataset.fpreset;
-      if (p === "yt_ambient_80") {
+      if (p === "tt_crop_viral") {
+        document.getElementById("edAspectSelect").value = "tiktok_9_16";
+        document.getElementById("edFitModeSelect").value = "crop_fill";
+        document.getElementById("edOutResSelect").value = "1080p";
+        document.getElementById("edVidScaleRange").value = "100";
+        document.getElementById("edCornerRange").value = "0";
+        document.getElementById("edViralBarCheck").checked = true;
+        document.getElementById("edAntiCopyrightCheck").checked = true;
+      } else if (p === "tt_stretch") {
+        document.getElementById("edAspectSelect").value = "tiktok_9_16";
+        document.getElementById("edFitModeSelect").value = "stretch_exact";
+        document.getElementById("edOutResSelect").value = "1080p";
+        document.getElementById("edVidScaleRange").value = "100";
+        document.getElementById("edCornerRange").value = "0";
+      } else if (p === "fb_4_5") {
+        document.getElementById("edAspectSelect").value = "fb_feed_4_5";
+        document.getElementById("edFitModeSelect").value = "contain_frame";
+        document.getElementById("edOutResSelect").value = "1080p";
+        document.getElementById("edVidScaleRange").value = "90";
+        document.getElementById("edVidPosSelect").value = "center";
+        document.getElementById("edFrameStyleSelect").value = "ambient_blur";
+        document.getElementById("edBorderStyleSelect").value = "white_glass";
+        document.getElementById("edCornerRange").value = "20";
+        document.getElementById("edViralBarCheck").checked = true;
+      } else if (p === "fb_9_16") {
+        document.getElementById("edAspectSelect").value = "fb_reels_9_16";
+        document.getElementById("edFitModeSelect").value = "contain_frame";
+        document.getElementById("edOutResSelect").value = "1080p";
+        document.getElementById("edVidScaleRange").value = "92";
+        document.getElementById("edVidPosSelect").value = "top_bias";
+        document.getElementById("edFrameStyleSelect").value = "ambient_blur";
+        document.getElementById("edCornerRange").value = "22";
+        document.getElementById("edViralBarCheck").checked = true;
+      } else if (p === "yt_ambient_80") {
         document.getElementById("edAspectSelect").value = "16:9";
+        document.getElementById("edFitModeSelect").value = "contain_frame";
         document.getElementById("edOutResSelect").value = "1080p";
         document.getElementById("edVidScaleRange").value = "80";
         document.getElementById("edVidPosSelect").value = "center";
@@ -1927,7 +1982,7 @@
     });
   });
 
-  ["edAspectSelect", "edOutResSelect", "edVidPosSelect", "edFrameStyleSelect", "edBorderStyleSelect"].forEach((sid) => {
+  ["edAspectSelect", "edFitModeSelect", "edOutResSelect", "edVidPosSelect", "edFrameStyleSelect", "edBorderStyleSelect"].forEach((sid) => {
     document.getElementById(sid).addEventListener("change", () => {
       pushEditorUndo();
       updateFlipPreviewUI();
@@ -2050,7 +2105,7 @@
     });
   });
 
-  ["edVignetteCheck", "edFadeCheck", "edLoudnormCheck"].forEach((cid) => {
+  ["edVignetteCheck", "edFadeCheck", "edLoudnormCheck", "edStripVocalsCheck", "edAntiCopyrightCheck", "edViralBarCheck"].forEach((cid) => {
     document.getElementById(cid).addEventListener("change", () => {
       pushEditorUndo();
       updateLiveVideoFilterPreview();
@@ -2084,6 +2139,56 @@
     }
     return "";
   }
+
+  document.getElementById("edSeparateVocalsBtn").addEventListener("click", async (e) => {
+    const btn = e.target;
+    const orig = btn.textContent;
+    btn.disabled = true;
+    try {
+      const vp = await ensureEditorServerVideoPath();
+      if (!vp) throw new Error("Hãy chọn 1 Video trước khi tách xoá giọng nói gốc!");
+      btn.textContent = "⏳ Đang tách xoá Giọng gốc & giữ Nhạc nền...";
+      const r = await fetch("/api/editor/separate-vocals", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ video_path: vp, timestamp_sec: 0 }),
+      });
+      const d = await r.json();
+      if (!r.ok) throw new Error(parseApiError(d));
+      await refreshVaultData();
+
+      const banner = document.getElementById("edStemResultBanner");
+      banner.classList.remove("hidden");
+      banner.innerHTML = `
+        <div style="font-weight:700;margin-bottom:6px;">✅ Đã tách giọng gốc thành công! Sẵn sàng ghép Giọng mới / Sub mới không lo bản quyền:</div>
+        <div style="display:flex;gap:7px;flex-wrap:wrap;">
+          <button type="button" class="btn-send-tr st-go-nar">🎬 Đưa Video Đã Xoá Giọng Gốc Sang Đọc Lời Mới & Hiện Sub Mới</button>
+          <button type="button" class="btn-ghost-sm st-use-clean">✂️ Nạp Video Không Giọng Gốc Vào Khung Edit Này</button>
+          <button type="button" class="btn-ghost-sm st-open-bgm">📂 Mở Tệp Nhạc Nền Sạch (${d.bgm_name})</button>
+          <button type="button" class="btn-ghost-sm st-open-voc">📂 Mở Tệp Giọng Gốc Riêng (${d.vocals_name})</button>
+        </div>
+      `;
+      banner.querySelector(".st-go-nar").addEventListener("click", () => {
+        if (d.clean_video_path) sendVideoToNarrator(d.clean_video_path, d.clean_video_name);
+      });
+      banner.querySelector(".st-use-clean").addEventListener("click", () => {
+        if (d.clean_video_path) {
+          const stUrl = `/api/storage/stream-abs?path=${encodeURIComponent(d.clean_video_path)}`;
+          ensureOptionInSelect(edVaultVideoSelect, d.clean_video_path, d.clean_video_name, stUrl);
+          loadEditorPreviewFromStream(stUrl, d.clean_video_path, d.clean_video_name);
+        }
+      });
+      banner.querySelector(".st-open-bgm").addEventListener("click", () => revealPathInFinder(d.bgm_mp3_path));
+      banner.querySelector(".st-open-voc").addEventListener("click", () => revealPathInFinder(d.vocals_mp3_path));
+      btn.textContent = "✓ Đã tách sạch Giọng gốc!";
+      setTimeout(() => (btn.textContent = orig), 2500);
+    } catch (err) {
+      btn.textContent = orig;
+      alert(err.message);
+    } finally {
+      btn.disabled = false;
+    }
+  });
 
   document.getElementById("edSnapFrameBtn").addEventListener("click", async (e) => {
     const btn = e.target;
@@ -2141,6 +2246,88 @@
     const vp = await ensureEditorServerVideoPath();
     if (!vp) return alert("Hãy chọn 1 Video trước để đưa sang phòng Đọc & Hiện Sub!");
     sendVideoToNarrator(vp, vp.split("/").pop());
+  });
+
+  // Viral Trend, Hook & Anti-Copyright Advisor
+  document.getElementById("runViralAdvisorBtn").addEventListener("click", async (e) => {
+    const btn = e.target;
+    const orig = btn.textContent;
+    btn.disabled = true;
+    btn.textContent = "⏳ Đang phân tích thuật toán đề xuất & sinh Hook giữ chân 3 giây đầu...";
+    try {
+      const r = await fetch("/api/viral/blueprint", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          topic: document.getElementById("viralTopicInput").value.trim(),
+          niche: document.getElementById("viralNicheSelect").value,
+          platform: document.getElementById("viralPlatSelect").value,
+          video_path: edVaultVideoSelect.value || "",
+        }),
+      });
+      const d = await r.json();
+      if (!r.ok) throw new Error(parseApiError(d));
+
+      document.getElementById("viralResultArea").classList.remove("hidden");
+      document.getElementById("viralScoresRow").innerHTML = `
+        <span class="pill pill-free" style="font-size:13px;padding:6px 12px;">🔥 Điểm Dễ Ăn Đề Xuất: ${d.viral_score}/100</span>
+        <span class="pill pill-tech" style="font-size:13px;padding:6px 12px;">🛡️ Độ An Toàn Bản Quyền: ${d.copyright_safety_score}/100</span>
+        <div class="small-note" style="width:100%;color:#fde68a;">💡 ${d.summary_advice}</div>
+      `;
+
+      const hList = document.getElementById("viralHooksList");
+      hList.innerHTML = "";
+      (d.hooks_3s || []).forEach((hk) => {
+        const row = document.createElement("div");
+        row.className = "layer-row";
+        row.style.flexDirection = "column";
+        row.style.alignItems = "flex-start";
+        row.innerHTML = `
+          <div class="hk-txt" style="font-size:12.8px;color:#f8fafc;margin-bottom:5px;"></div>
+          <div style="display:flex;gap:6px;flex-wrap:wrap;">
+            <button type="button" class="btn-send-tr hk-to-nar" style="padding:3px 9px;font-size:11.5px;">🎙️ Đưa sang Đọc Lồng Tiếng + Sub Mới</button>
+            <button type="button" class="btn-ghost-sm hk-to-top" style="padding:3px 9px;font-size:11.5px;">📌 Gắn làm Tiêu đề nổi trên Video</button>
+          </div>
+        `;
+        row.querySelector(".hk-txt").textContent = `"${hk}"`;
+        row.querySelector(".hk-to-nar").addEventListener("click", () => {
+          const curScript = document.getElementById("narScriptInput").value.trim();
+          document.getElementById("narScriptInput").value = curScript ? `${hk}\n${curScript}` : hk;
+          sendVideoToNarrator(edVaultVideoSelect.value || "", "");
+        });
+        row.querySelector(".hk-to-top").addEventListener("click", () => {
+          pushEditorUndo();
+          document.getElementById("edTopHookInput").value = hk.slice(0, 58);
+          document.getElementById("edTopHookInput").scrollIntoView({ behavior: "smooth", block: "center" });
+        });
+        hList.appendChild(row);
+      });
+
+      const mBox = document.getElementById("viralMetaBox");
+      mBox.innerHTML = `
+        <div><strong>🎵 Tiêu đề TikTok:</strong> ${d.titles_by_platform.tiktok}<br/><span style="color:#38bdf8;">${d.hashtags_by_platform.tiktok}</span></div>
+        <div><strong>📘 Caption Facebook Reels/Page:</strong> ${d.titles_by_platform.facebook}<br/><span style="color:#38bdf8;">${d.hashtags_by_platform.facebook}</span></div>
+        <div><strong>▶️ Tiêu đề YouTube:</strong> ${d.titles_by_platform.youtube}<br/><span style="color:#38bdf8;">${d.hashtags_by_platform.youtube}</span></div>
+        <div style="padding-top:6px;border-top:1px solid rgba(255,255,255,0.08);">
+          <strong>⏰ Khung giờ vàng dễ cắn đề xuất nhất:</strong><br/>
+          ${(d.best_posting_times || []).map((t) => `• ${t}`).join("<br/>")}
+        </div>
+      `;
+
+      const cBox = document.getElementById("viralChecklistBox");
+      cBox.innerHTML =
+        (d.checklist || [])
+          .map((it) => `<div>${it.ok ? "✅" : "⚠️"} <strong>${it.label}:</strong> <span style="color:#cbd5e1;">${it.fix_tip}</span></div>`)
+          .join("") +
+        `<div style="margin-top:6px;padding-top:6px;border-top:1px solid rgba(255,255,255,0.08);color:#a7f3d0;">` +
+        (d.algorithm_secrets || []).join("<br/>") +
+        `</div>`;
+    } catch (err) {
+      alert(err.message);
+    } finally {
+      btn.disabled = false;
+      btn.textContent = orig;
+    }
   });
 
   // Tool mode switching
@@ -2751,6 +2938,7 @@
       mirror_flip: state.edMirror,
       vertical_flip: state.edVertFlip,
       aspect_mode: document.getElementById("edAspectSelect").value,
+      aspect_fit_mode: document.getElementById("edFitModeSelect").value,
       output_res: document.getElementById("edOutResSelect").value,
       custom_width: parseInt(document.getElementById("edCustomWidthInput").value || "1920", 10),
       custom_height: parseInt(document.getElementById("edCustomHeightInput").value || "1080", 10),
@@ -2771,6 +2959,9 @@
       vignette: document.getElementById("edVignetteCheck").checked,
       fade_in_out: document.getElementById("edFadeCheck").checked,
       loudnorm: document.getElementById("edLoudnormCheck").checked,
+      strip_orig_vocals: document.getElementById("edStripVocalsCheck").checked,
+      anti_copyright_shield: document.getElementById("edAntiCopyrightCheck").checked,
+      viral_progress_bar: document.getElementById("edViralBarCheck").checked,
       custom_srt_text: document.getElementById("edCustomSrtInput").value.trim(),
       sub_position_pct: parseInt(document.getElementById("edSubPosRange").value || "12", 10),
       sub_font_size: parseInt(document.getElementById("edSubSizeRange").value || "24", 10),
