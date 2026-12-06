@@ -46,6 +46,16 @@
     ttsUndoStack: [],
     ttsRedoStack: [],
 
+    // Multi-Clip Video Splicer / Cutter / Merger Studio
+    spClips: [],
+    spSelectedId: null,
+    spUndoStack: [],
+    spRedoStack: [],
+    spUploadedBgmPath: "",
+    spPollTimer: null,
+    activeSpJobId: null,
+    spPreviewStopAt: null,
+
     // AI Creator
     aiScenes: [],
     activeProfileId: null,
@@ -184,7 +194,7 @@
     document.querySelectorAll(".ws-pane").forEach((p) => {
       p.classList.toggle("active", p.id === `ws-${ws}`);
     });
-    if (ws === "vault" || ws === "editor" || ws === "livepub" || ws === "translator" || ws === "tts") {
+    if (ws === "vault" || ws === "editor" || ws === "splicer" || ws === "livepub" || ws === "translator" || ws === "tts") {
       refreshVaultData();
     }
     if (ws === "editor") {
@@ -243,6 +253,8 @@
   const narVaultVideoSelect = document.getElementById("narVaultVideoSelect");
   const edVaultVideoSelect = document.getElementById("edVaultVideoSelect");
   const edVaultAudioSelect = document.getElementById("edVaultAudioSelect");
+  const spVaultSelect = document.getElementById("spVaultSelect");
+  const spBgmVaultSelect = document.getElementById("spBgmVaultSelect");
   const liveVideosSelect = document.getElementById("liveVideosSelect");
   const pubVideoSelect = document.getElementById("pubVideoSelect");
 
@@ -277,16 +289,24 @@
       fillVideoSelect(trVaultVideoSelect, "-- Chọn Video từ Kho Tệp Đã Lưu --");
       fillVideoSelect(narVaultVideoSelect, "-- Chọn Video có sẵn trong Kho Tệp --");
       fillVideoSelect(edVaultVideoSelect, "-- Chọn Video từ Kho Tệp Đã Lưu --");
+      if (spVaultSelect) fillVideoSelect(spVaultSelect, "-- Chọn Video đã lưu trong Kho Tệp --");
       fillVideoSelect(pubVideoSelect, "-- Chọn Video cần Đăng Tự Động --");
 
       const prevAud = edVaultAudioSelect.value;
       edVaultAudioSelect.innerHTML = `<option value="">-- Chọn Nhạc / Giọng TTS trong Kho --</option>`;
+      const prevSpAud = spBgmVaultSelect ? spBgmVaultSelect.value : "";
+      if (spBgmVaultSelect) spBgmVaultSelect.innerHTML = `<option value="">-- Hoặc chọn Nhạc / TTS trong Kho --</option>`;
       allAudios.forEach((a) => {
         const opt = document.createElement("option");
         opt.value = a.abs_path;
         opt.textContent = `[${a.subfolder.slice(3)}] ${a.name} (${a.size_mb} MB)`;
         if (a.abs_path === prevAud) opt.selected = true;
         edVaultAudioSelect.appendChild(opt);
+        if (spBgmVaultSelect) {
+          const opt2 = opt.cloneNode(true);
+          if (a.abs_path === prevSpAud) opt2.selected = true;
+          spBgmVaultSelect.appendChild(opt2);
+        }
       });
 
       const prevMulti = new Set(Array.from(liveVideosSelect.selectedOptions).map((o) => o.value));
@@ -371,7 +391,8 @@
           <button type="button" class="btn-save-dl v-mac-dl">💾 Lưu Downloads</button>
           ${
             f.media_type === "video"
-              ? `<button type="button" class="btn-send-tr v-nar">🎬 Đọc & Sub</button>
+              ? `<button type="button" class="btn-send-tr v-splice">🎞️ Cắt Ghép</button>
+                 <button type="button" class="btn-send-tr v-nar">🎬 Đọc & Sub</button>
                  <button type="button" class="btn-send-tr v-tr">🌐 Dịch</button>
                  <button type="button" class="btn-send-tr v-edit">✂️ Edit/Màu/Logo</button>
                  <button type="button" class="btn-send-tr v-live">📡 Phát Live</button>`
@@ -385,6 +406,7 @@
       card.querySelector(".v-reveal").addEventListener("click", () => revealPathInFinder(f.abs_path));
       card.querySelector(".v-mac-dl").addEventListener("click", (ev) => saveToMacDownloads(f.abs_path, ev.target));
       if (f.media_type === "video") {
+        card.querySelector(".v-splice").addEventListener("click", () => sendVideoToSplicer(f.abs_path));
         card.querySelector(".v-nar").addEventListener("click", () => sendVideoToNarrator(f.abs_path, f.name));
         card.querySelector(".v-tr").addEventListener("click", () => sendVideoToTranslator(f.abs_path, f.name));
         card.querySelector(".v-edit").addEventListener("click", () => sendVideoToEditor(f.abs_path, f.stream_url, f.name));
@@ -553,7 +575,8 @@
                 <button type="button" class="btn-ghost-sm dl-finder">📂 Finder</button>
                 ${
                   !it.is_audio_only
-                    ? `<button type="button" class="btn-send-tr dl-to-nar">🎬 Đọc & Sub</button>
+                    ? `<button type="button" class="btn-send-tr dl-to-splice">🎞️ Cắt Ghép</button>
+                       <button type="button" class="btn-send-tr dl-to-nar">🎬 Đọc & Sub</button>
                        <button type="button" class="btn-send-tr dl-to-edit">✂️ Edit/Màu/Logo</button>
                        <button type="button" class="btn-send-tr dl-to-tr">🌐 Dịch / Sub</button>`
                     : ""
@@ -568,6 +591,10 @@
         card.querySelector(".dl-mac-save").addEventListener("click", (ev) => saveToMacDownloads(it.saved_disk_path, ev.target));
         card.querySelector(".dl-finder").addEventListener("click", () => revealPathInFinder(it.saved_disk_path));
         if (!it.is_audio_only) {
+          card.querySelector(".dl-to-splice").addEventListener("click", async () => {
+            await refreshVaultData();
+            sendVideoToSplicer(it.saved_disk_path);
+          });
           card.querySelector(".dl-to-nar").addEventListener("click", async () => {
             await refreshVaultData();
             sendVideoToNarrator(it.saved_disk_path, it.title || "Video đã tải");
@@ -4003,6 +4030,765 @@
       box.appendChild(div);
     });
   }
+
+  // ===========================================================================
+  // ROOM 4: MULTI-CLIP VIDEO CUTTER, PLAYHEAD SPLITTER, MIDDLE CUTOUT & MERGER
+  // ===========================================================================
+  const spPreviewVideo = document.getElementById("spPreviewVideo");
+  const spPreviewImage = document.getElementById("spPreviewImage");
+  const spTimelineStrip = document.getElementById("spTimelineStrip");
+  const spClipsList = document.getElementById("spClipsList");
+  const spSummaryBadge = document.getElementById("spSummaryBadge");
+  const spActiveClipTitle = document.getElementById("spActiveClipTitle");
+  const spPlayheadClock = document.getElementById("spPlayheadClock");
+  const spUndoBtn = document.getElementById("spUndoBtn");
+  const spRedoBtn = document.getElementById("spRedoBtn");
+
+  function fmtSecClock(sec) {
+    const v = Math.max(0, Number(sec) || 0);
+    const m = Math.floor(v / 60);
+    const s = v - m * 60;
+    return `${String(m).padStart(2, "0")}:${s.toFixed(2).padStart(5, "0")}`;
+  }
+
+  function parseFlexibleSecJs(raw, fallback = null) {
+    if (raw === null || raw === undefined) return fallback;
+    if (typeof raw === "number") return Number.isFinite(raw) ? Math.max(0, raw) : fallback;
+    const s = String(raw).trim().replace(",", ".");
+    if (!s || ["end", "het", "đến hết", "den het"].includes(s.toLowerCase())) return fallback;
+    if (!s.includes(":")) {
+      const n = parseFloat(s);
+      return Number.isFinite(n) ? Math.max(0, n) : fallback;
+    }
+    const parts = s.split(":").map((x) => parseFloat(x.trim()));
+    if (parts.some((x) => !Number.isFinite(x))) return fallback;
+    if (parts.length === 2) return Math.max(0, parts[0] * 60 + parts[1]);
+    if (parts.length === 3) return Math.max(0, parts[0] * 3600 + parts[1] * 60 + parts[2]);
+    return fallback;
+  }
+
+  function clipEffectiveDuration(cl) {
+    if (cl.is_image) return Math.max(0.5, Number(cl.image_duration) || 4.0);
+    const st = Math.max(0, Number(cl.start_sec) || 0);
+    const et = Math.min(Number(cl.duration) || 0, cl.end_sec > 0 ? Number(cl.end_sec) : Number(cl.duration) || 0);
+    const spd = Math.max(0.25, Number(cl.speed) || 1.0);
+    return Math.max(0.1, (et - st) / spd);
+  }
+
+  function cloneSpClips(arr) {
+    return (arr || []).map((c) => ({ ...c }));
+  }
+
+  function updateSpUndoButtons() {
+    spUndoBtn.disabled = state.spUndoStack.length === 0;
+    spUndoBtn.textContent = `↩️ Quay lại bước trước (Undo: ${state.spUndoStack.length})`;
+    spRedoBtn.disabled = state.spRedoStack.length === 0;
+    spRedoBtn.textContent = `↪️ Làm lại (Redo: ${state.spRedoStack.length})`;
+  }
+
+  function pushSplicerUndo() {
+    state.spUndoStack.push({
+      clips: cloneSpClips(state.spClips),
+      selectedId: state.spSelectedId,
+    });
+    if (state.spUndoStack.length > 80) state.spUndoStack.shift();
+    state.spRedoStack = [];
+    updateSpUndoButtons();
+  }
+
+  spUndoBtn.addEventListener("click", () => {
+    if (!state.spUndoStack.length) return;
+    state.spRedoStack.push({ clips: cloneSpClips(state.spClips), selectedId: state.spSelectedId });
+    const prev = state.spUndoStack.pop();
+    state.spClips = prev.clips;
+    state.spSelectedId = prev.selectedId;
+    updateSpUndoButtons();
+    renderSplicerUI(true);
+  });
+
+  spRedoBtn.addEventListener("click", () => {
+    if (!state.spRedoStack.length) return;
+    state.spUndoStack.push({ clips: cloneSpClips(state.spClips), selectedId: state.spSelectedId });
+    const nxt = state.spRedoStack.pop();
+    state.spClips = nxt.clips;
+    state.spSelectedId = nxt.selectedId;
+    updateSpUndoButtons();
+    renderSplicerUI(true);
+  });
+
+  document.getElementById("spClearAllBtn").addEventListener("click", () => {
+    if (!state.spClips.length) return;
+    pushSplicerUndo();
+    state.spClips = [];
+    state.spSelectedId = null;
+    spPreviewVideo.pause();
+    spPreviewVideo.removeAttribute("src");
+    spPreviewImage.classList.add("hidden");
+    spPreviewVideo.classList.remove("hidden");
+    spActiveClipTitle.textContent = "🎬 Chưa chọn đoạn xem trước";
+    spPlayheadClock.textContent = "00:00.00 / 00:00.00";
+    renderSplicerUI(false);
+  });
+
+  function makeClipObjFromMeta(meta) {
+    const dur = Math.max(0.5, Number(meta.duration) || 4.0);
+    return {
+      id: uid("spc"),
+      path: meta.path,
+      name: meta.name || meta.path.split("/").pop(),
+      is_image: Boolean(meta.is_image),
+      duration: dur,
+      width: meta.width || 1920,
+      height: meta.height || 1080,
+      has_audio: Boolean(meta.has_audio),
+      size_mb: meta.size_mb || 0,
+      thumb_url: meta.thumb_url || "",
+      stream_url: meta.stream_url || `/api/storage/stream-abs?path=${encodeURIComponent(meta.path)}`,
+      start_sec: 0.0,
+      end_sec: Number(dur.toFixed(2)),
+      image_duration: 4.0,
+      speed: 1.0,
+      volume: 1.0,
+      muted: false,
+      mirror: false,
+    };
+  }
+
+  function getActiveSpClip() {
+    return state.spClips.find((c) => c.id === state.spSelectedId) || state.spClips[0] || null;
+  }
+
+  function selectSplicerClip(clipId, seekToStart = true) {
+    const cl = state.spClips.find((c) => c.id === clipId);
+    if (!cl) return;
+    state.spSelectedId = cl.id;
+    state.spPreviewStopAt = null;
+    const idx = state.spClips.indexOf(cl) + 1;
+    spActiveClipTitle.textContent = `🎬 Đoạn #${idx}: ${cl.name} (${cl.width}×${cl.height})`;
+
+    if (cl.is_image) {
+      spPreviewVideo.pause();
+      spPreviewVideo.classList.add("hidden");
+      spPreviewImage.src = cl.stream_url;
+      spPreviewImage.classList.remove("hidden");
+      spPlayheadClock.textContent = `Ảnh tĩnh • ${cl.image_duration.toFixed(1)}s`;
+    } else {
+      spPreviewImage.classList.add("hidden");
+      spPreviewVideo.classList.remove("hidden");
+      if (spPreviewVideo.dataset.loadedPath !== cl.path) {
+        spPreviewVideo.dataset.loadedPath = cl.path;
+        spPreviewVideo.src = cl.stream_url;
+      }
+      if (seekToStart) {
+        const applySeek = () => {
+          try {
+            spPreviewVideo.currentTime = Math.max(0, cl.start_sec || 0);
+          } catch (_) {}
+        };
+        if (spPreviewVideo.readyState >= 1) applySeek();
+        else spPreviewVideo.addEventListener("loadedmetadata", applySeek, { once: true });
+      }
+    }
+    renderSplicerUI(false);
+  }
+
+  spPreviewVideo.addEventListener("timeupdate", () => {
+    const cur = spPreviewVideo.currentTime || 0;
+    const tot = spPreviewVideo.duration || 0;
+    spPlayheadClock.textContent = `${fmtSecClock(cur)} / ${fmtSecClock(tot)}`;
+    if (state.spPreviewStopAt !== null && cur >= state.spPreviewStopAt) {
+      spPreviewVideo.pause();
+      state.spPreviewStopAt = null;
+    }
+  });
+
+  function renderSplicerUI(refreshPlayer = false) {
+    if (!state.spSelectedId && state.spClips.length) {
+      state.spSelectedId = state.spClips[0].id;
+    }
+    const totalDur = state.spClips.reduce((acc, c) => acc + clipEffectiveDuration(c), 0);
+    spSummaryBadge.textContent = `${state.spClips.length} đoạn • Tổng: ${fmtSecClock(totalDur)}`;
+
+    // 1. Render visual Timeline Strip
+    if (!state.spClips.length) {
+      spTimelineStrip.innerHTML = `<span class="empty-text" style="margin:auto;">Chưa có đoạn nào — Hãy thêm 1 hoặc nhiều Video / Ảnh ở bên dưới để bắt đầu cắt ghép!</span>`;
+      spClipsList.innerHTML = `<p class="empty-text">Chưa có đoạn video/ảnh nào trong danh sách.</p>`;
+      return;
+    }
+
+    spTimelineStrip.innerHTML = "";
+    state.spClips.forEach((cl, idx) => {
+      const eff = clipEffectiveDuration(cl);
+      const blk = document.createElement("div");
+      blk.className = `sp-tl-block ${cl.id === state.spSelectedId ? "active" : ""}`;
+      blk.style.flex = `${Math.max(1, Math.min(8, eff))} 1 88px`;
+      blk.innerHTML = `
+        <div class="sp-tl-title">#${idx + 1} ${cl.name}</div>
+        <div class="sp-tl-dur">${cl.is_image ? `🖼️ ${eff.toFixed(1)}s` : `✂️ ${cl.start_sec.toFixed(1)}s → ${cl.end_sec.toFixed(1)}s (${eff.toFixed(1)}s)`}</div>
+      `;
+      blk.addEventListener("click", () => selectSplicerClip(cl.id, true));
+      spTimelineStrip.appendChild(blk);
+    });
+
+    // 2. Render Editable Multi-Clip Cards
+    spClipsList.innerHTML = "";
+    state.spClips.forEach((cl, idx) => {
+      const eff = clipEffectiveDuration(cl);
+      const card = document.createElement("div");
+      card.className = `sp-clip-card ${cl.id === state.spSelectedId ? "active" : ""}`;
+      card.innerHTML = `
+        <div class="sp-clip-thumb-wrap">
+          ${cl.thumb_url ? `<img src="${cl.thumb_url}" alt="thumb" />` : `<div style="width:100%;height:100%;display:flex;align-items:center;justify-content:center;color:#64748b;font-size:22px;">🎞️</div>`}
+          <span class="sp-clip-idx">#${idx + 1}</span>
+          <span class="sp-clip-dur-badge">${eff.toFixed(2)}s</span>
+        </div>
+        <div>
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;flex-wrap:wrap;">
+            <strong style="font-size:12.8px;color:#f1f5f9;max-width:260px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;" class="sp-c-name"></strong>
+            <div style="display:flex;gap:4px;flex-wrap:wrap;">
+              <button type="button" class="btn-ghost-sm sp-c-play" title="Xem & chọn đoạn này">▶️ Xem</button>
+              <button type="button" class="btn-ghost-sm sp-c-up" ${idx === 0 ? "disabled" : ""} title="Đưa lên trước">⬆️</button>
+              <button type="button" class="btn-ghost-sm sp-c-down" ${idx === state.spClips.length - 1 ? "disabled" : ""} title="Đưa xuống sau">⬇️</button>
+              <button type="button" class="btn-ghost-sm sp-c-dup" title="Nhân bản đoạn này">📋</button>
+              <button type="button" class="btn-ghost-sm sp-c-del" style="color:#fda4af;" title="Xoá đoạn này">🗑️</button>
+            </div>
+          </div>
+          ${
+            cl.is_image
+              ? `<div class="sp-clip-grid">
+                   <div><label class="small-note">🖼️ Thời lượng ảnh (giây)</label><input type="number" step="0.5" min="0.5" max="60" class="sp-c-imgdur" value="${cl.image_duration}" /></div>
+                   <div style="display:flex;align-items:end;"><label class="check-item"><input type="checkbox" class="sp-c-mirror" ${cl.mirror ? "checked" : ""} /><span>↔️ Lật ngang</span></label></div>
+                 </div>`
+              : `<div class="sp-clip-grid">
+                   <div><label class="small-note">Từ (giây / mm:ss)</label><input type="text" class="sp-c-in" value="${cl.start_sec.toFixed(2)}" /></div>
+                   <div><label class="small-note">Đến (tối đa ${cl.duration.toFixed(1)}s)</label><input type="text" class="sp-c-out" value="${cl.end_sec.toFixed(2)}" /></div>
+                   <div><label class="small-note">⚡ Tốc độ</label>
+                     <select class="sp-c-spd">
+                       ${[0.5, 0.75, 1.0, 1.1, 1.25, 1.5, 2.0].map((v) => `<option value="${v}" ${Math.abs(cl.speed - v) < 0.02 ? "selected" : ""}>${v}x</option>`).join("")}
+                     </select>
+                   </div>
+                   <div><label class="small-note">🔊 Âm lượng (%)</label><input type="number" min="0" max="200" step="10" class="sp-c-vol" value="${Math.round((cl.muted ? 0 : cl.volume) * 100)}" /></div>
+                 </div>
+                 <div style="display:flex;gap:12px;margin-top:6px;flex-wrap:wrap;">
+                   <label class="check-item"><input type="checkbox" class="sp-c-mute" ${cl.muted ? "checked" : ""} /><span>🔇 Tắt tiếng đoạn này</span></label>
+                   <label class="check-item"><input type="checkbox" class="sp-c-mirror" ${cl.mirror ? "checked" : ""} /><span>↔️ Lật ngang</span></label>
+                 </div>`
+          }
+        </div>
+      `;
+      card.querySelector(".sp-c-name").textContent = cl.name;
+      card.querySelector(".sp-clip-thumb-wrap").addEventListener("click", () => selectSplicerClip(cl.id, true));
+      card.querySelector(".sp-c-play").addEventListener("click", () => {
+        selectSplicerClip(cl.id, true);
+        if (!cl.is_image) {
+          state.spPreviewStopAt = cl.end_sec;
+          spPreviewVideo.playbackRate = cl.speed || 1.0;
+          spPreviewVideo.play().catch(() => {});
+        }
+      });
+      card.querySelector(".sp-c-up").addEventListener("click", () => {
+        if (idx === 0) return;
+        pushSplicerUndo();
+        const tmp = state.spClips[idx - 1];
+        state.spClips[idx - 1] = state.spClips[idx];
+        state.spClips[idx] = tmp;
+        renderSplicerUI(false);
+      });
+      card.querySelector(".sp-c-down").addEventListener("click", () => {
+        if (idx >= state.spClips.length - 1) return;
+        pushSplicerUndo();
+        const tmp = state.spClips[idx + 1];
+        state.spClips[idx + 1] = state.spClips[idx];
+        state.spClips[idx] = tmp;
+        renderSplicerUI(false);
+      });
+      card.querySelector(".sp-c-dup").addEventListener("click", () => {
+        pushSplicerUndo();
+        const copy = { ...cl, id: uid("spc") };
+        state.spClips.splice(idx + 1, 0, copy);
+        state.spSelectedId = copy.id;
+        renderSplicerUI(false);
+      });
+      card.querySelector(".sp-c-del").addEventListener("click", () => {
+        pushSplicerUndo();
+        state.spClips.splice(idx, 1);
+        if (state.spSelectedId === cl.id) {
+          state.spSelectedId = state.spClips[Math.min(idx, state.spClips.length - 1)]?.id || null;
+        }
+        renderSplicerUI(true);
+      });
+
+      const mirrorChk = card.querySelector(".sp-c-mirror");
+      if (mirrorChk) {
+        mirrorChk.addEventListener("change", (e) => {
+          pushSplicerUndo();
+          cl.mirror = e.target.checked;
+        });
+      }
+
+      if (cl.is_image) {
+        card.querySelector(".sp-c-imgdur").addEventListener("change", (e) => {
+          pushSplicerUndo();
+          cl.image_duration = Math.max(0.5, Math.min(60, parseFloat(e.target.value) || 4.0));
+          renderSplicerUI(false);
+        });
+      } else {
+        card.querySelector(".sp-c-in").addEventListener("change", (e) => {
+          const v = parseFlexibleSecJs(e.target.value, cl.start_sec);
+          pushSplicerUndo();
+          cl.start_sec = Math.max(0, Math.min(cl.end_sec - 0.15, v));
+          renderSplicerUI(false);
+        });
+        card.querySelector(".sp-c-out").addEventListener("change", (e) => {
+          const v = parseFlexibleSecJs(e.target.value, cl.duration);
+          pushSplicerUndo();
+          cl.end_sec = Math.min(cl.duration, Math.max(cl.start_sec + 0.15, v));
+          renderSplicerUI(false);
+        });
+        card.querySelector(".sp-c-spd").addEventListener("change", (e) => {
+          pushSplicerUndo();
+          cl.speed = parseFloat(e.target.value) || 1.0;
+          renderSplicerUI(false);
+        });
+        card.querySelector(".sp-c-vol").addEventListener("change", (e) => {
+          pushSplicerUndo();
+          const pct = Math.max(0, Math.min(200, parseFloat(e.target.value) || 0));
+          cl.volume = pct / 100.0;
+          cl.muted = pct === 0;
+          renderSplicerUI(false);
+        });
+        card.querySelector(".sp-c-mute").addEventListener("change", (e) => {
+          pushSplicerUndo();
+          cl.muted = e.target.checked;
+          renderSplicerUI(false);
+        });
+      }
+
+      spClipsList.appendChild(card);
+    });
+
+    if (refreshPlayer && state.spSelectedId) {
+      selectSplicerClip(state.spSelectedId, false);
+    }
+  }
+
+  async function addPathToSplicer(absPath) {
+    if (!absPath) return;
+    const r = await fetch("/api/splicer/probe-path", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ path: absPath }),
+    });
+    const d = await r.json();
+    if (!r.ok) throw new Error(parseApiError(d, "Không đọc được tệp đã chọn."));
+    pushSplicerUndo();
+    const obj = makeClipObjFromMeta(d);
+    state.spClips.push(obj);
+    selectSplicerClip(obj.id, true);
+  }
+
+  async function sendVideoToSplicer(absPath) {
+    switchWorkspace("splicer", true);
+    if (!absPath) return;
+    try {
+      await addPathToSplicer(absPath);
+    } catch (err) {
+      alert(err.message);
+    }
+  }
+
+  document.getElementById("edOpenSplicerBtn").addEventListener("click", () => {
+    const curPath = edVaultVideoSelect.value || "";
+    sendVideoToSplicer(curPath);
+  });
+
+  // Ingestion 1: Upload 1 or multiple Video / Image files
+  const spFilesInput = document.getElementById("spFilesInput");
+  document.getElementById("spAddFilesBtn").addEventListener("click", () => spFilesInput.click());
+  spFilesInput.addEventListener("change", async () => {
+    const files = Array.from(spFilesInput.files || []);
+    if (!files.length) return;
+    const btn = document.getElementById("spAddFilesBtn");
+    const orig = btn.textContent;
+    btn.disabled = true;
+    btn.textContent = `⏳ Đang nạp ${files.length} tệp...`;
+    try {
+      const fd = new FormData();
+      files.forEach((f) => fd.append("files", f));
+      const r = await fetch("/api/splicer/upload-clips", { method: "POST", body: fd });
+      const d = await r.json();
+      if (!r.ok) throw new Error(parseApiError(d));
+      pushSplicerUndo();
+      let lastId = null;
+      (d.clips || []).forEach((meta) => {
+        const obj = makeClipObjFromMeta(meta);
+        state.spClips.push(obj);
+        lastId = obj.id;
+      });
+      if (lastId) selectSplicerClip(lastId, true);
+    } catch (err) {
+      alert(err.message);
+    } finally {
+      btn.disabled = false;
+      btn.textContent = orig;
+      spFilesInput.value = "";
+    }
+  });
+
+  // Ingestion 2: 0-second 10GB+ Mac File Picker
+  document.getElementById("spPickBigFileBtn").addEventListener("click", async (e) => {
+    const btn = e.currentTarget;
+    btn.disabled = true;
+    try {
+      const r = await fetch("/api/storage/pick-local-file", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ kind: "video" }),
+      });
+      const d = await r.json();
+      if (d.picked && d.abs_path) {
+        await addPathToSplicer(d.abs_path);
+      }
+    } catch (err) {
+      alert(err.message);
+    } finally {
+      btn.disabled = false;
+    }
+  });
+
+  // Ingestion 3: Add from Vault Dropdown
+  document.getElementById("spAddFromVaultBtn").addEventListener("click", async () => {
+    if (!spVaultSelect.value) return alert("Hãy chọn 1 Video từ Kho Tệp bên trái trước!");
+    try {
+      await addPathToSplicer(spVaultSelect.value);
+    } catch (err) {
+      alert(err.message);
+    }
+  });
+
+  // Ingestion 4: Import Video from URL
+  document.getElementById("spImportUrlBtn").addEventListener("click", async (e) => {
+    const inp = document.getElementById("spUrlInput");
+    const url = inp.value.trim();
+    if (!url) return alert("Vui lòng dán đường dẫn video (YouTube, TikTok, FB...)!");
+    const btn = e.currentTarget;
+    const orig = btn.textContent;
+    btn.disabled = true;
+    btn.textContent = "⏳ Đang tải...";
+    try {
+      const r = await fetch("/api/splicer/import-url", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ url }),
+      });
+      const d = await r.json();
+      if (!r.ok) throw new Error(parseApiError(d));
+      pushSplicerUndo();
+      const obj = makeClipObjFromMeta(d);
+      state.spClips.push(obj);
+      inp.value = "";
+      selectSplicerClip(obj.id, true);
+    } catch (err) {
+      alert(err.message);
+    } finally {
+      btn.disabled = false;
+      btn.textContent = orig;
+    }
+  });
+
+  // Live Scrubber Controls: Set IN, Set OUT, Split at Playhead, Preview Trim, Duplicate
+  document.getElementById("spSetInBtn").addEventListener("click", () => {
+    const cl = getActiveSpClip();
+    if (!cl || cl.is_image) return alert("Hãy chọn 1 đoạn video để đặt Điểm Đầu (IN)!");
+    const cur = Number((spPreviewVideo.currentTime || 0).toFixed(2));
+    if (cur >= cl.end_sec - 0.15) return alert(`Điểm Đầu (${cur}s) phải nhỏ hơn Điểm Cuối (${cl.end_sec}s)!`);
+    pushSplicerUndo();
+    cl.start_sec = cur;
+    renderSplicerUI(false);
+  });
+
+  document.getElementById("spSetOutBtn").addEventListener("click", () => {
+    const cl = getActiveSpClip();
+    if (!cl || cl.is_image) return alert("Hãy chọn 1 đoạn video để đặt Điểm Cuối (OUT)!");
+    const cur = Number((spPreviewVideo.currentTime || 0).toFixed(2));
+    if (cur <= cl.start_sec + 0.15) return alert(`Điểm Cuối (${cur}s) phải lớn hơn Điểm Đầu (${cl.start_sec}s)!`);
+    pushSplicerUndo();
+    cl.end_sec = Math.min(cl.duration, cur);
+    renderSplicerUI(false);
+  });
+
+  document.getElementById("spSplitPlayheadBtn").addEventListener("click", () => {
+    const cl = getActiveSpClip();
+    if (!cl || cl.is_image) return alert("Hãy chọn 1 đoạn video đang phát để chẻ đôi!");
+    let cutAt = Number((spPreviewVideo.currentTime || 0).toFixed(2));
+    if (cutAt <= cl.start_sec + 0.2 || cutAt >= cl.end_sec - 0.2) {
+      cutAt = Number(((cl.start_sec + cl.end_sec) / 2).toFixed(2));
+    }
+    if (cutAt <= cl.start_sec + 0.15 || cutAt >= cl.end_sec - 0.15) {
+      return alert("Đoạn hiện tại quá ngắn để chẻ đôi thêm.");
+    }
+    pushSplicerUndo();
+    const idx = state.spClips.indexOf(cl);
+    const secondHalf = {
+      ...cl,
+      id: uid("spc"),
+      start_sec: cutAt,
+      end_sec: cl.end_sec,
+    };
+    cl.end_sec = cutAt;
+    state.spClips.splice(idx + 1, 0, secondHalf);
+    state.spSelectedId = secondHalf.id;
+    renderSplicerUI(false);
+  });
+
+  document.getElementById("spPreviewTrimBtn").addEventListener("click", () => {
+    const cl = getActiveSpClip();
+    if (!cl || cl.is_image) return;
+    spPreviewVideo.currentTime = cl.start_sec;
+    spPreviewVideo.playbackRate = cl.speed || 1.0;
+    state.spPreviewStopAt = cl.end_sec;
+    spPreviewVideo.play().catch(() => {});
+  });
+
+  document.getElementById("spDuplicateClipBtn").addEventListener("click", () => {
+    const cl = getActiveSpClip();
+    if (!cl) return;
+    pushSplicerUndo();
+    const idx = state.spClips.indexOf(cl);
+    const dup = { ...cl, id: uid("spc") };
+    state.spClips.splice(idx + 1, 0, dup);
+    state.spSelectedId = dup.id;
+    renderSplicerUI(false);
+  });
+
+  // Middle Cutout (Khoét vứt bỏ khúc thừa ở giữa, giữ lại phần Đầu + phần Cuối nối khít)
+  document.getElementById("spCaptureMidStartBtn").addEventListener("click", () => {
+    document.getElementById("spCutMidStartInput").value = (spPreviewVideo.currentTime || 0).toFixed(2);
+  });
+  document.getElementById("spCaptureMidEndBtn").addEventListener("click", () => {
+    document.getElementById("spCutMidEndInput").value = (spPreviewVideo.currentTime || 0).toFixed(2);
+  });
+  document.getElementById("spRunCutoutMiddleBtn").addEventListener("click", () => {
+    const cl = getActiveSpClip();
+    if (!cl || cl.is_image) return alert("Hãy chọn 1 đoạn video trên Bàn Cắt Ghép trước!");
+    const mStart = parseFlexibleSecJs(document.getElementById("spCutMidStartInput").value, null);
+    const mEnd = parseFlexibleSecJs(document.getElementById("spCutMidEndInput").value, null);
+    if (mStart === null || mEnd === null || mEnd <= mStart + 0.1) {
+      return alert("Vui lòng nhập mốc 'Bỏ từ' và 'Đến' hợp lệ (Mốc Đến > Mốc Bỏ từ)!");
+    }
+    if (mStart < cl.start_sec || mEnd > cl.end_sec) {
+      return alert(`Khoảng cần khoét bỏ (${mStart.toFixed(2)}s → ${mEnd.toFixed(2)}s) phải nằm trong phạm vi đoạn đang chọn (${cl.start_sec.toFixed(2)}s → ${cl.end_sec.toFixed(2)}s)!`);
+    }
+    pushSplicerUndo();
+    const idx = state.spClips.indexOf(cl);
+    const replacements = [];
+    if (mStart - cl.start_sec >= 0.2) {
+      replacements.push({ ...cl, id: uid("spc"), start_sec: cl.start_sec, end_sec: Number(mStart.toFixed(2)) });
+    }
+    if (cl.end_sec - mEnd >= 0.2) {
+      replacements.push({ ...cl, id: uid("spc"), start_sec: Number(mEnd.toFixed(2)), end_sec: cl.end_sec });
+    }
+    if (!replacements.length) {
+      return alert("Khoảng bỏ đã bao trùm hết cả đoạn — hãy dùng nút 🗑️ Xoá đoạn nếu muốn bỏ toàn bộ!");
+    }
+    state.spClips.splice(idx, 1, ...replacements);
+    state.spSelectedId = replacements[0].id;
+    document.getElementById("spCutMidStartInput").value = "";
+    document.getElementById("spCutMidEndInput").value = "";
+    renderSplicerUI(true);
+  });
+
+  // Sliders & BGM Controls
+  document.getElementById("spTransDurRange").addEventListener("input", (e) => {
+    document.getElementById("spTransDurLbl").textContent = `${(parseInt(e.target.value, 10) / 100).toFixed(2)}s`;
+  });
+  document.getElementById("spBgmVolRange").addEventListener("input", (e) => {
+    document.getElementById("spBgmVolLbl").textContent = `${e.target.value}%`;
+  });
+  document.getElementById("spBgmClearBtn").addEventListener("click", () => {
+    document.getElementById("spBgmFileInput").value = "";
+    spBgmVaultSelect.value = "";
+    state.spUploadedBgmPath = "";
+  });
+
+  // Start Multi-Clip Render & Merge Job
+  document.getElementById("spCancelJobBtn").addEventListener("click", async () => {
+    if (!state.activeSpJobId) return;
+    await fetch(`/api/splicer/jobs/${state.activeSpJobId}/cancel`, { method: "POST" });
+  });
+
+  document.getElementById("spRunMergeBtn").addEventListener("click", async (e) => {
+    if (!state.spClips.length) return alert("Hãy thêm ít nhất 1 đoạn Video hoặc Ảnh vào Bàn Cắt Ghép trước!");
+    const btn = e.currentTarget;
+    btn.disabled = true;
+
+    try {
+      let bgmPath = spBgmVaultSelect.value || state.spUploadedBgmPath || "";
+      const bgmFile = document.getElementById("spBgmFileInput").files?.[0];
+      if (bgmFile) {
+        const fdBgm = new FormData();
+        fdBgm.append("file", bgmFile);
+        const rBgm = await fetch("/api/splicer/upload-bgm", { method: "POST", body: fdBgm });
+        const dBgm = await rBgm.json();
+        if (!rBgm.ok) throw new Error(parseApiError(dBgm));
+        bgmPath = dBgm.bgm_path;
+        state.spUploadedBgmPath = bgmPath;
+      }
+
+      const payload = {
+        title: document.getElementById("spTitleInput").value.trim() || "Video_CatGhep_HoanChinh",
+        engine_mode: document.getElementById("spEngineModeSelect").value,
+        aspect_ratio: document.getElementById("spAspectSelect").value,
+        fit_mode: document.getElementById("spFitModeSelect").value,
+        resolution: document.getElementById("spResSelect").value,
+        transition: document.getElementById("spTransitionSelect").value,
+        transition_dur: parseInt(document.getElementById("spTransDurRange").value, 10) / 100.0,
+        bgm_path: bgmPath,
+        bgm_volume: parseInt(document.getElementById("spBgmVolRange").value, 10) / 100.0,
+        normalize_audio: document.getElementById("spLoudnormCheck").checked,
+        clips: state.spClips.map((c) => ({
+          clip_id: c.id,
+          path: c.path,
+          label: c.name,
+          start_time: c.start_sec,
+          end_time: c.end_sec,
+          image_duration: c.image_duration,
+          speed: c.speed,
+          volume: c.volume,
+          muted: c.muted,
+          mirror: c.mirror,
+        })),
+      };
+
+      const r = await fetch("/api/splicer/render", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+      });
+      const j = await r.json();
+      if (!r.ok) throw new Error(parseApiError(j));
+
+      state.activeSpJobId = j.job_id;
+      const resCard = document.getElementById("spResultCard");
+      resCard.classList.remove("hidden");
+      document.getElementById("spDoneArea").classList.add("hidden");
+      document.getElementById("spCancelJobBtn").classList.remove("hidden");
+      document.getElementById("spStatusTitle").textContent = "⏳ Đang cắt & ghép nối video...";
+      document.getElementById("spStatusMsg").textContent = j.message;
+      document.getElementById("spProgressPct").textContent = `${j.progress}%`;
+      document.getElementById("spProgressFill").style.width = `${j.progress}%`;
+      resCard.scrollIntoView({ behavior: "smooth", block: "center" });
+
+      if (state.spPollTimer) clearInterval(state.spPollTimer);
+      state.spPollTimer = setInterval(async () => {
+        const pr = await fetch(`/api/splicer/jobs/${j.job_id}`);
+        if (!pr.ok) {
+          clearInterval(state.spPollTimer);
+          btn.disabled = false;
+          return;
+        }
+        const st = await pr.json();
+        document.getElementById("spStatusMsg").textContent = st.message;
+        document.getElementById("spProgressPct").textContent = `${st.progress}%`;
+        document.getElementById("spProgressFill").style.width = `${st.progress}%`;
+
+        if (st.status === "completed") {
+          clearInterval(state.spPollTimer);
+          btn.disabled = false;
+          document.getElementById("spCancelJobBtn").classList.add("hidden");
+          document.getElementById("spStatusTitle").textContent = "✅ Xuất Video Cắt Ghép Thành Công!";
+          document.getElementById("spDoneArea").classList.remove("hidden");
+
+          const rv = document.getElementById("spResultVideo");
+          rv.src = `${st.stream_url}&t=${Date.now()}`;
+          document.getElementById("spDlMp4Btn").href = st.download_url;
+          document.getElementById("spSaveMacBtn").onclick = (ev) => saveToMacDownloads(st.saved_path, ev.target);
+          document.getElementById("spRevealFinderBtn").onclick = () => revealPathInFinder(st.saved_path);
+          document.getElementById("spSendToEditorBtn").onclick = () =>
+            sendVideoToEditor(st.saved_path, st.stream_url, st.title || "Video đã cắt ghép");
+          document.getElementById("spSendToNarratorBtn").onclick = () =>
+            sendVideoToNarrator(st.saved_path, st.title || "Video đã cắt ghép");
+          refreshVaultData();
+        } else if (st.status === "failed" || st.status === "cancelled") {
+          clearInterval(state.spPollTimer);
+          btn.disabled = false;
+          document.getElementById("spCancelJobBtn").classList.add("hidden");
+          document.getElementById("spStatusTitle").textContent =
+            st.status === "cancelled" ? "⏹️ Đã dừng xuất" : "❌ Cắt ghép thất bại";
+          document.getElementById("spStatusMsg").textContent = st.error || st.message;
+        }
+      }, 550);
+    } catch (err) {
+      alert(err.message);
+      btn.disabled = false;
+    }
+  });
+
+  // Batch Episode Splitter (Chia nhỏ 1 video dài thành nhiều tập đều nhau)
+  const spSplitModeSelect = document.getElementById("spSplitModeSelect");
+  spSplitModeSelect.addEventListener("change", () => {
+    const byParts = spSplitModeSelect.value === "by_parts";
+    document.getElementById("spSplitValLabel").textContent = byParts
+      ? "Tổng số phần muốn chia đều (VD: 3 phần)"
+      : "Số giây mỗi tập (VD: 60s)";
+    document.getElementById("spSplitValInput").value = byParts ? "3" : "60";
+  });
+
+  document.getElementById("spRunBatchSplitBtn").addEventListener("click", async (e) => {
+    const cl = getActiveSpClip();
+    const targetPath = (cl && !cl.is_image ? cl.path : "") || spVaultSelect.value;
+    if (!targetPath) return alert("Hãy thêm hoặc chọn 1 đoạn Video trên Bàn Cắt Ghép trước để chia nhỏ thành nhiều tập!");
+
+    const btn = e.currentTarget;
+    const orig = btn.textContent;
+    btn.disabled = true;
+    btn.textContent = "⏳ Đang chia nhỏ thành các tập .MP4...";
+    const outBox = document.getElementById("spBatchSplitResult");
+    outBox.classList.add("hidden");
+
+    try {
+      const mode = spSplitModeSelect.value;
+      const val = Math.max(2, parseFloat(document.getElementById("spSplitValInput").value) || 60);
+      const r = await fetch("/api/splicer/batch-split", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          video_path: targetPath,
+          split_mode: mode,
+          segment_seconds: mode === "by_seconds" ? Math.max(3, val) : 60,
+          num_parts: mode === "by_parts" ? Math.round(val) : 3,
+          fast_stream_copy: document.getElementById("spSplitFastCheck").checked,
+          title_prefix: document.getElementById("spSplitPrefixInput").value.trim(),
+        }),
+      });
+      const d = await r.json();
+      if (!r.ok) throw new Error(parseApiError(d));
+
+      outBox.innerHTML = `<div style="color:#6ee7b7;font-weight:700;font-size:12.5px;">✅ Đã chia xong thành ${d.count} tập lưu vào Kho Tệp:</div>`;
+      (d.parts || []).forEach((pt) => {
+        const row = document.createElement("div");
+        row.className = "layer-row";
+        row.innerHTML = `
+          <span><strong>Tập ${pt.part}:</strong> ${pt.name} (${pt.duration}s)</span>
+          <div class="layer-actions">
+            <a class="btn-ghost-sm" href="${pt.download_url}" download>⬇️ Tải</a>
+            <button type="button" class="btn-ghost-sm pt-find">📂 Finder</button>
+            <button type="button" class="btn-ghost-sm pt-add">➕ Đưa lên Timeline</button>
+          </div>
+        `;
+        row.querySelector(".pt-find").addEventListener("click", () => revealPathInFinder(pt.saved_path));
+        row.querySelector(".pt-add").addEventListener("click", () => addPathToSplicer(pt.saved_path));
+        outBox.appendChild(row);
+      });
+      outBox.classList.remove("hidden");
+      refreshVaultData();
+    } catch (err) {
+      alert(err.message);
+    } finally {
+      btn.disabled = false;
+      btn.textContent = orig;
+    }
+  });
 
   // ===========================================================================
   // BOOT & INITIALIZATION

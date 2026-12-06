@@ -110,6 +110,16 @@ from .oss_powertools import (
     run_spotify_pedalboard_mastering,
 )
 from .video_narrator import NARRATOR_DIR, VideoNarrateRequest, narrator_manager
+from .video_splicer import (
+    BatchSplitRequest,
+    SPLICER_THUMBS_DIR,
+    SPLICER_UPLOADS_DIR,
+    SplicerRenderRequest,
+    download_url_for_splicer,
+    probe_splicer_media,
+    run_batch_video_splitter,
+    splicer_manager,
+)
 from .viral_advisor import ViralBlueprintRequest, generate_viral_blueprint
 from .vocal_separator import separate_media_vocals
 
@@ -262,14 +272,21 @@ async def api_pick_local_file(req: PickLocalRequest = PickLocalRequest()):
 
 
 @app.get("/api/storage/stream-abs")
-async def api_stream_abs_file(path: str):
+async def api_stream_abs_file(path: str, download: bool = False):
     p = Path(path).expanduser().resolve()
     home = Path.home().resolve()
     if not str(p).startswith(str(home)) or not p.is_file():
         raise HTTPException(status_code=404, detail="Không tìm thấy tệp trên máy.")
     ext = p.suffix.lower()
     mtype_kind = MEDIA_EXT_TYPES.get(ext, "video")
-    mime = "video/mp4" if mtype_kind == "video" else ("audio/mpeg" if ext == ".mp3" else "audio/wav")
+    if mtype_kind == "audio":
+        mime = "audio/mpeg" if ext == ".mp3" else "audio/wav"
+    elif mtype_kind == "image" or ext in (".png", ".jpg", ".jpeg", ".webp", ".bmp"):
+        mime = "image/png" if ext == ".png" else "image/jpeg"
+    else:
+        mime = "video/mp4"
+    if download:
+        return FileResponse(p, media_type=mime, filename=p.name)
     return FileResponse(p, media_type=mime)
 
 
@@ -1204,6 +1221,106 @@ async def api_publish_post(req: PublishPostRequest):
 @app.get("/api/publisher/list")
 async def api_list_published():
     return publisher_manager.list_jobs()
+
+
+# ==============================================================================
+# 7. MULTI-CLIP VIDEO CUTTER, MIDDLE-CUTOUT, SPLITTER & TIMELINE MERGER
+# ==============================================================================
+class SplicerPathRequest(BaseModel):
+    path: str
+
+
+class SplicerUrlRequest(BaseModel):
+    url: str
+
+
+@app.post("/api/splicer/upload-clips")
+async def api_splicer_upload_clips(files: list[UploadFile] = File(...)):
+    items: list[dict[str, object]] = []
+    for uf in files:
+        fname = re.sub(r'[\\/:*?"<>|]+', "_", uf.filename or "clip.mp4")
+        dest = SPLICER_UPLOADS_DIR / f"clip_{int(time.time() * 1000)}_{uuid.uuid4().hex[:5]}_{fname}"
+        await _stream_upload_to_disk(uf, dest)
+        meta = await asyncio.to_thread(probe_splicer_media, dest)
+        q_p = urllib.parse.quote(str(dest), safe="")
+        meta["stream_url"] = f"/api/storage/stream-abs?path={q_p}"
+        items.append(meta)
+    return {"clips": items}
+
+
+@app.post("/api/splicer/probe-path")
+async def api_splicer_probe_path(req: SplicerPathRequest):
+    p = Path(req.path).expanduser().resolve()
+    if not p.exists():
+        raise HTTPException(status_code=404, detail="Không tìm thấy tệp đã chọn.")
+    try:
+        meta = await asyncio.to_thread(probe_splicer_media, p)
+        q_p = urllib.parse.quote(str(p), safe="")
+        meta["stream_url"] = f"/api/storage/stream-abs?path={q_p}"
+        return meta
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@app.post("/api/splicer/import-url")
+async def api_splicer_import_url(req: SplicerUrlRequest):
+    if not req.url.strip():
+        raise HTTPException(status_code=400, detail="Vui lòng dán đường dẫn video.")
+    try:
+        dl_p = await asyncio.to_thread(download_url_for_splicer, req.url)
+        meta = await asyncio.to_thread(probe_splicer_media, dl_p)
+        q_p = urllib.parse.quote(str(dl_p), safe="")
+        meta["stream_url"] = f"/api/storage/stream-abs?path={q_p}"
+        return meta
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@app.post("/api/splicer/upload-bgm")
+async def api_splicer_upload_bgm(file: UploadFile = File(...)):
+    fname = re.sub(r'[\\/:*?"<>|]+', "_", file.filename or "bgm.mp3")
+    dest = SPLICER_UPLOADS_DIR / f"bgm_{int(time.time() * 1000)}_{uuid.uuid4().hex[:5]}_{fname}"
+    await _stream_upload_to_disk(file, dest)
+    return {"bgm_path": str(dest), "name": dest.name}
+
+
+@app.get("/api/splicer/thumb/{thumb_name}")
+async def api_splicer_thumb(thumb_name: str):
+    if "/" in thumb_name or ".." in thumb_name or not thumb_name.endswith(".jpg"):
+        raise HTTPException(status_code=400, detail="Ảnh thu nhỏ không hợp lệ.")
+    tp = SPLICER_THUMBS_DIR / thumb_name
+    if not tp.exists():
+        raise HTTPException(status_code=404, detail="Chưa có ảnh thu nhỏ.")
+    return FileResponse(tp, media_type="image/jpeg")
+
+
+@app.post("/api/splicer/render")
+async def api_splicer_render(req: SplicerRenderRequest):
+    if not req.clips:
+        raise HTTPException(status_code=400, detail="Danh sách đoạn cắt ghép đang trống.")
+    return splicer_manager.start_job(req)
+
+
+@app.get("/api/splicer/jobs/{job_id}")
+async def api_splicer_job_status(job_id: str):
+    job = splicer_manager.get_job(job_id)
+    if not job:
+        raise HTTPException(status_code=404, detail="Không tìm thấy tiến trình cắt ghép.")
+    return job
+
+
+@app.post("/api/splicer/jobs/{job_id}/cancel")
+async def api_splicer_job_cancel(job_id: str):
+    ok = splicer_manager.cancel_job(job_id)
+    return {"cancelled": ok}
+
+
+@app.post("/api/splicer/batch-split")
+async def api_splicer_batch_split(req: BatchSplitRequest):
+    try:
+        return await asyncio.to_thread(run_batch_video_splitter, req)
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
 
 
 app.mount("/", StaticFiles(directory=str(STATIC_DIR), html=True), name="static")

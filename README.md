@@ -4,7 +4,7 @@ Tổ hợp sản xuất, tải, phiên dịch lồng tiếng, đọc kịch bả
 
 ---
 
-## 🌟 7 Phòng Chức Năng Tích Hợp
+## 🌟 8 Phòng Chức Năng Tích Hợp
 
 ### 1. ⬇️ Tải Video & Nhạc Chất Lượng Cao Đa Nền Tảng (`4K / 2K / 1080p60`)
 - Tải video **YouTube (`4K 2160p / 2K / 1080p60`)**, **TikTok & Douyin Full HD không logo**, **Bilibili**, **Facebook, Instagram, X/Twitter** và tự bắt luồng `.m3u8` / `.mp4` trên mọi trang Web.
@@ -19,7 +19,13 @@ Tổ hợp sản xuất, tải, phiên dịch lồng tiếng, đọc kịch bả
 - **Đọc nội dung trực tiếp vào Video**: Chọn video hoặc dán link + nhập kịch bản (hỗ trợ đối thoại `[Nữ]: ...` / `[Nam]: ...` hoặc nạp `.TXT`/`.SRT`) → AI tự đọc lồng vào video, chia câu gắn Phụ đề nổi bật và **tự co giãn/lặp khung hình video khớp khít 100% thời lượng lời đọc**.
 - **Phòng Thu TTS Thuần**: Chuyển văn bản dài hàng chục nghìn từ thành `.MP3 320kbps` + `.WAV` + `.SRT` đa ngôn ngữ, tuỳ chỉnh tốc độ, cao độ, nghỉ câu và nhạc nền.
 
-### 4. ✂️ Edit Video Pro • Đa Khung Hình (`720p→4K`) • Viền Thu Nhỏ Đăng YouTube • Đa Logo • Làm Mờ • Chỉnh Màu & Đen Trắng
+### 4. 🎞️ Bàn Cắt Ghép Video Đa Đoạn • Khoét Đoạn Thừa Giữa • Ghép Nhiều Video/Ảnh & Chia Nhỏ Tập
+- **Bắt Mốc Trực Tiếp Theo Kim Phát (`0.01s`)**: Xem video tới đâu bấm **`[ Đặt Điểm Đầu (IN)`**, **`Đặt Điểm Cuối (OUT) ]`**, **`✂️ Chẻ Đôi Tại Vị Trí Đang Xem`** hoặc **`🗑️ Khoét Bỏ Khúc Giữa Không Thích`** (giữ phần Đầu + phần Cuối tự động nối khít vào nhau).
+- **Ghép Nối Đa Đoạn Không Giới Hạn (Video + Ảnh + Link + Tệp Nặng `10GB+`)**: Chỉnh tốc độ, âm lượng, lật gương riêng từng đoạn; tự đồng bộ mọi khung hình khác cỡ (`16:9`, `9:16`, `4:5`, `1:1`) kèm **7 hiệu ứng chuyển cảnh mượt (`Crossfade`, `Fade Black`, `Flash White`, `Slide`, `Wipe`, `Circle Open`)**, lồng nhạc nền chung & cân bằng âm lượng `loudnorm`.
+- **Siêu Tốc `Stream-Copy Lossless`**: Cắt & nối tệp lớn hàng chục GB trong vài giây giữ nguyên `100%` chất lượng gốc không nén lại.
+- **Chia Nhỏ Thành Nhiều Tập Đều Nhau (`Phan01, Phan02...`)**: 1 chạm bóc tách phim dài thành từng tập `60s / 90s` hoặc chia đều `N` phần để đăng Series TikTok / Reels / Shorts, kèm **Undo / Redo không giới hạn**.
+
+### 5. ✂️ Edit Video Pro • Đa Khung Hình (`720p→4K`) • Viền Thu Nhỏ Đăng YouTube • Đa Logo • Làm Mờ • Chỉnh Màu & Đen Trắng
 - **Đa Khung Hình & Độ Phân Giải**: Đầy đủ tỷ lệ `16:9` (YouTube), `9:16` (TikTok/Shorts), `1:1`, `4:5`, `4:3`, `3:4`, `21:9` CinemaScope hoặc tự nhập `Rộng × Cao (px)` tuỳ ý; nâng cấp độ nét từ `720p`, `1080p`, **`2K QHD 1440p` (mở VP9 YouTube)** tới **`4K 2160p`**.
 - **Thiết Kế Viền Xung Quanh Khi Thu Nhỏ Đăng YouTube (`45%–100%`)**: 9 phong cách nền & viền bao quanh (*Nền Mờ Chuyển Động Ambient Light*, *Khung Rạp Vàng Hoàng Gia*, *Khung Kính Mờ Apple*, *Khung Bản Tin Review*, *Khung Neon Gaming*, *Nâu Ấm*, *Ảnh nền riêng*...) kèm **bo tròn 4 góc**, **đổ bóng nổi khối 3D** và **nhãn chữ nằm gọn trên lề Viền Trên / Viền Dưới**.
 - **Đa Lớp Logo & Làm Mờ Trực Quan**: Tải nhiều ảnh Logo kéo thả tự do, **1 chạm tách xoá nền trắng/nền màu thành `.PNG` trong suốt bằng AI (`Rembg ONNX`)**, đổi cỡ, thay ảnh hoặc xoá nếu gắn sai; khoanh chuột làm mờ (`Blur`), che `Pixel Mosaic`, xoá `Delogo`.
@@ -31,16 +37,16 @@ Tổ hợp sản xuất, tải, phiên dịch lồng tiếng, đọc kịch bả
 - **12 Bộ Màu Điện Ảnh & Đen Trắng (`bw_classic`, `bw_noir`, `sepia`, `vivid`, `warm_film`, `cyberpunk`...)** + 5 thanh kéo chỉnh màu xem trước trực tiếp (giữ nguyên màu gốc của Logo & Sub khi chuyển video sang Đen Trắng).
 - Hỗ trợ **Lật ngang/dọc, Xoay góc, Đổi nhạc nền siêu tốc `500x` (`-c:v copy`), Chụp khung hình `.PNG`, Tách nhạc `.MP3`, Thanh `%` tiến trình thời gian thực** và **Hoàn tác Undo / Redo (`Cmd+Z`) + Quay về Bản Xuất Trước không giới hạn**.
 
-### 5. 🎬 Tạo Phim AI Liền Mạch (`Veo 3 • Muse • Kling`) & Nhân Vật Nữ Nhảy Theo Nhạc
+### 6. 🎬 Tạo Phim AI Liền Mạch (`Veo 3 • Muse • Kling`) & Nhân Vật Nữ Nhảy Theo Nhạc
 - **Khoá Cứng DNA Nhân Vật & Bộ Nhớ Lịch Sử**: Gõ 1 ý tưởng tự tạo hàng loạt Prompt liền mạch (`Match-Cut Bridge` không lệch mặt/trang phục) và lưu Vũ trụ để làm tiếp Tập 2, Tập 3.
 - **Nhân Vật Nữ Giống Thật Nhảy Theo Nhạc (`FLUX Pool`)**, **Nữ MC Thuyết Minh** và **Ghép nối liền mạch nhiều clip có sẵn (`xfade`)**.
 
-### 6. 📡 Bắt Link Livestream Người Khác → Phát Trực Tiếp Lên Nhiều Nick Của Mình & Live 24/7
+### 7. 📡 Bắt Link Livestream Người Khác → Phát Trực Tiếp Lên Nhiều Nick Của Mình & Live 24/7
 - **Tiếp Sóng Livestream Trực Tiếp (`Live-to-Live Relay` • `yt-dlp` + `Streamlink`)**: Dán link đang phát trên **Facebook Live, TikTok Live, YouTube Live, Bilibili, Twitch, Kick, `.m3u8`...** (hỗ trợ Cookie trình duyệt mở khoá phòng riêng tư) → đẩy thời gian thực sang **1 hoặc nhiều Nick YouTube / Facebook / TikTok của bạn cùng lúc**.
 - Xử lý trực tiếp trên sóng: **Che mờ Logo/ID kênh gốc**, **Lật gương chống trùng**, **Đổi khung ngang `16:9` sang dọc `9:16` phủ nền mờ**, **Đè Logo & chữ của nick mình**, **Xem khung hình Live trực tuyến** và **Ghi lưu bản `.MP4` song song**.
 - Hỗ trợ **Phát lặp danh sách video 24/7** tự nối lại khi rớt mạng + **Đăng video tự động / hẹn giờ đăng**.
 
-### 7. 📂 Kho Tệp Máy Mac (`Output_Files`) & Chọn Tệp Nặng `10GB+` Trong `0 Giây`
+### 8. 📂 Kho Tệp Máy Mac (`Output_Files`) & Chọn Tệp Nặng `10GB+` Trong `0 Giây`
 - Tích hợp hộp thoại chọn tệp gốc macOS `0 giây` (không tốn RAM hay ổ cứng nhân bản tệp chục GB) và quản lý mở trực tiếp ngoài Finder.
 
 ---
@@ -63,7 +69,8 @@ Sau khi chạy `./run.sh`, trình duyệt sẽ tự động mở tại: **http:/
 ```text
 novacut-ai-studio/
 ├── app/
-│   ├── main.py                # FastAPI Server & 77 REST API Endpoints
+│   ├── main.py                # FastAPI Server & 86 REST API Endpoints
+│   ├── video_splicer.py       # Bàn cắt ghép đa đoạn, khoét đoạn giữa, chuyển cảnh xfade & chia nhỏ tập
 │   ├── oss_powertools.py      # 6 động cơ GitHub Open-Source (Auto-Editor, PySceneDetect, OpenCV, Pedalboard, NoiseReduce, Rembg ONNX)
 │   ├── downloader.py          # Bộ tải 4K đa nền tảng & chuẩn hoá H.264 (avc1)
 │   ├── transcriber.py         # Whisper cửa sổ luồng 10GB+ & lọc chống ảo giác

@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>NovaCut AI Studio — Tải 4K • Dịch Đa Ngữ • Giọng Đọc TTS • Edit Logo & Làm Mờ • Tạo Phim AI</title>
-  <link rel="stylesheet" href="/style.css?v=6.6" />
+  <link rel="stylesheet" href="/style.css?v=6.7" />
 </head>
 <body>
   <div class="bg-glow bg-glow-pink"></div>
@@ -36,15 +36,16 @@
   </header>
 
   <main class="container main-grid">
-    <!-- THANH ĐIỀU HƯỚNG 7 PHÒNG CHỨC NĂNG -->
+    <!-- THANH ĐIỀU HƯỚNG 8 PHÒNG CHỨC NĂNG -->
     <nav class="super-nav">
       <button type="button" class="ws-btn active" data-ws="downloader">⬇️ 1. Tải Video 4K/Web</button>
       <button type="button" class="ws-btn" data-ws="translator">🌐 2. Dịch & Gắn Sub</button>
       <button type="button" class="ws-btn" data-ws="tts">🎙️ 3. Đọc Vào Video & TTS</button>
-      <button type="button" class="ws-btn" data-ws="editor">✂️ 4. Edit • TikTok/FB • Tách Giọng • Xu Hướng</button>
-      <button type="button" class="ws-btn" data-ws="creator">🎬 5. Tạo Phim AI & Nữ Nhảy</button>
-      <button type="button" class="ws-btn" data-ws="livepub">📡 6. Tiếp Sóng Live & Đăng Kênh</button>
-      <button type="button" class="ws-btn" data-ws="vault">📂 7. Kho Tệp Máy Mac</button>
+      <button type="button" class="ws-btn" data-ws="splicer">🎞️ 4. Cắt Ghép Video</button>
+      <button type="button" class="ws-btn" data-ws="editor">✂️ 5. Edit • TikTok/FB • Tách Giọng</button>
+      <button type="button" class="ws-btn" data-ws="creator">🎬 6. Tạo Phim AI & Nữ Nhảy</button>
+      <button type="button" class="ws-btn" data-ws="livepub">📡 7. Tiếp Sóng Live & Đăng Kênh</button>
+      <button type="button" class="ws-btn" data-ws="vault">📂 8. Kho Tệp Máy Mac</button>
     </nav>
 
     <!-- ======================================================================= -->
@@ -565,7 +566,255 @@
     </div>
 
     <!-- ======================================================================= -->
-    <!-- PHÒNG 4: EDIT VIDEO • ĐA LỚP LOGO KÉO THẢ • LÀM MỜ • LẬT HÌNH • ĐỔI NHẠC -->
+    <!-- PHÒNG 4: BÀN CẮT GHÉP VIDEO ĐA ĐOẠN • KHOÉT BỎ ĐOẠN THỪA • CHIA NHỎ TẬP  -->
+    <!-- ======================================================================= -->
+    <div id="ws-splicer" class="ws-pane">
+      <section class="card">
+        <div class="dl-hero-head">
+          <div>
+            <h2>🎞️ Bàn Cắt Ghép Video Đa Đoạn — Cắt Chuẩn Từng Giây • Khoét Đoạn Thừa Giữa • Ghép Nhiều Video/Ảnh & Chia Nhỏ Tập</h2>
+            <p class="field-hint">Xem tới đâu bấm <strong>Đặt Điểm Đầu / Điểm Cuối / Chẻ Đôi / Khoét Bỏ Khúc Giữa</strong> tới đó; ghép nối hàng chục Video + Ảnh khác kích cỡ kèm chuyển cảnh mượt hoặc cắt siêu tốc <code>Stream-Copy</code> cho tệp 10GB+!</p>
+          </div>
+          <span class="pill pill-tech" id="spSummaryBadge">0 đoạn • Tổng: 00:00</span>
+        </div>
+
+        <!-- THANH HOÀN TÁC TIMELINE (UNDO / REDO) KHÔNG GIỚI HẠN -->
+        <div class="undo-toolbar" style="margin-top:12px;">
+          <div class="undo-btn-group">
+            <button type="button" class="btn-undo" id="spUndoBtn" disabled>↩️ Quay lại bước trước (Undo: 0)</button>
+            <button type="button" class="btn-undo" id="spRedoBtn" disabled>↪️ Làm lại (Redo: 0)</button>
+          </div>
+          <button type="button" class="btn-ghost-sm" id="spClearAllBtn" style="color:#fca5a5;">🧹 Xoá trắng bàn cắt ghép</button>
+        </div>
+
+        <!-- THANH TIMELINE TRỰC QUAN CÁC ĐOẠN ĐANG XẾP NỐI -->
+        <div style="margin-top:10px;">
+          <div class="small-note" style="margin-bottom:5px;color:#93c5fd;">🎞️ Dải Timeline các đoạn theo thứ tự ghép nối (Bấm vào từng khối để xem & cắt tinh chỉnh):</div>
+          <div class="splicer-timeline-strip" id="spTimelineStrip">
+            <span class="empty-text" style="margin:auto;">Chưa có đoạn nào — Hãy thêm 1 hoặc nhiều Video / Ảnh ở bên dưới để bắt đầu cắt ghép!</span>
+          </div>
+        </div>
+
+        <div class="editor-layout" style="margin-top:14px;">
+          <!-- CỘT TRÁI: THÊM ĐA NGUỒN, XEM TRƯỚC BẮT MỐC THỜI GIAN THỰC, KHOÉT KHÚC GIỮA & DANH SÁCH ĐOẠN -->
+          <div class="editor-stage-col">
+            <div class="subpanel" style="border-color:rgba(56,189,248,0.38);">
+              <h4>➕ Bước 1: Thêm 1 hoặc Nhiều Tệp Video / Ảnh Vào Bàn Cắt Ghép</h4>
+              <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px;">
+                <button type="button" class="btn-probe" id="spAddFilesBtn" style="flex:1.4;">➕ Chọn 1 hoặc Nhiều Video / Ảnh Từ Máy</button>
+                <input type="file" id="spFilesInput" accept="video/*,image/*" multiple hidden />
+                <button type="button" class="btn-bigfile" id="spPickBigFileBtn" style="flex:1;margin-top:0;">⚡ Thêm Tệp Nặng 10GB+ (0 giây)</button>
+              </div>
+              <div class="grid-2-gap" style="margin-top:8px;">
+                <div style="display:flex;gap:6px;">
+                  <select id="spVaultSelect" style="flex:1;"><option value="">-- Chọn Video đã lưu trong Kho Tệp --</option></select>
+                  <button type="button" class="btn-ghost-sm" id="spAddFromVaultBtn">➕ Thêm</button>
+                </div>
+                <div style="display:flex;gap:6px;">
+                  <input type="text" id="spUrlInput" placeholder="Dán link YT / TikTok / FB..." style="flex:1;" />
+                  <button type="button" class="btn-ghost-sm" id="spImportUrlBtn">⬇️ Nạp Link</button>
+                </div>
+              </div>
+            </div>
+
+            <!-- MÀN HÌNH XEM TRƯỚC & THANH BẮT MỐC KIM PHÁT TRỰC TIẾP -->
+            <div class="subpanel" style="margin-top:10px;">
+              <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:6px;">
+                <strong id="spActiveClipTitle" style="font-size:13px;color:#e2e8f0;">🎬 Chưa chọn đoạn xem trước</strong>
+                <span id="spPlayheadClock" class="pill pill-free" style="font-family:monospace;">00:00.00 / 00:00.00</span>
+              </div>
+              <div style="background:#000;border-radius:11px;overflow:hidden;min-height:220px;display:flex;align-items:center;justify-content:center;border:1px solid rgba(255,255,255,0.12);">
+                <video id="spPreviewVideo" controls playsinline style="width:100%;max-height:360px;background:#000;"></video>
+                <img id="spPreviewImage" class="hidden" alt="Preview" style="width:100%;max-height:360px;object-fit:contain;" />
+              </div>
+
+              <!-- NÚT CẮT NHANH TẠI VỊ TRÍ KIM ĐANG XEM -->
+              <div class="sp-scrubber-bar">
+                <button type="button" class="btn-probe" id="spSetInBtn" style="padding:6px 10px;font-size:12px;" title="Lấy đúng giây đang xem trên trình phát làm mốc Bắt đầu (IN)">[ Đặt Điểm Đầu (IN)</button>
+                <button type="button" class="btn-probe" id="spSetOutBtn" style="padding:6px 10px;font-size:12px;" title="Lấy đúng giây đang xem trên trình phát làm mốc Kết thúc (OUT)">Đặt Điểm Cuối (OUT) ]</button>
+                <button type="button" class="btn-probe" id="spSplitPlayheadBtn" style="padding:6px 10px;font-size:12px;border-color:#fb7185;color:#fecdd3;" title="Chẻ đôi đoạn đang chọn ngay tại vị trí kim phát thành 2 đoạn riêng!">✂️ Chẻ Đôi Tại Kim Đang Xem</button>
+                <button type="button" class="btn-ghost-sm" id="spPreviewTrimBtn">▶️ Xem Thử Đoạn Đã Cắt</button>
+                <button type="button" class="btn-ghost-sm" id="spDuplicateClipBtn">📋 Nhân Đôi Đoạn</button>
+              </div>
+
+              <!-- KHOÉT VỨT BỎ ĐOẠN GIỮA KHÔNG THÍCH -->
+              <div style="margin-top:9px;padding:9px 11px;border-radius:10px;background:rgba(244,63,94,0.09);border:1px solid rgba(244,63,94,0.32);">
+                <div class="small-note" style="color:#fecdd3;font-weight:600;margin-bottom:6px;">🗑️ Khoét bỏ đoạn thừa ở giữa (Giữ lại phần Đầu + phần Cuối tự động nối khít vào nhau):</div>
+                <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;">
+                  <input type="text" id="spCutMidStartInput" placeholder="Bỏ từ (VD: 00:05)" style="width:125px;padding:6px 8px;font-size:12px;" />
+                  <button type="button" class="btn-ghost-sm" id="spCaptureMidStartBtn" title="Lấy vị trí kim hiện tại">📍 Kim</button>
+                  <span style="color:#94a3b8;">→</span>
+                  <input type="text" id="spCutMidEndInput" placeholder="Đến (VD: 00:12)" style="width:125px;padding:6px 8px;font-size:12px;" />
+                  <button type="button" class="btn-ghost-sm" id="spCaptureMidEndBtn" title="Lấy vị trí kim hiện tại">📍 Kim</button>
+                  <button type="button" class="btn-probe" id="spRunCutoutMiddleBtn" style="flex:1;padding:6px 10px;font-size:12px;border-color:#f43f5e;color:#ffe4e6;">🗑️ Khoét Bỏ Khúc Giữa Này</button>
+                </div>
+              </div>
+            </div>
+
+            <!-- DANH SÁCH CHI TIẾT CÁC ĐOẠN CẮT GHÉP -->
+            <div class="subpanel" style="margin-top:10px;">
+              <div style="display:flex;justify-content:space-between;align-items:center;">
+                <h4>📑 Danh Sách Các Đoạn Sẽ Ghép (Chỉnh mốc Từ/Đến, Tốc độ, Âm lượng hoặc Đổi thứ tự ⬆️⬇️)</h4>
+              </div>
+              <div class="sp-clips-list" id="spClipsList">
+                <p class="empty-text">Chưa có đoạn video/ảnh nào trong danh sách.</p>
+              </div>
+            </div>
+          </div>
+
+          <!-- CỘT PHẢI: THIẾT LẬP XUẤT GHÉP NỐI CHUYỂN CẢNH & CHIA NHỎ NHIỀU TẬP -->
+          <div class="editor-controls-col">
+            <div class="subpanel" style="border-color:rgba(16,185,129,0.42);">
+              <h4>🔗 Bước 2: Thiết Lập Ghép Nối, Khung Hình, Chuyển Cảnh & Xuất Video</h4>
+              <div class="form-group" style="margin-top:8px;">
+                <label class="field-label">Tên tệp Video sau khi cắt ghép</label>
+                <input type="text" id="spTitleInput" value="Video_CatGhep_HoanChinh" placeholder="VD: TongHop_Highlight_Tap1..." />
+              </div>
+
+              <div class="grid-2-gap" style="margin-top:8px;">
+                <div class="form-group" style="grid-column:1/-1;">
+                  <label class="field-label">⚡ Chế độ Động cơ Cắt & Ghép</label>
+                  <select id="spEngineModeSelect">
+                    <option value="auto_smart" selected>⚡ Thông Minh GPU (Cắt chuẩn từng mili-giây + Nối mượt mọi video/ảnh)</option>
+                    <option value="fast_lossless">🚀 Siêu Tốc Không Nén Lại (Stream-Copy 0 giây cho tệp 10GB+ cùng chuẩn)</option>
+                    <option value="pro_normalized">🎬 Đồng Bộ Hoá Khung Hình + Chuẩn Hoá Âm Lượng Studio</option>
+                  </select>
+                </div>
+
+                <div class="form-group">
+                  <label class="field-label">📐 Tỷ lệ khung hình đầu ra</label>
+                  <select id="spAspectSelect">
+                    <option value="auto_first" selected>📐 Theo đoạn đầu tiên</option>
+                    <option value="16:9">▶️ Ngang 16:9 (YouTube / FB Watch)</option>
+                    <option value="9:16">🎵 Dọc 9:16 (TikTok / Reels / Shorts)</option>
+                    <option value="4:5">📘 Dọc 4:5 (Facebook Bảng tin)</option>
+                    <option value="1:1">🟦 Vuông 1:1 (FB / Instagram)</option>
+                    <option value="original">🔒 Giữ nguyên gốc (Dành cho Stream-Copy)</option>
+                  </select>
+                </div>
+
+                <div class="form-group">
+                  <label class="field-label">🖼️ Xử lý khi ghép các video khác cỡ</label>
+                  <select id="spFitModeSelect">
+                    <option value="blur_pad" selected>✨ Phủ nền mờ Ambient Blur (Không mất hình)</option>
+                    <option value="crop_fill">🔍 Phóng tràn lấp kín khung</option>
+                    <option value="stretch_exact">↔️ Tự bóp khít 100% khung hình</option>
+                    <option value="black_pad">⬛ Viền đen cổ điển</option>
+                  </select>
+                </div>
+
+                <div class="form-group">
+                  <label class="field-label">💎 Độ phân giải xuất</label>
+                  <select id="spResSelect">
+                    <option value="1080p" selected>Full HD 1080p Sắc Nét</option>
+                    <option value="720p">HD 720p (Nhẹ & cực nhanh)</option>
+                    <option value="1440p">2K QHD 1440p (Mở VP9 YouTube)</option>
+                    <option value="2160p">4K Ultra HD 2160p</option>
+                  </select>
+                </div>
+
+                <div class="form-group">
+                  <label class="field-label">✨ Hiệu ứng chuyển cảnh giữa các đoạn</label>
+                  <select id="spTransitionSelect">
+                    <option value="none" selected>⚡ Cắt thẳng dứt khoát (Nhanh nhất)</option>
+                    <option value="fade">✨ Hoà tan mượt (Crossfade)</option>
+                    <option value="fadeblack">🖤 Chuyển tối điện ảnh (Fade Black)</option>
+                    <option value="fadewhite">🤍 Chớp sáng trắng (Flash White)</option>
+                    <option value="smoothleft">⬅️ Lướt mượt sang trái (Slide Left)</option>
+                    <option value="smoothright">➡️ Lướt mượt sang phải (Slide Right)</option>
+                    <option value="wipeleft">🧹 Quét màn ngang (Wipe)</option>
+                    <option value="circleopen">🔍 Mở vòng tròn tâm (Circle Open)</option>
+                  </select>
+                </div>
+              </div>
+
+              <div class="form-group" style="margin-top:8px;">
+                <label class="field-label">⏱️ Thời gian chuyển cảnh: <strong id="spTransDurLbl">0.45s</strong></label>
+                <input type="range" id="spTransDurRange" min="15" max="150" step="5" value="45" />
+              </div>
+
+              <!-- NHẠC NỀN CHUNG XUYÊN SUỐT -->
+              <div style="margin-top:10px;padding:10px;border-radius:10px;background:rgba(255,255,255,0.03);border:1px solid rgba(255,255,255,0.09);">
+                <label class="field-label">🎵 Lồng Nhạc Nền Xuyên Suốt Toàn Video Ghép (Tuỳ chọn)</label>
+                <div class="grid-2-gap" style="margin-top:6px;">
+                  <input type="file" id="spBgmFileInput" accept="audio/*" />
+                  <select id="spBgmVaultSelect"><option value="">-- Hoặc chọn Nhạc / TTS trong Kho --</option></select>
+                </div>
+                <div style="display:flex;gap:10px;align-items:center;margin-top:8px;flex-wrap:wrap;">
+                  <span class="small-note">Âm lượng nhạc nền: <strong id="spBgmVolLbl">35%</strong></span>
+                  <input type="range" id="spBgmVolRange" min="5" max="150" value="35" style="flex:1;" />
+                  <button type="button" class="btn-ghost-sm" id="spBgmClearBtn">✖ Bỏ nhạc</button>
+                </div>
+                <label class="check-item" style="margin-top:8px;">
+                  <input type="checkbox" id="spLoudnormCheck" checked />
+                  <span>📢 Tự cân bằng âm lượng đều nhau giữa các đoạn (Không bị đoạn to đoạn nhỏ)</span>
+                </label>
+              </div>
+
+              <button type="button" class="btn-primary" id="spRunMergeBtn" style="margin-top:12px;">
+                🎬 Cắt & Ghép Nối Xuất Video Hoàn Chỉnh (Có Thanh %) Ngay
+              </button>
+            </div>
+
+            <!-- KHUNG TIẾN TRÌNH % & KẾT QUẢ XUẤT GHÉP -->
+            <div class="subpanel hidden" id="spResultCard" style="margin-top:12px;background:rgba(15,23,42,0.94);border-color:rgba(52,211,153,0.5);">
+              <div class="progress-header">
+                <div>
+                  <h4 id="spStatusTitle">Đang cắt ghép video...</h4>
+                  <p class="small-note" id="spStatusMsg">Đang khởi tạo...</p>
+                </div>
+                <div style="display:flex;align-items:center;gap:8px;">
+                  <div class="progress-pct" id="spProgressPct">0%</div>
+                  <button type="button" class="btn-ghost-sm hidden" id="spCancelJobBtn" style="color:#fca5a5;">⏹️ Dừng</button>
+                </div>
+              </div>
+              <div class="progress-bar-track" style="margin-top:8px;"><div class="progress-bar-fill" id="spProgressFill" style="width:0%"></div></div>
+
+              <div id="spDoneArea" class="hidden" style="margin-top:12px;">
+                <video id="spResultVideo" controls playsinline style="width:100%;max-height:340px;border-radius:10px;background:#000;"></video>
+                <div style="display:flex;gap:7px;flex-wrap:wrap;margin-top:10px;">
+                  <a class="btn-download-main" id="spDlMp4Btn" href="#" download>⬇️ Tải Video Đã Ghép (.MP4)</a>
+                  <button type="button" class="btn-probe" id="spSaveMacBtn">💾 Lưu Về Downloads</button>
+                  <button type="button" class="btn-ghost" id="spRevealFinderBtn">📂 Mở Finder</button>
+                  <button type="button" class="btn-send-tr" id="spSendToEditorBtn">✂️ Gắn Thêm Logo / Làm Mờ / Màu</button>
+                  <button type="button" class="btn-send-tr" id="spSendToNarratorBtn">🎙️ Đọc Lời Bình + Sub</button>
+                </div>
+              </div>
+            </div>
+
+            <!-- CÔNG CỤ CHIA NHỎ PHIM DÀI THÀNH NHIỀU TẬP ĐỀU NHAU -->
+            <div class="subpanel" style="margin-top:12px;border-color:rgba(168,85,247,0.42);">
+              <h4>🔪 Chia Nhỏ 1 Video Dài Thành Nhiều Tập Đều Nhau (Đăng Series TikTok / Reels / Shorts)</h4>
+              <p class="small-note" style="margin-top:4px;">Áp dụng cho đoạn video đang chọn trên Bàn Cắt Ghép — tự động cắt hàng loạt thành <code>Phan01.mp4, Phan02.mp4...</code> lưu thẳng vào máy!</p>
+              <div class="grid-2-gap" style="margin-top:8px;">
+                <div class="form-group">
+                  <label class="field-label">Kiểu chia tự động</label>
+                  <select id="spSplitModeSelect">
+                    <option value="by_seconds" selected>⏱️ Cắt mỗi tập dài X giây</option>
+                    <option value="by_parts">🔢 Chia đều thành N phần bằng nhau</option>
+                  </select>
+                </div>
+                <div class="form-group">
+                  <label class="field-label" id="spSplitValLabel">Số giây mỗi tập (VD: 60s)</label>
+                  <input type="number" id="spSplitValInput" value="60" min="3" max="3600" />
+                </div>
+              </div>
+              <div class="grid-2-gap" style="margin-top:8px;">
+                <input type="text" id="spSplitPrefixInput" placeholder="Tên tập (VD: ReviewTap)" />
+                <label class="check-item"><input type="checkbox" id="spSplitFastCheck" checked /><span>⚡ Cắt siêu tốc Stream-Copy</span></label>
+              </div>
+              <button type="button" class="btn-probe" id="spRunBatchSplitBtn" style="width:100%;margin-top:9px;border-color:#c084fc;color:#f3e8ff;">
+                🔪 Chia Nhỏ Đoạn Đang Chọn Thành Nhiều Tập .MP4 Ngay
+              </button>
+              <div id="spBatchSplitResult" class="hidden" style="margin-top:10px;display:flex;flex-direction:column;gap:6px;max-height:220px;overflow-y:auto;"></div>
+            </div>
+          </div>
+        </div>
+      </section>
+    </div>
+
+    <!-- ======================================================================= -->
+    <!-- PHÒNG 5: EDIT VIDEO • ĐA LỚP LOGO KÉO THẢ • LÀM MỜ • LẬT HÌNH • ĐỔI NHẠC -->
     <!-- ======================================================================= -->
     <div id="ws-editor" class="ws-pane">
       <section class="card">
@@ -635,6 +884,7 @@
               <button type="button" class="btn-probe" id="ptStudioAudioBtn" style="padding:6px 11px;font-size:12px;border-color:#fb7185;color:#fecdd3;" title="GitHub: spotify/pedalboard + noisereduce — Lọc ồn tạp âm & nén âm chuẩn phòng thu Spotify">🎙️ Lọc Ồn Chuẩn Spotify (Pedalboard)</button>
               <button type="button" class="btn-probe" id="edSnapFrameBtn" style="padding:6px 11px;font-size:12px;">📸 Chụp PNG</button>
               <button type="button" class="btn-probe" id="edExtractMp3Btn" style="padding:6px 11px;font-size:12px;">🎵 Tách MP3</button>
+              <button type="button" class="btn-send-tr" id="edOpenSplicerBtn" style="padding:6px 11px;font-size:12px;">🎞️ Cắt Ghép Đa Đoạn / Chia Tập</button>
               <button type="button" class="btn-send-tr" id="edGoNarrateBtn" style="padding:6px 11px;font-size:12px;">🎬 Lồng Giọng Mới & Sub Mới</button>
             </div>
             <div id="edStemResultBanner" class="hidden" style="margin-top:8px;padding:10px 12px;border-radius:10px;background:rgba(16,185,129,0.15);border:1px solid rgba(52,211,153,0.45);font-size:12.5px;color:#d1fae5;"></div>
@@ -1552,6 +1802,6 @@
     </div>
   </main>
 
-  <script src="/app.js?v=6.6"></script>
+  <script src="/app.js?v=6.7"></script>
 </body>
 </html>
