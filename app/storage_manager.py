@@ -11,6 +11,7 @@ from typing import Literal, Optional
 import urllib.parse
 
 from .config import BASE_DIR, SETTINGS_FILE
+from .media_utils import fast_copy_file
 
 SUBFOLDER_MAP = {
     "downloads": "01_Video_Tai_Ve",
@@ -18,6 +19,7 @@ SUBFOLDER_MAP = {
     "ai_created": "03_Video_AI_Veo3_Muse_Dance",
     "edited": "04_Video_Da_Edit_Xoa_Logo",
     "uploads": "05_Kho_Nguyen_Lieu_Tai_Len",
+    "tts": "06_Giong_Doc_AI_TTS",
 }
 
 MEDIA_EXT_TYPES = {
@@ -84,6 +86,36 @@ def choose_folder_via_finder() -> Optional[Path]:
     return set_output_root(proc.stdout.strip())
 
 
+def pick_local_file_via_finder(kind: str = "video") -> Optional[dict]:
+    """
+    Open native macOS Finder file dialog and return the exact local path IMMEDIATELY (0 seconds, 0 GB copied!),
+    enabling instant processing of 10GB–50GB+ 4K/long videos without browser HTTP upload bottlenecks.
+    """
+    prompt_txt = (
+        "Chọn tệp Video trên máy Mac (hỗ trợ tệp nặng 10GB+):"
+        if kind == "video"
+        else "Chọn tệp Đa phương tiện trên máy Mac:"
+    )
+    script = f'POSIX path of (choose file with prompt "{prompt_txt}")'
+    proc = subprocess.run(
+        ["osascript", "-e", script],
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+    )
+    if proc.returncode != 0 or not proc.stdout.strip():
+        return None
+    p = Path(proc.stdout.strip()).expanduser().resolve()
+    if not p.exists() or not p.is_file():
+        return None
+    st = p.stat()
+    return {
+        "name": p.name,
+        "abs_path": str(p),
+        "size_mb": round(st.st_size / (1024 * 1024), 2),
+    }
+
+
 def reveal_in_finder(target_path: Optional[str] = None) -> str:
     root = get_output_root()
     if target_path:
@@ -107,7 +139,7 @@ def copy_to_mac_downloads(target_path: str, reveal: bool = True) -> str:
     if dest.exists() and dest.resolve() != src.resolve():
         dest = dl_dir / f"{src.stem}_{time.strftime('%H%M%S')}{src.suffix}"
     if dest.resolve() != src.resolve():
-        shutil.copy2(src, dest)
+        fast_copy_file(src, dest)
     if reveal:
         subprocess.Popen(["open", "-R", str(dest)])
     return str(dest)
@@ -121,7 +153,7 @@ def sanitize_filename(name: str, max_len: int = 80) -> str:
 
 def save_to_output_folder(
     source_file: Path,
-    category: Literal["downloads", "translated", "ai_created", "edited", "uploads"],
+    category: Literal["downloads", "translated", "ai_created", "edited", "uploads", "tts"],
     desired_stem: str,
 ) -> Path:
     """Copy completed media file into the user's organized local Output Folder with a clean non-colliding filename."""
@@ -141,7 +173,7 @@ def save_to_output_folder(
         dest = sub_dir / f"{stem}_{stamp}{ext}"
 
     if dest.resolve() != source_file.resolve():
-        shutil.copy2(source_file, dest)
+        fast_copy_file(source_file, dest)
     return dest
 
 

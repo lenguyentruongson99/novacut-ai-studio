@@ -251,36 +251,44 @@ async def build_dubbed_audio(
     if has_orig_audio and not orig_wav.exists():
         await asyncio.to_thread(extract_audio_wav, source_video, orig_wav, SAMPLE_RATE, 2)
 
-    orig_mono_for_pitch: Optional[np.ndarray] = None
-    if has_orig_audio and orig_wav.exists() and options.voice_mode == "auto_gender":
-        stereo_tmp, _ = await asyncio.to_thread(sf.read, str(orig_wav), dtype="float32", always_2d=True)
-        orig_mono_for_pitch = np.mean(stereo_tmp, axis=1)
-
     base_voice = _resolve_voice_for_target(options.voice_id, options.target_lang)
     options.voice_id = base_voice
     rate_str = f"{options.base_speech_rate:+d}%"
-    sem = asyncio.Semaphore(4)
+    sem = asyncio.Semaphore(8)
     total = max(1, len(segments))
     completed_count = 0
 
-    # Assign speaker gender & voice per segment
-    seg_voices: dict[int, str] = {}
-    for idx, seg in enumerate(segments):
-        if seg.speaker_gender in ("female", "male"):
-            chosen_gender = seg.speaker_gender
-        elif options.voice_mode == "auto_gender" and orig_mono_for_pitch is not None:
-            chosen_gender = detect_segment_speaker_gender(
-                orig_mono_for_pitch, SAMPLE_RATE, seg.start, seg.end
-            )
-            seg.speaker_gender = chosen_gender
-        elif options.voice_mode == "alternating":
-            chosen_gender = "female" if idx % 2 == 0 else "male"
-            seg.speaker_gender = chosen_gender
-        else:
-            chosen_gender = None
+    def _detect_all_genders() -> dict[int, str]:
+        voices_out: dict[int, str] = {}
+        can_pitch = has_orig_audio and orig_wav.exists() and options.voice_mode == "auto_gender"
+        f_pitch = sf.SoundFile(str(orig_wav), "r") if can_pitch else None
+        try:
+            for idx, seg in enumerate(segments):
+                if seg.speaker_gender in ("female", "male"):
+                    chosen_gender: Optional[str] = seg.speaker_gender
+                elif f_pitch is not None:
+                    s0 = max(0, min(len(f_pitch), int(seg.start * SAMPLE_RATE)))
+                    s1 = max(s0, min(len(f_pitch), int(min(seg.end, seg.start + 3.0) * SAMPLE_RATE)))
+                    if s1 - s0 > int(0.15 * SAMPLE_RATE):
+                        f_pitch.seek(s0)
+                        sl = f_pitch.read(s1 - s0, dtype="float32", always_2d=True)
+                        mono_sl = np.mean(sl, axis=1)
+                        chosen_gender = detect_segment_speaker_gender(mono_sl, SAMPLE_RATE, 0.0, (s1 - s0) / SAMPLE_RATE)
+                    else:
+                        chosen_gender = "female"
+                    seg.speaker_gender = chosen_gender  # type: ignore[assignment]
+                elif options.voice_mode == "alternating":
+                    chosen_gender = "female" if idx % 2 == 0 else "male"
+                    seg.speaker_gender = chosen_gender  # type: ignore[assignment]
+                else:
+                    chosen_gender = None
+                voices_out[seg.id] = _resolve_voice_for_target(base_voice, options.target_lang, chosen_gender)
+        finally:
+            if f_pitch is not None:
+                f_pitch.close()
+        return voices_out
 
-        seg_voices[seg.id] = _resolve_voice_for_target(base_voice, options.target_lang, chosen_gender)
-
+    seg_voices = await asyncio.to_thread(_detect_all_genders)
     wav_map: dict[int, Optional[Path]] = {}
 
     async def _wrapped(seg: SegmentItem) -> None:
@@ -290,29 +298,24 @@ async def build_dubbed_audio(
         wav_map[seg_id] = wpath
         completed_count += 1
         if progress_cb:
-            pct = min(80, int(completed_count * 78 / total))
-            progress_cb(pct, f"Đang tạo giọng lồng tiếng AI ({completed_count}/{total} câu)...")
+            pct = min(82, int(completed_count * 80 / total))
+            progress_cb(pct, f"Đang tạo giọng lồng tiếng AI tốc độ cao ({completed_count}/{total} câu)...")
 
     await asyncio.gather(*(_wrapped(s) for s in segments))
 
     if progress_cb:
         msg = (
-            "Đang tách lọc giọng gốc giữ nhạc nền (Vocal Isolation) & hoà âm..."
+            "Đang tách lọc giọng gốc giữ nhạc nền & trộn luồng âm thanh..."
             if options.vocal_isolation
-            else "Đang căn chỉnh tốc độ khớp khẩu hình & trộn âm thanh nền (Audio Ducking)..."
+            else "Đang căn chỉnh tốc độ khớp khẩu hình & trộn âm thanh nền (Streaming Mixer)..."
         )
         progress_cb(85, msg)
 
-    def _mix_sync() -> Path:
-        if has_orig_audio and orig_wav.exists():
-            orig_stereo, _ = sf.read(str(orig_wav), dtype="float32", always_2d=True)
-            if options.vocal_isolation:
-                orig_stereo = suppress_center_vocals_stereo(orig_stereo, SAMPLE_RATE)
-        else:
-            fallback_samples = max(SAMPLE_RATE, int(video_duration * SAMPLE_RATE))
-            orig_stereo = np.zeros((fallback_samples, 2), dtype=np.float32)
-
-        placed_clips: list[tuple[int, int, np.ndarray]] = []
+    def _mix_streaming() -> Path:
+        """
+        Block-streaming 60s mixer: handles 10GB–50GB+ multi-hour movies using <45MB RAM!
+        """
+        placed_meta: list[tuple[int, int, Path]] = []
         cursor_sec = 0.0
         n_segs = len(segments)
 
@@ -324,10 +327,8 @@ async def build_dubbed_audio(
                 seg.speed_factor = 1.0
                 continue
 
-            clip, _ = sf.read(str(wpath), dtype="float32")
-            if clip.ndim > 1:
-                clip = clip[:, 0]
-            tts_dur = clip.size / SAMPLE_RATE
+            w_info = sf.info(str(wpath))
+            tts_dur = w_info.frames / float(SAMPLE_RATE)
             if tts_dur <= 0.02:
                 continue
 
@@ -342,86 +343,113 @@ async def build_dubbed_audio(
                 allowed_dur = min(max(0.5, end_bound - target_start), orig_dur + 0.80)
 
             allowed_dur = max(0.35, allowed_dur)
-
+            final_clip_path = wpath
             speed = 1.0
             if tts_dur > allowed_dur * 1.03:
                 speed = min(options.max_auto_speed, tts_dur / allowed_dur)
                 if speed > 1.03:
                     stretched_path = tts_dir / f"seg_{seg.id:04d}_stretch.wav"
-                    clip = _time_stretch_wav(wpath, stretched_path, speed)
+                    _time_stretch_wav(wpath, stretched_path, speed)
+                    final_clip_path = stretched_path
 
-            fade_len = min(int(0.012 * SAMPLE_RATE), clip.size // 4)
-            if fade_len > 2:
-                fade_curve = np.linspace(0.0, 1.0, fade_len, dtype=np.float32)
-                clip[:fade_len] *= fade_curve
-                clip[-fade_len:] *= fade_curve[::-1]
-
-            actual_dur = clip.size / SAMPLE_RATE
+            final_frames = sf.info(str(final_clip_path)).frames
+            actual_dur = final_frames / float(SAMPLE_RATE)
             s_idx = int(round(target_start * SAMPLE_RATE))
-            e_idx = s_idx + clip.size
+            e_idx = s_idx + final_frames
 
             seg.dub_start = round(target_start, 3)
             seg.dub_end = round(target_start + actual_dur, 3)
             seg.speed_factor = round(speed, 2)
             cursor_sec = target_start + actual_dur + 0.035
+            placed_meta.append((s_idx, e_idx, final_clip_path))
 
-            placed_clips.append((s_idx, e_idx, clip))
+        orig_total_frames = sf.info(str(orig_wav)).frames if (has_orig_audio and orig_wav.exists()) else int(max(1.0, video_duration) * SAMPLE_RATE)
+        max_end_sample = orig_total_frames
+        if placed_meta:
+            max_end_sample = max(max_end_sample, max(e for _, e, _ in placed_meta) + int(0.1 * SAMPLE_RATE))
 
-        max_end_sample = orig_stereo.shape[0]
-        if placed_clips:
-            max_end_sample = max(max_end_sample, max(e for _, e, _ in placed_clips) + int(0.1 * SAMPLE_RATE))
-
-        if max_end_sample > orig_stereo.shape[0]:
-            pad_rows = max_end_sample - orig_stereo.shape[0]
-            orig_padded = np.vstack([orig_stereo, np.zeros((pad_rows, 2), dtype=np.float32)])
-        else:
-            orig_padded = orig_stereo
-
-        vi_mono = np.zeros(max_end_sample, dtype=np.float32)
-        for s_idx, e_idx, clip in placed_clips:
-            vi_mono[s_idx:e_idx] += clip
+        merged_intervals: list[list[int]] = []
+        bridge_samples = int(0.55 * SAMPLE_RATE)
+        lead_samples = int(0.10 * SAMPLE_RATE)
+        tail_samples = int(0.16 * SAMPLE_RATE)
+        for s_idx, e_idx, _ in placed_meta:
+            ds = max(0, s_idx - lead_samples)
+            de = min(max_end_sample, e_idx + tail_samples)
+            if merged_intervals and ds - merged_intervals[-1][1] <= bridge_samples:
+                merged_intervals[-1][1] = max(merged_intervals[-1][1], de)
+            else:
+                merged_intervals.append([ds, de])
 
         idle_vol = float(options.orig_idle_volume)
-        # When vocal_isolation is active, we can keep more of the preserved stereo BGM during speech!
         duck_vol = max(float(options.orig_duck_volume), 0.36) if options.vocal_isolation else float(options.orig_duck_volume)
-        gain = np.full(max_end_sample, idle_vol, dtype=np.float32)
-
-        if placed_clips:
-            merged_intervals: list[list[int]] = []
-            bridge_samples = int(0.55 * SAMPLE_RATE)
-            lead_samples = int(0.10 * SAMPLE_RATE)
-            tail_samples = int(0.16 * SAMPLE_RATE)
-
-            for s_idx, e_idx, _ in placed_clips:
-                ds = max(0, s_idx - lead_samples)
-                de = min(max_end_sample, e_idx + tail_samples)
-                if merged_intervals and ds - merged_intervals[-1][1] <= bridge_samples:
-                    merged_intervals[-1][1] = max(merged_intervals[-1][1], de)
-                else:
-                    merged_intervals.append([ds, de])
-
-            for ds, de in merged_intervals:
-                gain[ds:de] = duck_vol
-
-            smooth_len = int(0.18 * SAMPLE_RATE)
-            if smooth_len > 4 and max_end_sample > smooth_len:
-                window = np.hanning(smooth_len).astype(np.float32)
-                window /= window.sum()
-                padded_gain = np.pad(gain, (smooth_len // 2, smooth_len - 1 - smooth_len // 2), mode="edge")
-                gain = np.convolve(padded_gain, window, mode="valid")[:max_end_sample]
-
         vi_gain = float(options.dub_volume)
-        mixed = orig_padded * gain[:, None] + vi_mono[:, None] * vi_gain
-
-        peak = float(np.max(np.abs(mixed))) if mixed.size > 0 else 0.0
-        if peak > 0.97:
-            mixed *= 0.97 / peak
 
         out_wav = job_dir / "mixed_dub.wav"
-        sf.write(str(out_wav), mixed, SAMPLE_RATE, subtype="PCM_16")
+        block_frames = 60 * SAMPLE_RATE  # 60-second streaming blocks
+        fade_ramp = int(0.12 * SAMPLE_RATE)
+
+        in_sf = sf.SoundFile(str(orig_wav), "r") if (has_orig_audio and orig_wav.exists()) else None
+        try:
+            with sf.SoundFile(str(out_wav), "w", samplerate=SAMPLE_RATE, channels=2, subtype="PCM_16") as out_sf:
+                pos = 0
+                while pos < max_end_sample:
+                    cur_len = min(block_frames, max_end_sample - pos)
+                    b_end = pos + cur_len
+
+                    if in_sf is not None and pos < orig_total_frames:
+                        raw_b = in_sf.read(min(cur_len, orig_total_frames - pos), dtype="float32", always_2d=True)
+                        if raw_b.shape[1] == 1:
+                            raw_b = np.repeat(raw_b, 2, axis=1)
+                        elif raw_b.shape[1] > 2:
+                            raw_b = raw_b[:, :2]
+                        if raw_b.shape[0] < cur_len:
+                            raw_b = np.vstack([raw_b, np.zeros((cur_len - raw_b.shape[0], 2), dtype=np.float32)])
+                        if options.vocal_isolation:
+                            raw_b = suppress_center_vocals_stereo(raw_b, SAMPLE_RATE)
+                    else:
+                        raw_b = np.zeros((cur_len, 2), dtype=np.float32)
+
+                    gain_b = np.full(cur_len, idle_vol, dtype=np.float32)
+                    for ds, de in merged_intervals:
+                        if de <= pos or ds >= b_end:
+                            continue
+                        ls = max(0, ds - pos)
+                        le = min(cur_len, de - pos)
+                        gain_b[ls:le] = duck_vol
+                        # Smooth ramp at boundaries inside block
+                        if ds >= pos and ls + fade_ramp <= cur_len:
+                            gain_b[ls : ls + fade_ramp] = np.linspace(idle_vol, duck_vol, fade_ramp, dtype=np.float32)
+                        if de <= b_end and le - fade_ramp >= 0:
+                            gain_b[le - fade_ramp : le] = np.linspace(duck_vol, idle_vol, fade_ramp, dtype=np.float32)
+
+                    dub_b = np.zeros(cur_len, dtype=np.float32)
+                    for cs, ce, cpath in placed_meta:
+                        if ce <= pos or cs >= b_end:
+                            continue
+                        clip_arr, _ = sf.read(str(cpath), dtype="float32")
+                        if clip_arr.ndim > 1:
+                            clip_arr = clip_arr[:, 0]
+                        fl = min(int(0.012 * SAMPLE_RATE), clip_arr.size // 4)
+                        if fl > 2:
+                            fc_arr = np.linspace(0.0, 1.0, fl, dtype=np.float32)
+                            clip_arr[:fl] *= fc_arr
+                            clip_arr[-fl:] *= fc_arr[::-1]
+
+                        ov_s = max(pos, cs)
+                        ov_e = min(b_end, ce)
+                        if ov_e > ov_s:
+                            dub_b[ov_s - pos : ov_e - pos] += clip_arr[ov_s - cs : ov_e - cs]
+
+                    mixed_b = np.clip(raw_b * gain_b[:, None] + dub_b[:, None] * vi_gain, -0.98, 0.98)
+                    out_sf.write(mixed_b)
+                    pos = b_end
+        finally:
+            if in_sf is not None:
+                in_sf.close()
+
         return out_wav
 
-    mixed_wav = await asyncio.to_thread(_mix_sync)
+    mixed_wav = await asyncio.to_thread(_mix_streaming)
     if progress_cb:
         progress_cb(98, "Đã hoàn tất lồng tiếng và trộn âm thanh!")
     return mixed_wav

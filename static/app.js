@@ -9,48 +9,49 @@
     pollTimer: null,
     dlPollTimer: null,
     livePollTimer: null,
+    ttsPollTimer: null,
+    edPollTimer: null,
+    activeEditId: null,
     extraSubLangs: new Set(["en", "th", "es"]),
-    eraseRegions: [],
-    drawing: false,
-    drawStart: null,
+    trInputTab: "url",
+
+    // Global Unlimited Navigation Back / Forward Stack
+    currentWs: "downloader",
+    currentCreatorTab: "c-story",
+    navBackStack: [],
+    navFwdStack: [],
+    suppressNavPush: false,
+
+    // Interactive Video Editor Layers & Unlimited Undo/Redo + Render Version Rollback
+    edTool: "blur", // blur | mosaic | delogo | solid_bar | move
+    eraseRegions: [], // [{id, x, y, w, h, mode, blur_strength}]
+    logoLayers: [],   // [{id, name, logo_path, preview_url, imgObj, x, y, scale_pct, opacity}]
+    selectedItem: null, // {kind: 'logo'|'region', id}
+    edMirror: false,
+    edVertFlip: false,
+    edRotate: 0,
+    edUndoStack: [],
+    edRedoStack: [],
+    edRenderHistory: [], // [{label, videoPath, streamUrl, downloadUrl}]
+    interaction: null,   // active canvas drag / resize / draw
+
+    // Transcript & TTS Script Unlimited Undo/Redo Stacks
+    segUndoStack: [],
+    segRedoStack: [],
+    ttsUndoStack: [],
+    ttsRedoStack: [],
+
+    // AI Creator
     aiScenes: [],
+    activeProfileId: null,
+    lastBatchClips: [],
   };
 
+  const uid = (p = "id") => `${p}_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`;
+
   // ===========================================================================
-  // TOP OUTPUT FOLDER BAR & WORKSPACE NAVIGATION
+  // HELPERS: ERROR FORMATTER, MAC FINDER REVEAL, DIRECT DOWNLOADS & 10GB+ PICKER
   // ===========================================================================
-  const outputFolderLabel = document.getElementById("outputFolderLabel");
-  const chooseFolderBtn = document.getElementById("chooseFolderBtn");
-  const openFolderBtn = document.getElementById("openFolderBtn");
-
-  function switchWorkspace(ws) {
-    document.querySelectorAll(".super-nav .ws-btn").forEach((b) => {
-      b.classList.toggle("active", b.dataset.ws === ws);
-    });
-    document.querySelectorAll(".ws-pane").forEach((p) => {
-      p.classList.toggle("active", p.id === `ws-${ws}`);
-    });
-    if (ws === "vault" || ws === "editor" || ws === "livepub" || ws === "translator") {
-      refreshVaultData();
-    }
-    if (ws === "livepub") {
-      loadLiveSessions();
-      loadPubHistory();
-    }
-  }
-
-  document.querySelectorAll(".super-nav .ws-btn").forEach((btn) => {
-    btn.addEventListener("click", () => switchWorkspace(btn.dataset.ws));
-  });
-
-  async function revealPathInFinder(pathStr = null) {
-    await fetch("/api/storage/reveal", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ path: pathStr }),
-    });
-  }
-
   function parseApiError(d, fallback = "Đã xảy ra lỗi xử lý.") {
     if (!d) return fallback;
     if (typeof d === "string") return d;
@@ -60,6 +61,14 @@
     }
     if (d.error) return String(d.error);
     return fallback;
+  }
+
+  async function revealPathInFinder(pathStr = null) {
+    await fetch("/api/storage/reveal", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ path: pathStr }),
+    });
   }
 
   async function saveToMacDownloads(pathStr, btnEl = null) {
@@ -84,24 +93,108 @@
     }
   }
 
-  function sendVideoToTranslator(absPath, titleLabel) {
-    switchWorkspace("translator");
-    ["Url", "Batch", "File"].forEach((k) => {
-      document.getElementById(`tab${k}Btn`).classList.toggle("active", k === "File");
-      document.getElementById(`panel${k}`).classList.toggle("active", k === "File");
-    });
-    state.trInputTab = "file";
-    state.selectedFile = null;
-    setTimeout(() => {
-      if (absPath) trVaultVideoSelect.value = absPath;
-      const banner = document.getElementById("trSelectedBanner");
-      if (banner) {
-        banner.textContent = `✅ Đã nạp video: "${titleLabel}" — Hãy chọn Ngôn ngữ muốn dịch/sub ở mục (2) bên dưới rồi bấm "🚀 Bắt đầu Dịch, Lồng tiếng & Tự Lưu Vào Tệp"!`;
-        banner.classList.remove("hidden");
-      }
-      document.getElementById("ws-translator").scrollIntoView({ behavior: "smooth", block: "start" });
-    }, 120);
+  function ensureOptionInSelect(sel, val, label, streamUrl = "") {
+    let opt = Array.from(sel.options).find((o) => o.value === val);
+    if (!opt) {
+      opt = document.createElement("option");
+      opt.value = val;
+      opt.textContent = label;
+      if (streamUrl) opt.dataset.stream = streamUrl;
+      sel.insertBefore(opt, sel.options[1] || null);
+    }
+    sel.value = val;
   }
+
+  // ===========================================================================
+  // GLOBAL UNLIMITED BACK / FORWARD NAVIGATION STACK
+  // ===========================================================================
+  const globalBackBtn = document.getElementById("globalBackBtn");
+  const globalFwdBtn = document.getElementById("globalFwdBtn");
+  const outputFolderLabel = document.getElementById("outputFolderLabel");
+  const chooseFolderBtn = document.getElementById("chooseFolderBtn");
+  const openFolderBtn = document.getElementById("openFolderBtn");
+
+  function captureNavSnapshot() {
+    return {
+      ws: state.currentWs,
+      trTab: state.trInputTab,
+      cTab: state.currentCreatorTab,
+      scrollY: window.scrollY || 0,
+    };
+  }
+
+  function updateGlobalNavButtons() {
+    globalBackBtn.disabled = state.navBackStack.length === 0;
+    globalBackBtn.textContent = state.navBackStack.length
+      ? `⬅️ Quay lại (${state.navBackStack.length})`
+      : "⬅️ Quay lại";
+    globalFwdBtn.disabled = state.navFwdStack.length === 0;
+  }
+
+  function pushNavHistory() {
+    if (state.suppressNavPush) return;
+    const snap = captureNavSnapshot();
+    const last = state.navBackStack[state.navBackStack.length - 1];
+    if (last && last.ws === snap.ws && last.trTab === snap.trTab && last.cTab === snap.cTab) return;
+    state.navBackStack.push(snap);
+    state.navFwdStack = [];
+    updateGlobalNavButtons();
+  }
+
+  function applyNavSnapshot(snap) {
+    state.suppressNavPush = true;
+    try {
+      switchWorkspace(snap.ws, false);
+      if (snap.trTab) switchTranslatorTab(snap.trTab, false);
+      if (snap.cTab) switchCreatorTab(snap.cTab, false);
+      setTimeout(() => window.scrollTo({ top: snap.scrollY || 0, behavior: "smooth" }), 50);
+    } finally {
+      state.suppressNavPush = false;
+      updateGlobalNavButtons();
+    }
+  }
+
+  globalBackBtn.addEventListener("click", () => {
+    if (!state.navBackStack.length) return;
+    state.navFwdStack.push(captureNavSnapshot());
+    const prev = state.navBackStack.pop();
+    applyNavSnapshot(prev);
+  });
+
+  globalFwdBtn.addEventListener("click", () => {
+    if (!state.navFwdStack.length) return;
+    state.navBackStack.push(captureNavSnapshot());
+    const nxt = state.navFwdStack.pop();
+    applyNavSnapshot(nxt);
+  });
+
+  function switchWorkspace(ws, recordHistory = true) {
+    if (recordHistory && ws !== state.currentWs) pushNavHistory();
+    state.currentWs = ws;
+    document.querySelectorAll(".super-nav .ws-btn").forEach((b) => {
+      b.classList.toggle("active", b.dataset.ws === ws);
+    });
+    document.querySelectorAll(".ws-pane").forEach((p) => {
+      p.classList.toggle("active", p.id === `ws-${ws}`);
+    });
+    if (ws === "vault" || ws === "editor" || ws === "livepub" || ws === "translator") {
+      refreshVaultData();
+    }
+    if (ws === "editor") {
+      setTimeout(syncCanvasSize, 80);
+    }
+    if (ws === "tts") {
+      loadTtsHistory();
+    }
+    if (ws === "livepub") {
+      loadLiveSessions();
+      loadPubHistory();
+    }
+  }
+
+  document.querySelectorAll(".super-nav .ws-btn").forEach((btn) => {
+    btn.addEventListener("click", () => switchWorkspace(btn.dataset.ws, true));
+  });
 
   chooseFolderBtn.addEventListener("click", async () => {
     chooseFolderBtn.disabled = true;
@@ -132,15 +225,15 @@
       chooseFolderBtn.disabled = false;
     }
   });
-
   openFolderBtn.addEventListener("click", () => revealPathInFinder(null));
 
   // ===========================================================================
-  // VAULT DATA SYNC (POPULATES ALL DROPDOWNS ACROSS ROOMS!)
+  // VAULT DATA SYNC (VIDEO & AUDIO DROPDOWNS ACROSS ALL ROOMS)
   // ===========================================================================
   const vaultGrid = document.getElementById("vaultGrid");
   const trVaultVideoSelect = document.getElementById("trVaultVideoSelect");
   const edVaultVideoSelect = document.getElementById("edVaultVideoSelect");
+  const edVaultAudioSelect = document.getElementById("edVaultAudioSelect");
   const liveVideosSelect = document.getElementById("liveVideosSelect");
   const pubVideoSelect = document.getElementById("pubVideoSelect");
 
@@ -154,9 +247,11 @@
       outputFolderLabel.textContent = `📂 ${d.output_root}`;
       state.vaultFiles = d.files || [];
 
-      const allVideos = state.vaultFiles.filter((f) => f.media_type === "video");
+      const allResp = state.vaultFilter ? await (await fetch("/api/storage/info")).json() : d;
+      const fullList = allResp.files || [];
+      const allVideos = fullList.filter((f) => f.media_type === "video");
+      const allAudios = fullList.filter((f) => f.media_type === "audio");
 
-      // Populate selects in Translator, Editor, Live 24/7, and Auto-Publisher
       const fillVideoSelect = (sel, placeholder) => {
         const prev = sel.value;
         sel.innerHTML = placeholder ? `<option value="">${placeholder}</option>` : "";
@@ -174,6 +269,16 @@
       fillVideoSelect(edVaultVideoSelect, "-- Chọn Video từ Kho Tệp Đã Lưu --");
       fillVideoSelect(pubVideoSelect, "-- Chọn Video cần Đăng Tự Động --");
 
+      const prevAud = edVaultAudioSelect.value;
+      edVaultAudioSelect.innerHTML = `<option value="">-- Chọn Nhạc / Giọng TTS trong Kho --</option>`;
+      allAudios.forEach((a) => {
+        const opt = document.createElement("option");
+        opt.value = a.abs_path;
+        opt.textContent = `[${a.subfolder.slice(3)}] ${a.name} (${a.size_mb} MB)`;
+        if (a.abs_path === prevAud) opt.selected = true;
+        edVaultAudioSelect.appendChild(opt);
+      });
+
       const prevMulti = new Set(Array.from(liveVideosSelect.selectedOptions).map((o) => o.value));
       liveVideosSelect.innerHTML = "";
       allVideos.forEach((v, idx) => {
@@ -188,9 +293,32 @@
     } catch (_) {}
   }
 
+  function sendVideoToTranslator(absPath, titleLabel) {
+    switchWorkspace("translator", true);
+    switchTranslatorTab("file", false);
+    state.selectedFile = null;
+    setTimeout(() => {
+      if (absPath) ensureOptionInSelect(trVaultVideoSelect, absPath, titleLabel);
+      const banner = document.getElementById("trSelectedBanner");
+      if (banner) {
+        banner.textContent = `✅ Đã nạp video: "${titleLabel}" — Hãy chọn Ngôn ngữ muốn dịch/sub ở mục (2) bên dưới rồi bấm "🚀 Bắt đầu"!`;
+        banner.classList.remove("hidden");
+      }
+      document.getElementById("ws-translator").scrollIntoView({ behavior: "smooth", block: "start" });
+    }, 100);
+  }
+
+  function sendVideoToEditor(absPath, streamUrl, label = "") {
+    switchWorkspace("editor", true);
+    setTimeout(() => {
+      if (absPath) ensureOptionInSelect(edVaultVideoSelect, absPath, label || absPath.split("/").pop(), streamUrl);
+      loadEditorPreviewFromStream(streamUrl, absPath, label);
+    }, 120);
+  }
+
   function renderVaultGrid() {
     if (!state.vaultFiles.length) {
-      vaultGrid.innerHTML = `<p class="empty-text">Chưa có tệp nào trong ngăn này. Hãy tải video về hoặc bấm Tải Tệp Từ Máy Vào Kho!</p>`;
+      vaultGrid.innerHTML = `<p class="empty-text">Chưa có tệp nào trong ngăn này.</p>`;
       return;
     }
     vaultGrid.innerHTML = "";
@@ -218,9 +346,11 @@
           <button type="button" class="btn-save-dl v-mac-dl">💾 Lưu Downloads</button>
           ${
             f.media_type === "video"
-              ? `<button type="button" class="btn-send-tr v-tr">🎙️ Dịch / Sub</button>
-                 <button type="button" class="btn-send-tr v-edit">✂️ Edit/Xoá Logo</button>
+              ? `<button type="button" class="btn-send-tr v-tr">🎙️ Dịch/Sub</button>
+                 <button type="button" class="btn-send-tr v-edit">✂️ Edit/Logo/Mờ</button>
                  <button type="button" class="btn-send-tr v-live">📡 Phát Live</button>`
+              : f.media_type === "audio"
+              ? `<button type="button" class="btn-send-tr v-use-bgm">🎬 Ghép Nhạc Này Vào Video</button>`
               : `<a class="btn-ghost-sm" href="${f.download_url}" download>⬇️ Tải</a>`
           }
         </div>
@@ -230,21 +360,22 @@
       card.querySelector(".v-mac-dl").addEventListener("click", (ev) => saveToMacDownloads(f.abs_path, ev.target));
       if (f.media_type === "video") {
         card.querySelector(".v-tr").addEventListener("click", () => sendVideoToTranslator(f.abs_path, f.name));
-        card.querySelector(".v-edit").addEventListener("click", () => {
-          switchWorkspace("editor");
-          setTimeout(() => {
-            edVaultVideoSelect.value = f.abs_path;
-            loadEditorPreviewFromStream(f.stream_url);
-          }, 150);
-        });
+        card.querySelector(".v-edit").addEventListener("click", () => sendVideoToEditor(f.abs_path, f.stream_url, f.name));
         card.querySelector(".v-live").addEventListener("click", () => {
-          switchWorkspace("livepub");
+          switchWorkspace("livepub", true);
           setTimeout(() => {
-            Array.from(liveVideosSelect.options).forEach((o) => {
-              o.selected = o.value === f.abs_path;
-            });
+            Array.from(liveVideosSelect.options).forEach((o) => (o.selected = o.value === f.abs_path));
             pubVideoSelect.value = f.abs_path;
-          }, 150);
+          }, 120);
+        });
+      } else if (f.media_type === "audio") {
+        card.querySelector(".v-use-bgm").addEventListener("click", () => {
+          switchWorkspace("editor", true);
+          setTimeout(() => {
+            document.getElementById("edAudioModeSelect").value = "replace_music";
+            updateEditorAudioModeUI();
+            ensureOptionInSelect(edVaultAudioSelect, f.abs_path, f.name);
+          }, 120);
         });
       }
       vaultGrid.appendChild(card);
@@ -264,12 +395,12 @@
   const vaultFilesInput = document.getElementById("vaultFilesInput");
   vaultUploadTriggerBtn.addEventListener("click", () => vaultFilesInput.click());
   vaultFilesInput.addEventListener("change", async () => {
-    if (!vaultFilesInput.files || !vaultFilesInput.files.length) return;
+    if (!vaultFilesInput.files?.length) return;
     const fd = new FormData();
     Array.from(vaultFilesInput.files).forEach((f) => fd.append("files", f));
     vaultUploadTriggerBtn.textContent = "⏳ Đang lưu tệp vào kho...";
     await fetch("/api/storage/upload", { method: "POST", body: fd });
-    vaultUploadTriggerBtn.textContent = "➕ Tải Video / Ảnh / Logo / Nhạc Từ Máy Vào Kho";
+    vaultUploadTriggerBtn.textContent = "➕ Tải Video / Ảnh / Logo / Nhạc Vào Kho";
     refreshVaultData();
   });
   document.getElementById("refreshVaultBtn").addEventListener("click", refreshVaultData);
@@ -350,7 +481,7 @@
             state.dlPollTimer = null;
             refreshVaultData();
           }
-        }, 1300);
+        }, 1200);
       }
     } catch (err) {
       alert(err.message);
@@ -394,8 +525,8 @@
                 <button type="button" class="btn-ghost-sm dl-finder">📂 Finder</button>
                 ${
                   !it.is_audio_only
-                    ? `<button type="button" class="btn-send-tr dl-to-edit">✂️ Xoá Logo</button>
-                       <button type="button" class="btn-send-tr dl-to-tr">🎙️ Dịch / Gắn Sub</button>`
+                    ? `<button type="button" class="btn-send-tr dl-to-edit">✂️ Edit/Logo/Mờ</button>
+                       <button type="button" class="btn-send-tr dl-to-tr">🎙️ Dịch / Sub</button>`
                     : ""
                 }
               </div>`
@@ -410,9 +541,7 @@
         if (!it.is_audio_only) {
           card.querySelector(".dl-to-edit").addEventListener("click", async () => {
             await refreshVaultData();
-            switchWorkspace("editor");
-            if (it.saved_disk_path) edVaultVideoSelect.value = it.saved_disk_path;
-            loadEditorPreviewFromStream(it.stream_url);
+            sendVideoToEditor(it.saved_disk_path, it.stream_url, it.title);
           });
           card.querySelector(".dl-to-tr").addEventListener("click", async () => {
             await refreshVaultData();
@@ -427,7 +556,7 @@
   document.getElementById("refreshDownloadsBtn").addEventListener("click", loadDownloadsList);
 
   // ===========================================================================
-  // ROOM 2: MULTI-LANGUAGE TRANSLATOR & DUBBER
+  // ROOM 2: MULTI-LANGUAGE TRANSLATOR & DUBBER (SUPPORTS 10GB+ FILES & UNDO)
   // ===========================================================================
   const sourceLangSelect = document.getElementById("sourceLangSelect");
   const targetLangSelect = document.getElementById("targetLangSelect");
@@ -435,16 +564,19 @@
   const subThemeSelect = document.getElementById("subThemeSelect");
   const extraSubChips = document.getElementById("extraSubChips");
 
-  ["Url", "Batch", "File"].forEach((t) => {
-    document.getElementById(`tab${t}Btn`).addEventListener("click", () => {
-      ["Url", "Batch", "File"].forEach((k) => {
-        document.getElementById(`tab${k}Btn`).classList.toggle("active", k === t);
-        document.getElementById(`panel${k}`).classList.toggle("active", k === t);
-      });
-      state.trInputTab = t.toLowerCase();
+  function switchTranslatorTab(tabLower, recordNav = true) {
+    if (recordNav && tabLower !== state.trInputTab) pushNavHistory();
+    state.trInputTab = tabLower;
+    ["Url", "Batch", "File"].forEach((k) => {
+      const match = k.toLowerCase() === tabLower;
+      document.getElementById(`tab${k}Btn`).classList.toggle("active", match);
+      document.getElementById(`panel${k}`).classList.toggle("active", match);
     });
+  }
+
+  ["Url", "Batch", "File"].forEach((t) => {
+    document.getElementById(`tab${t}Btn`).addEventListener("click", () => switchTranslatorTab(t.toLowerCase(), true));
   });
-  state.trInputTab = "url";
 
   document.getElementById("pasteClipboardBtn").addEventListener("click", async () => {
     try {
@@ -459,9 +591,7 @@
     e.preventDefault();
     dropzone.style.borderColor = "#00aeec";
   });
-  dropzone.addEventListener("dragleave", () => {
-    dropzone.style.borderColor = "";
-  });
+  dropzone.addEventListener("dragleave", () => (dropzone.style.borderColor = ""));
   dropzone.addEventListener("drop", (e) => {
     e.preventDefault();
     dropzone.style.borderColor = "";
@@ -485,6 +615,29 @@
     }
   });
 
+  // 0-Second Native Finder Picker for 10GB+ Videos in Translator!
+  document.getElementById("trPickBigFileBtn").addEventListener("click", async (e) => {
+    const btn = e.target;
+    btn.disabled = true;
+    try {
+      const r = await fetch("/api/storage/pick-local-file", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ kind: "video" }),
+      });
+      const d = await r.json();
+      if (d.picked) {
+        state.selectedFile = null;
+        ensureOptionInSelect(trVaultVideoSelect, d.abs_path, `[Máy Mac] ${d.name} (${d.size_mb} MB)`, d.stream_url);
+        const banner = document.getElementById("trSelectedBanner");
+        banner.textContent = `⚡ Đã kết nối trực tiếp tệp gốc: ${d.name} (${d.size_mb} MB — 0 giây không tốn dung lượng copy!)`;
+        banner.classList.remove("hidden");
+      }
+    } finally {
+      btn.disabled = false;
+    }
+  });
+
   document.getElementById("duckVolRange").addEventListener("input", (e) => {
     document.getElementById("duckVolLabel").textContent = `${e.target.value}%`;
   });
@@ -504,14 +657,14 @@
     });
   });
 
-  function populateVoicesForLang(lg, pref = null) {
-    voiceSelect.innerHTML = "";
+  function populateVoicesInto(selEl, lg, pref = null) {
+    selEl.innerHTML = "";
     (state.cfg.voices || []).filter((v) => v.lang === lg).forEach((v, idx) => {
       const o = document.createElement("option");
       o.value = v.id;
       o.textContent = v.name;
       if (pref ? v.id === pref : idx === 0) o.selected = true;
-      voiceSelect.appendChild(o);
+      selEl.appendChild(o);
     });
   }
 
@@ -535,7 +688,7 @@
   }
 
   targetLangSelect.addEventListener("change", () => {
-    populateVoicesForLang(targetLangSelect.value);
+    populateVoicesInto(voiceSelect, targetLangSelect.value);
     renderExtraSubChips();
   });
   document.getElementById("presetGlobalSubsBtn").addEventListener("click", () => {
@@ -577,6 +730,13 @@
       color_boost: document.getElementById("colorBoostCheck").checked,
     };
   }
+
+  document.getElementById("trBackFromProgBtn").addEventListener("click", () => {
+    document.getElementById("trConfigCard").scrollIntoView({ behavior: "smooth", block: "start" });
+  });
+  document.getElementById("trBackToFormBtn").addEventListener("click", () => {
+    document.getElementById("trConfigCard").scrollIntoView({ behavior: "smooth", block: "start" });
+  });
 
   document.getElementById("startBtn").addEventListener("click", async (e) => {
     const options = collectTranslateOptions();
@@ -626,7 +786,9 @@
   function watchTranslateJob(jobId) {
     if (state.pollTimer) clearInterval(state.pollTimer);
     document.getElementById("resultWorkspace").classList.add("hidden");
-    document.getElementById("progressCard").classList.remove("hidden");
+    const progCard = document.getElementById("progressCard");
+    progCard.classList.remove("hidden");
+    progCard.scrollIntoView({ behavior: "smooth", block: "center" });
 
     const poll = async () => {
       const r = await fetch(`/api/jobs/${jobId}`);
@@ -662,10 +824,62 @@
       }
     };
     poll();
-    state.pollTimer = setInterval(poll, 1200);
+    state.pollTimer = setInterval(poll, 1000);
   }
 
+  // Transcript Unlimited Undo / Redo
+  function captureSegSnapshot() {
+    const segList = document.getElementById("segmentsList");
+    return Array.from(segList.querySelectorAll(".seg-item")).map((row, idx) => ({
+      idx,
+      text: row.querySelector(".seg-vi-input")?.value || "",
+      gender: row.querySelector(".gender-pill-btn")?.dataset.gender || "female",
+    }));
+  }
+
+  function applySegSnapshot(snap) {
+    const segList = document.getElementById("segmentsList");
+    snap.forEach((it) => {
+      const ta = segList.querySelector(`textarea[data-idx='${it.idx}']`);
+      if (ta) ta.value = it.text;
+      const gb = segList.querySelector(`.gender-pill-btn[data-gidx='${it.idx}']`);
+      if (gb) {
+        gb.dataset.gender = it.gender;
+        gb.className = `gender-pill-btn ${it.gender}`;
+        gb.textContent = it.gender === "male" ? "👨 Nam" : "👩 Nữ";
+      }
+    });
+    updateSegUndoButtons();
+  }
+
+  function pushSegUndo() {
+    state.segUndoStack.push(captureSegSnapshot());
+    state.segRedoStack = [];
+    updateSegUndoButtons();
+  }
+
+  function updateSegUndoButtons() {
+    document.getElementById("segUndoBtn").disabled = state.segUndoStack.length === 0;
+    document.getElementById("segRedoBtn").disabled = state.segRedoStack.length === 0;
+  }
+
+  document.getElementById("segUndoBtn").addEventListener("click", () => {
+    if (!state.segUndoStack.length) return;
+    state.segRedoStack.push(captureSegSnapshot());
+    applySegSnapshot(state.segUndoStack.pop());
+  });
+
+  document.getElementById("segRedoBtn").addEventListener("click", () => {
+    if (!state.segRedoStack.length) return;
+    state.segUndoStack.push(captureSegSnapshot());
+    applySegSnapshot(state.segRedoStack.pop());
+  });
+
   function showCompletedTranslate(job) {
+    state.segUndoStack = [];
+    state.segRedoStack = [];
+    updateSegUndoButtons();
+
     document.getElementById("resultWorkspace").classList.remove("hidden");
     document.getElementById("resultVideoTitle").textContent = job.title;
     const detBadge = document.getElementById("detectedLangBadge");
@@ -692,36 +906,31 @@
     document.getElementById("viewTranslatedBtn").classList.add("active");
     document.getElementById("viewOriginalBtn").classList.remove("active");
 
-    // Live 1-click subtitle language switcher pills right under the video player!
     const subBar = document.getElementById("liveSubTrackBar");
-    if (subBar) {
-      subBar.innerHTML = `<span class="small-note" style="align-self:center;margin-right:4px;">💬 Bật/Đổi Sub mềm trên trình phát:</span>`;
-      const offBtn = document.createElement("button");
-      offBtn.type = "button";
-      offBtn.className = `lang-chip ${hasHardSub ? "active" : ""}`;
-      offBtn.textContent = hasHardSub ? "🔒 Sub cứng mặc định" : "🚫 Tắt Sub";
-      offBtn.addEventListener("click", () => {
-        Array.from(player.textTracks).forEach((t) => (t.mode = "disabled"));
-        subBar.querySelectorAll(".lang-chip").forEach((b) => b.classList.remove("active"));
-        offBtn.classList.add("active");
-      });
-      subBar.appendChild(offBtn);
+    subBar.innerHTML = `<span class="small-note" style="align-self:center;margin-right:4px;">💬 Đổi Sub xem trực tiếp:</span>`;
+    const offBtn = document.createElement("button");
+    offBtn.type = "button";
+    offBtn.className = `lang-chip ${hasHardSub ? "active" : ""}`;
+    offBtn.textContent = hasHardSub ? "🔒 Sub cứng mặc định" : "🚫 Tắt Sub";
+    offBtn.addEventListener("click", () => {
+      Array.from(player.textTracks).forEach((t) => (t.mode = "disabled"));
+      subBar.querySelectorAll(".lang-chip").forEach((b) => b.classList.remove("active"));
+      offBtn.classList.add("active");
+    });
+    subBar.appendChild(offBtn);
 
-      (job.subtitle_tracks || []).forEach((tr, idx) => {
-        const b = document.createElement("button");
-        b.type = "button";
-        b.className = `lang-chip ${!hasHardSub && idx === 0 ? "active" : ""}`;
-        b.textContent = tr.label;
-        b.addEventListener("click", () => {
-          Array.from(player.textTracks).forEach((t, ti) => {
-            t.mode = ti === idx ? "showing" : "disabled";
-          });
-          subBar.querySelectorAll(".lang-chip").forEach((x) => x.classList.remove("active"));
-          b.classList.add("active");
-        });
-        subBar.appendChild(b);
+    (job.subtitle_tracks || []).forEach((tr, idx) => {
+      const b = document.createElement("button");
+      b.type = "button";
+      b.className = `lang-chip ${!hasHardSub && idx === 0 ? "active" : ""}`;
+      b.textContent = tr.label;
+      b.addEventListener("click", () => {
+        Array.from(player.textTracks).forEach((t, ti) => (t.mode = ti === idx ? "showing" : "disabled"));
+        subBar.querySelectorAll(".lang-chip").forEach((x) => x.classList.remove("active"));
+        b.classList.add("active");
       });
-    }
+      subBar.appendChild(b);
+    });
 
     const base = `/api/jobs/${job.job_id}/media`;
     document.getElementById("downloadVideoLink").href = `${base}/output.mp4?download=true`;
@@ -760,13 +969,16 @@
         <textarea class="seg-vi-input" rows="2" data-idx="${idx}"></textarea>
       `;
       d.querySelector(".seg-orig").textContent = seg.orig_text;
-      d.querySelector(".seg-vi-input").value = seg.vi_text || "";
+      const ta = d.querySelector(".seg-vi-input");
+      ta.value = seg.vi_text || "";
+      ta.addEventListener("focus", pushSegUndo);
       d.querySelector(".seg-time-btn").addEventListener("click", () => {
         player.currentTime = seg.dub_start ?? seg.start;
         player.play();
       });
       const gb = d.querySelector(".gender-pill-btn");
       gb.addEventListener("click", () => {
+        pushSegUndo();
         const ng = gb.dataset.gender === "male" ? "female" : "male";
         gb.dataset.gender = ng;
         gb.className = `gender-pill-btn ${ng}`;
@@ -776,12 +988,8 @@
     });
   }
 
-  document.getElementById("revealTranslatedBtn").addEventListener("click", () => {
-    revealPathInFinder(state.activeJob?.saved_disk_path || null);
-  });
-  document.getElementById("saveTranslatedMacBtn").addEventListener("click", (ev) => {
-    saveToMacDownloads(state.activeJob?.saved_disk_path || null, ev.target);
-  });
+  document.getElementById("revealTranslatedBtn").addEventListener("click", () => revealPathInFinder(state.activeJob?.saved_disk_path || null));
+  document.getElementById("saveTranslatedMacBtn").addEventListener("click", (ev) => saveToMacDownloads(state.activeJob?.saved_disk_path || null, ev.target));
   document.getElementById("viewTranslatedBtn").addEventListener("click", () => {
     if (!state.activeJob?.output_video_url) return;
     const player = document.getElementById("resultVideoPlayer");
@@ -851,34 +1059,689 @@
   document.getElementById("refreshHistoryBtn").addEventListener("click", loadTranslateHistory);
 
   // ===========================================================================
-  // ROOM 3: INTERACTIVE VIDEO EDITOR, WATERMARK DELOGO & LOGO REPLACER
+  // ROOM 3: STANDALONE MULTI-LANGUAGE AI TTS VOICE STUDIO
+  // ===========================================================================
+  const ttsLangSelect = document.getElementById("ttsLangSelect");
+  const ttsVoiceSelect = document.getElementById("ttsVoiceSelect");
+  const ttsTextInput = document.getElementById("ttsTextInput");
+  const ttsCharCountLbl = document.getElementById("ttsCharCountLbl");
+
+  function updateTtsCharCount() {
+    ttsCharCountLbl.textContent = `${ttsTextInput.value.length} ký tự`;
+  }
+  function pushTtsUndo() {
+    const v = ttsTextInput.value;
+    if (state.ttsUndoStack[state.ttsUndoStack.length - 1] !== v) {
+      state.ttsUndoStack.push(v);
+      state.ttsRedoStack = [];
+    }
+    document.getElementById("ttsUndoBtn").disabled = state.ttsUndoStack.length === 0;
+    document.getElementById("ttsRedoBtn").disabled = state.ttsRedoStack.length === 0;
+  }
+  ttsTextInput.addEventListener("focus", pushTtsUndo);
+  ttsTextInput.addEventListener("input", updateTtsCharCount);
+
+  document.getElementById("ttsUndoBtn").addEventListener("click", () => {
+    if (!state.ttsUndoStack.length) return;
+    state.ttsRedoStack.push(ttsTextInput.value);
+    ttsTextInput.value = state.ttsUndoStack.pop();
+    updateTtsCharCount();
+    document.getElementById("ttsUndoBtn").disabled = state.ttsUndoStack.length === 0;
+    document.getElementById("ttsRedoBtn").disabled = false;
+  });
+  document.getElementById("ttsRedoBtn").addEventListener("click", () => {
+    if (!state.ttsRedoStack.length) return;
+    state.ttsUndoStack.push(ttsTextInput.value);
+    ttsTextInput.value = state.ttsRedoStack.pop();
+    updateTtsCharCount();
+    document.getElementById("ttsRedoBtn").disabled = state.ttsRedoStack.length === 0;
+    document.getElementById("ttsUndoBtn").disabled = false;
+  });
+
+  document.getElementById("ttsSampleStoryBtn").addEventListener("click", () => {
+    pushTtsUndo();
+    ttsTextInput.value =
+      "Chào mừng các bạn đến với NovaCut AI Studio! Giờ đây bạn có thể chuyển bất kỳ kịch bản review phim, truyện dài hay bài thuyết trình hàng chục trang thành giọng đọc trí tuệ nhân tạo ấm áp, tự nhiên chỉ trong vài giây, kèm phụ đề SRT chuẩn từng câu.";
+    updateTtsCharCount();
+  });
+
+  document.getElementById("ttsSampleDialogBtn").addEventListener("click", () => {
+    pushTtsUndo();
+    ttsTextInput.value =
+      "[Nữ]: Xin chào Minh! Cậu đã thử tính năng thu âm giọng đọc đối thoại tự động mới trong NovaCut chưa?\n[Nam]: Mình vừa thử xong! Chỉ cần gắn nhãn Nam và Nữ đầu dòng là hai giọng đọc phối hợp cực kỳ ăn ý và tự nhiên.";
+    updateTtsCharCount();
+  });
+
+  document.getElementById("ttsTxtFileInput").addEventListener("change", async (e) => {
+    const f = e.target.files?.[0];
+    if (!f) return;
+    pushTtsUndo();
+    const raw = await f.text();
+    // If .srt, strip sequence numbers and timestamps cleanly
+    const cleaned = f.name.toLowerCase().endsWith(".srt")
+      ? raw
+          .split(/\r?\n/)
+          .filter((ln) => ln.trim() && !/^\d+$/.test(ln.trim()) && !ln.includes("-->"))
+          .join("\n")
+      : raw;
+    ttsTextInput.value = cleaned.trim();
+    if (!document.getElementById("ttsTitleInput").value.trim()) {
+      document.getElementById("ttsTitleInput").value = f.name.replace(/\.[^.]+$/, "");
+    }
+    updateTtsCharCount();
+  });
+
+  ttsLangSelect.addEventListener("change", () => populateVoicesInto(ttsVoiceSelect, ttsLangSelect.value));
+  document.getElementById("ttsRateRange").addEventListener("input", (e) => {
+    const v = parseInt(e.target.value, 10);
+    document.getElementById("ttsRateLbl").textContent = `${v >= 0 ? "+" : ""}${v}%`;
+  });
+  document.getElementById("ttsPitchRange").addEventListener("input", (e) => {
+    const v = parseInt(e.target.value, 10);
+    document.getElementById("ttsPitchLbl").textContent = `${v >= 0 ? "+" : ""}${v}Hz`;
+  });
+  document.getElementById("ttsPauseRange").addEventListener("input", (e) => {
+    document.getElementById("ttsPauseLbl").textContent = `${e.target.value}ms`;
+  });
+
+  function showTtsCompleted(j) {
+    document.getElementById("ttsResultCard").classList.remove("hidden");
+    document.getElementById("ttsJobTitle").textContent = j.title;
+    document.getElementById("ttsJobMsg").textContent = j.message;
+    document.getElementById("ttsJobPct").textContent = `${j.progress}%`;
+    document.getElementById("ttsJobFill").style.width = `${j.progress}%`;
+
+    if (j.status === "completed") {
+      document.getElementById("ttsCompletedArea").classList.remove("hidden");
+      document.getElementById("ttsAudioPlayer").src = j.mp3_url;
+      document.getElementById("ttsDlMp3").href = `/api/tts/${j.tts_id}/file/tts_output.mp3?download=true`;
+      document.getElementById("ttsDlWav").href = `/api/tts/${j.tts_id}/file/tts_output.wav?download=true`;
+      document.getElementById("ttsDlSrt").href = `/api/tts/${j.tts_id}/file/tts_subtitles.srt?download=true`;
+      document.getElementById("ttsSaveMacBtn").onclick = (ev) => saveToMacDownloads(j.saved_mp3_path, ev.target);
+      document.getElementById("ttsRevealBtn").onclick = () => revealPathInFinder(j.saved_mp3_path);
+      document.getElementById("ttsSendToEditorBtn").onclick = async () => {
+        await refreshVaultData();
+        switchWorkspace("editor", true);
+        setTimeout(() => {
+          document.getElementById("edAudioModeSelect").value = "replace_music";
+          updateEditorAudioModeUI();
+          if (j.saved_mp3_path) ensureOptionInSelect(edVaultAudioSelect, j.saved_mp3_path, `[TTS] ${j.title}`);
+        }, 120);
+      };
+    }
+  }
+
+  document.getElementById("startTtsBtn").addEventListener("click", async (e) => {
+    const txt = ttsTextInput.value.trim();
+    if (!txt) return alert("Hãy nhập văn bản cần đọc!");
+    const btn = e.target;
+    btn.disabled = true;
+
+    const fd = new FormData();
+    fd.append(
+      "request_json",
+      JSON.stringify({
+        title: document.getElementById("ttsTitleInput").value.trim() || txt.slice(0, 38),
+        text: txt,
+        lang: ttsLangSelect.value,
+        voice_id: ttsVoiceSelect.value,
+        dialogue_mode: document.getElementById("ttsDialogueCheck").checked,
+        rate_pct: parseInt(document.getElementById("ttsRateRange").value, 10),
+        pitch_hz: parseInt(document.getElementById("ttsPitchRange").value, 10),
+        pause_ms: parseInt(document.getElementById("ttsPauseRange").value, 10),
+        bgm_style: document.getElementById("ttsBgmStyleSelect").value,
+      })
+    );
+    const bf = document.getElementById("ttsBgmFileInput").files?.[0];
+    if (bf) fd.append("bgm_file", bf);
+
+    try {
+      const r = await fetch("/api/tts/generate", { method: "POST", body: fd });
+      const d = await r.json();
+      if (!r.ok) throw new Error(parseApiError(d));
+
+      document.getElementById("ttsResultCard").classList.remove("hidden");
+      document.getElementById("ttsCompletedArea").classList.add("hidden");
+      if (state.ttsPollTimer) clearInterval(state.ttsPollTimer);
+
+      state.ttsPollTimer = setInterval(async () => {
+        const pr = await fetch(`/api/tts/${d.tts_id}`);
+        if (!pr.ok) return;
+        const st = await pr.json();
+        showTtsCompleted(st);
+        if (st.status === "completed" || st.status === "failed") {
+          clearInterval(state.ttsPollTimer);
+          btn.disabled = false;
+          loadTtsHistory();
+          refreshVaultData();
+        }
+      }, 800);
+    } catch (err) {
+      alert(err.message);
+      btn.disabled = false;
+    }
+  });
+
+  async function loadTtsHistory() {
+    const r = await fetch("/api/tts/list");
+    if (!r.ok) return;
+    const list = await r.json();
+    const box = document.getElementById("ttsHistoryList");
+    box.innerHTML = list.length ? "" : `<p class="empty-text">Chưa có bản thu TTS nào.</p>`;
+    list.forEach((j) => {
+      const d = document.createElement("div");
+      d.className = "history-item";
+      d.innerHTML = `<div class="history-title"></div><div class="history-sub">${j.status === "completed" ? `✅ ${j.duration}s • ${j.sentence_count} câu` : j.status} • ${j.lang.toUpperCase()}</div>`;
+      d.firstElementChild.textContent = j.title;
+      d.addEventListener("click", () => showTtsCompleted(j));
+      box.appendChild(d);
+    });
+  }
+  document.getElementById("refreshTtsBtn").addEventListener("click", loadTtsHistory);
+
+  // ===========================================================================
+  // ROOM 4: INTERACTIVE VIDEO EDITOR (MULTI-LOGO DRAG/RESIZE/DELETE, BLUR, FLIP, MUSIC & UNLIMITED UNDO!)
   // ===========================================================================
   const edPreviewVideo = document.getElementById("edPreviewVideo");
   const edOverlayCanvas = document.getElementById("edOverlayCanvas");
   const edVideoFileInput = document.getElementById("edVideoFileInput");
-  const edRegionsSummary = document.getElementById("edRegionsSummary");
+  const edLayersList = document.getElementById("edLayersList");
+  const edUndoBtn = document.getElementById("edUndoBtn");
+  const edRedoBtn = document.getElementById("edRedoBtn");
+  const edPrevRenderBtn = document.getElementById("edPrevRenderBtn");
 
-  function loadEditorPreviewFromStream(url) {
-    edPreviewVideo.src = url;
+  function snapshotEditorState() {
+    return JSON.parse(
+      JSON.stringify({
+        eraseRegions: state.eraseRegions,
+        logoLayers: state.logoLayers.map(({ imgObj, ...rest }) => rest),
+        selectedItem: state.selectedItem,
+        edMirror: state.edMirror,
+        edVertFlip: state.edVertFlip,
+        edRotate: state.edRotate,
+        speed: document.getElementById("edSpeedRange").value,
+        trimStart: document.getElementById("edTrimStart").value,
+        trimEnd: document.getElementById("edTrimEnd").value,
+        cropTop: document.getElementById("edCropTop").value,
+        cropBot: document.getElementById("edCropBot").value,
+        aspect: document.getElementById("edAspectSelect").value,
+        color: document.getElementById("edColorSelect").value,
+        audioMode: document.getElementById("edAudioModeSelect").value,
+        brandText: document.getElementById("edBrandTextInput").value,
+        topHook: document.getElementById("edTopHookInput").value,
+        botBanner: document.getElementById("edBotBannerInput").value,
+      })
+    );
+  }
+
+  const _logoImgCache = new Map();
+  function ensureLogoImageLoaded(previewUrl, onLoadCb) {
+    if (_logoImgCache.has(previewUrl)) return _logoImgCache.get(previewUrl);
+    const im = new Image();
+    im.onload = () => onLoadCb && onLoadCb();
+    im.src = previewUrl;
+    _logoImgCache.set(previewUrl, im);
+    return im;
+  }
+
+  function restoreEditorSnapshot(snap) {
+    state.eraseRegions = snap.eraseRegions || [];
+    state.logoLayers = (snap.logoLayers || []).map((l) => ({
+      ...l,
+      imgObj: ensureLogoImageLoaded(l.preview_url, drawEditorCanvas),
+    }));
+    state.selectedItem = snap.selectedItem || null;
+    state.edMirror = !!snap.edMirror;
+    state.edVertFlip = !!snap.edVertFlip;
+    state.edRotate = snap.edRotate || 0;
+
+    document.getElementById("edSpeedRange").value = snap.speed || "100";
+    document.getElementById("edSpeedLabel").textContent = `${(parseInt(snap.speed || "100", 10) / 100).toFixed(2)}x`;
+    document.getElementById("edTrimStart").value = snap.trimStart || "";
+    document.getElementById("edTrimEnd").value = snap.trimEnd || "";
+    document.getElementById("edCropTop").value = snap.cropTop || "0";
+    document.getElementById("edCropBot").value = snap.cropBot || "0";
+    document.getElementById("edAspectSelect").value = snap.aspect || "original";
+    document.getElementById("edColorSelect").value = snap.color || "none";
+    document.getElementById("edAudioModeSelect").value = snap.audioMode || "keep_orig";
+    document.getElementById("edBrandTextInput").value = snap.brandText || "";
+    document.getElementById("edTopHookInput").value = snap.topHook || "";
+    document.getElementById("edBotBannerInput").value = snap.botBanner || "";
+
+    updateFlipPreviewUI();
+    updateEditorAudioModeUI();
+    syncSelectedInspectorUI();
+    renderLayersList();
+    drawEditorCanvas();
+    updateEditorUndoButtons();
+  }
+
+  function pushEditorUndo() {
+    state.edUndoStack.push(snapshotEditorState());
+    if (state.edUndoStack.length > 150) state.edUndoStack.shift();
+    state.edRedoStack = [];
+    updateEditorUndoButtons();
+  }
+
+  function updateEditorUndoButtons() {
+    edUndoBtn.disabled = state.edUndoStack.length === 0;
+    edUndoBtn.textContent = `↩️ Quay lại bước trước (Undo: ${state.edUndoStack.length})`;
+    edRedoBtn.disabled = state.edRedoStack.length === 0;
+    edRedoBtn.textContent = `↪️ Làm lại (Redo: ${state.edRedoStack.length})`;
+    edPrevRenderBtn.disabled = state.edRenderHistory.length <= 1;
+    edPrevRenderBtn.textContent = `⏪ Quay về Bản Video Trước (${Math.max(0, state.edRenderHistory.length - 1)})`;
+  }
+
+  function triggerEditorUndo() {
+    if (!state.edUndoStack.length) return;
+    state.edRedoStack.push(snapshotEditorState());
+    restoreEditorSnapshot(state.edUndoStack.pop());
+  }
+
+  function triggerEditorRedo() {
+    if (!state.edRedoStack.length) return;
+    state.edUndoStack.push(snapshotEditorState());
+    restoreEditorSnapshot(state.edRedoStack.pop());
+  }
+
+  edUndoBtn.addEventListener("click", triggerEditorUndo);
+  edRedoBtn.addEventListener("click", triggerEditorRedo);
+
+  // Global Cmd+Z / Ctrl+Z shortcut when inside Editor!
+  window.addEventListener("keydown", (e) => {
+    if (state.currentWs !== "editor") return;
+    const tag = (document.activeElement?.tagName || "").toLowerCase();
+    if (tag === "input" || tag === "textarea") return;
+
+    if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "z") {
+      e.preventDefault();
+      if (e.shiftKey) triggerEditorRedo();
+      else triggerEditorUndo();
+    } else if ((e.key === "Delete" || e.key === "Backspace") && state.selectedItem) {
+      e.preventDefault();
+      deleteSelectedEditorItem();
+    }
+  });
+
+  function rollbackToPreviousRender() {
+    if (state.edRenderHistory.length <= 1) return;
+    state.edRenderHistory.pop(); // Pop latest version
+    const prevVer = state.edRenderHistory[state.edRenderHistory.length - 1];
+    if (prevVer.videoPath) {
+      ensureOptionInSelect(edVaultVideoSelect, prevVer.videoPath, prevVer.label, prevVer.streamUrl);
+    }
+    edPreviewVideo.src = prevVer.streamUrl;
+    document.getElementById("edLoadedFileInfo").textContent = `⏪ Đã quay về: ${prevVer.label}`;
+    if (prevVer.downloadUrl) {
+      const rv = document.getElementById("edResultVideo");
+      rv.src = prevVer.streamUrl;
+      document.getElementById("edDownloadBtn").href = prevVer.downloadUrl;
+    } else {
+      document.getElementById("edResultBox").classList.add("hidden");
+    }
+    updateEditorUndoButtons();
+  }
+
+  edPrevRenderBtn.addEventListener("click", rollbackToPreviousRender);
+  document.getElementById("edRollbackBtn").addEventListener("click", rollbackToPreviousRender);
+
+  document.getElementById("edResetAllBtn").addEventListener("click", () => {
+    pushEditorUndo();
     state.eraseRegions = [];
-    drawRegionsCanvas();
+    state.logoLayers = [];
+    state.selectedItem = null;
+    state.edMirror = false;
+    state.edVertFlip = false;
+    state.edRotate = 0;
+    document.getElementById("edSpeedRange").value = "100";
+    document.getElementById("edSpeedLabel").textContent = "1.00x";
+    document.getElementById("edTrimStart").value = "";
+    document.getElementById("edTrimEnd").value = "";
+    document.getElementById("edCropTop").value = "0";
+    document.getElementById("edCropBot").value = "0";
+    document.getElementById("edAspectSelect").value = "original";
+    document.getElementById("edColorSelect").value = "none";
+    document.getElementById("edAudioModeSelect").value = "keep_orig";
+    updateFlipPreviewUI();
+    updateEditorAudioModeUI();
+    syncSelectedInspectorUI();
+    renderLayersList();
+    drawEditorCanvas();
+  });
+
+  function loadEditorPreviewFromStream(url, absPath = "", label = "") {
+    edPreviewVideo.src = url;
+    if (absPath) {
+      state.edRenderHistory = [{ label: label || "Bản gốc ban đầu", videoPath: absPath, streamUrl: url, downloadUrl: "" }];
+      document.getElementById("edLoadedFileInfo").textContent = `🎬 Đang mở: ${label || absPath.split("/").pop()}`;
+    }
+    updateEditorUndoButtons();
+    setTimeout(syncCanvasSize, 120);
   }
 
   edVideoFileInput.addEventListener("change", () => {
     if (edVideoFileInput.files[0]) {
       edVaultVideoSelect.value = "";
-      loadEditorPreviewFromStream(URL.createObjectURL(edVideoFileInput.files[0]));
+      const f = edVideoFileInput.files[0];
+      loadEditorPreviewFromStream(URL.createObjectURL(f), "", f.name);
     }
   });
 
   edVaultVideoSelect.addEventListener("change", () => {
     const opt = edVaultVideoSelect.selectedOptions[0];
-    if (opt && opt.dataset.stream) {
+    if (opt && opt.value) {
       edVideoFileInput.value = "";
-      loadEditorPreviewFromStream(opt.dataset.stream);
+      const stUrl = opt.dataset.stream || `/api/storage/stream-abs?path=${encodeURIComponent(opt.value)}`;
+      loadEditorPreviewFromStream(stUrl, opt.value, opt.textContent);
     }
   });
 
+  // 0-Second Native Finder Picker for 10GB+ Videos in Editor!
+  document.getElementById("edPickBigFileBtn").addEventListener("click", async (e) => {
+    const btn = e.target;
+    btn.disabled = true;
+    try {
+      const r = await fetch("/api/storage/pick-local-file", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ kind: "video" }),
+      });
+      const d = await r.json();
+      if (d.picked) {
+        edVideoFileInput.value = "";
+        ensureOptionInSelect(edVaultVideoSelect, d.abs_path, `[Máy Mac] ${d.name} (${d.size_mb} MB)`, d.stream_url);
+        loadEditorPreviewFromStream(d.stream_url, d.abs_path, `${d.name} (${d.size_mb} MB)`);
+      }
+    } finally {
+      btn.disabled = false;
+    }
+  });
+
+  // Flip & Rotate Live Preview
+  function updateFlipPreviewUI() {
+    document.getElementById("edMirrorBtn").classList.toggle("active", state.edMirror);
+    document.getElementById("edVertFlipBtn").classList.toggle("active", state.edVertFlip);
+    document.getElementById("edRotateBtn").textContent = `🔄 Xoay Góc (${state.edRotate}°)`;
+    document.getElementById("edRotateBtn").classList.toggle("active", state.edRotate !== 0);
+
+    const sx = state.edMirror ? -1 : 1;
+    const sy = state.edVertFlip ? -1 : 1;
+    edPreviewVideo.style.transform = `scale(${sx}, ${sy}) rotate(${state.edRotate}deg)`;
+  }
+
+  document.getElementById("edMirrorBtn").addEventListener("click", () => {
+    pushEditorUndo();
+    state.edMirror = !state.edMirror;
+    updateFlipPreviewUI();
+  });
+  document.getElementById("edVertFlipBtn").addEventListener("click", () => {
+    pushEditorUndo();
+    state.edVertFlip = !state.edVertFlip;
+    updateFlipPreviewUI();
+  });
+  document.getElementById("edRotateBtn").addEventListener("click", () => {
+    pushEditorUndo();
+    state.edRotate = (state.edRotate + 90) % 360;
+    updateFlipPreviewUI();
+  });
+
+  // Tool mode switching
+  function setEditorTool(tool) {
+    state.edTool = tool;
+    document.querySelectorAll("#edCanvasToolBar .tool-pill").forEach((b) => {
+      b.classList.toggle("active", b.dataset.etool === tool);
+    });
+    edOverlayCanvas.style.cursor = tool === "move" ? "grab" : "crosshair";
+  }
+  document.querySelectorAll("#edCanvasToolBar .tool-pill").forEach((btn) => {
+    btn.addEventListener("click", () => setEditorTool(btn.dataset.etool));
+  });
+
+  // Add / Replace / Snap / Resize Multi-Logos
+  const edLogoFileInput = document.getElementById("edLogoFileInput");
+  const edReplaceLogoInput = document.getElementById("edReplaceLogoInput");
+  document.getElementById("edAddLogoBtn").addEventListener("click", () => edLogoFileInput.click());
+  document.getElementById("edReplaceLogoBtn").addEventListener("click", () => edReplaceLogoInput.click());
+
+  async function uploadLogoAsset(file) {
+    const fd = new FormData();
+    fd.append("logo", file);
+    const r = await fetch("/api/editor/upload-logo", { method: "POST", body: fd });
+    const d = await r.json();
+    if (!r.ok) throw new Error(parseApiError(d));
+    return d;
+  }
+
+  edLogoFileInput.addEventListener("change", async () => {
+    const f = edLogoFileInput.files?.[0];
+    if (!f) return;
+    try {
+      const asset = await uploadLogoAsset(f);
+      pushEditorUndo();
+      const id = uid("logo");
+      const offset = (state.logoLayers.length * 0.05) % 0.35;
+      const layer = {
+        id,
+        name: asset.name,
+        logo_path: asset.logo_path,
+        preview_url: asset.preview_url,
+        imgObj: ensureLogoImageLoaded(asset.preview_url, drawEditorCanvas),
+        x: Math.min(0.82, 0.78 - offset),
+        y: Math.min(0.82, 0.04 + offset),
+        scale_pct: parseInt(document.getElementById("edLogoScaleRange").value, 10) || 16,
+        opacity: (parseInt(document.getElementById("edLogoOpacityRange").value, 10) || 95) / 100.0,
+      };
+      state.logoLayers.push(layer);
+      state.selectedItem = { kind: "logo", id };
+      setEditorTool("move");
+      syncSelectedInspectorUI();
+      renderLayersList();
+      drawEditorCanvas();
+    } catch (err) {
+      alert(err.message);
+    } finally {
+      edLogoFileInput.value = "";
+    }
+  });
+
+  edReplaceLogoInput.addEventListener("change", async () => {
+    const f = edReplaceLogoInput.files?.[0];
+    if (!f || state.selectedItem?.kind !== "logo") return;
+    try {
+      const asset = await uploadLogoAsset(f);
+      pushEditorUndo();
+      const lyr = state.logoLayers.find((x) => x.id === state.selectedItem.id);
+      if (lyr) {
+        lyr.name = asset.name;
+        lyr.logo_path = asset.logo_path;
+        lyr.preview_url = asset.preview_url;
+        lyr.imgObj = ensureLogoImageLoaded(asset.preview_url, drawEditorCanvas);
+      }
+      renderLayersList();
+      drawEditorCanvas();
+    } catch (err) {
+      alert(err.message);
+    } finally {
+      edReplaceLogoInput.value = "";
+    }
+  });
+
+  document.querySelectorAll(".lg-snap").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      let lyr = state.selectedItem?.kind === "logo" ? state.logoLayers.find((x) => x.id === state.selectedItem.id) : state.logoLayers[state.logoLayers.length - 1];
+      if (!lyr) return alert("Hãy bấm '➕ Tải Ảnh Logo Mới Lên Video' trước!");
+      pushEditorUndo();
+      const wNorm = lyr.scale_pct / 100.0;
+      const p = btn.dataset.pos;
+      if (p === "top_left") { lyr.x = 0.03; lyr.y = 0.04; }
+      else if (p === "top_right") { lyr.x = Math.max(0.02, 0.97 - wNorm); lyr.y = 0.04; }
+      else if (p === "center") { lyr.x = Math.max(0.02, 0.5 - wNorm / 2); lyr.y = 0.42; }
+      else if (p === "bottom_left") { lyr.x = 0.03; lyr.y = 0.80; }
+      else if (p === "bottom_right") { lyr.x = Math.max(0.02, 0.97 - wNorm); lyr.y = 0.80; }
+      else if (p === "cover_region" && state.eraseRegions[0]) {
+        lyr.x = state.eraseRegions[0].x;
+        lyr.y = state.eraseRegions[0].y;
+      }
+      state.selectedItem = { kind: "logo", id: lyr.id };
+      drawEditorCanvas();
+    });
+  });
+
+  document.getElementById("edLogoScaleRange").addEventListener("change", pushEditorUndo);
+  document.getElementById("edLogoScaleRange").addEventListener("input", (e) => {
+    const v = parseInt(e.target.value, 10);
+    document.getElementById("edLogoScaleLabel").textContent = `${v}%`;
+    if (state.selectedItem?.kind === "logo") {
+      const lyr = state.logoLayers.find((x) => x.id === state.selectedItem.id);
+      if (lyr) { lyr.scale_pct = v; drawEditorCanvas(); renderLayersList(); }
+    }
+  });
+
+  document.getElementById("edLogoOpacityRange").addEventListener("change", pushEditorUndo);
+  document.getElementById("edLogoOpacityRange").addEventListener("input", (e) => {
+    const v = parseInt(e.target.value, 10);
+    document.getElementById("edLogoOpacityLbl").textContent = `${v}%`;
+    if (state.selectedItem?.kind === "logo") {
+      const lyr = state.logoLayers.find((x) => x.id === state.selectedItem.id);
+      if (lyr) { lyr.opacity = v / 100.0; drawEditorCanvas(); }
+    }
+  });
+
+  document.getElementById("edBlurStrengthRange").addEventListener("change", pushEditorUndo);
+  document.getElementById("edBlurStrengthRange").addEventListener("input", (e) => {
+    const v = parseInt(e.target.value, 10);
+    document.getElementById("edBlurStrengthLbl").textContent = `${v}`;
+    if (state.selectedItem?.kind === "region") {
+      const reg = state.eraseRegions.find((x) => x.id === state.selectedItem.id);
+      if (reg) reg.blur_strength = v;
+    }
+  });
+
+  function syncSelectedInspectorUI() {
+    const repBtn = document.getElementById("edReplaceLogoBtn");
+    if (state.selectedItem?.kind === "logo") {
+      const lyr = state.logoLayers.find((x) => x.id === state.selectedItem.id);
+      repBtn.disabled = !lyr;
+      if (lyr) {
+        document.getElementById("edLogoScaleRange").value = lyr.scale_pct;
+        document.getElementById("edLogoScaleLabel").textContent = `${lyr.scale_pct}%`;
+        const op = Math.round(lyr.opacity * 100);
+        document.getElementById("edLogoOpacityRange").value = op;
+        document.getElementById("edLogoOpacityLbl").textContent = `${op}%`;
+      }
+    } else {
+      repBtn.disabled = true;
+      if (state.selectedItem?.kind === "region") {
+        const reg = state.eraseRegions.find((x) => x.id === state.selectedItem.id);
+        if (reg) {
+          document.getElementById("edBlurStrengthRange").value = reg.blur_strength || 22;
+          document.getElementById("edBlurStrengthLbl").textContent = `${reg.blur_strength || 22}`;
+        }
+      }
+    }
+  }
+
+  function deleteSelectedEditorItem() {
+    if (!state.selectedItem) return;
+    pushEditorUndo();
+    if (state.selectedItem.kind === "logo") {
+      state.logoLayers = state.logoLayers.filter((x) => x.id !== state.selectedItem.id);
+    } else {
+      state.eraseRegions = state.eraseRegions.filter((x) => x.id !== state.selectedItem.id);
+    }
+    state.selectedItem = null;
+    syncSelectedInspectorUI();
+    renderLayersList();
+    drawEditorCanvas();
+  }
+  document.getElementById("edDeleteSelectedBtn").addEventListener("click", deleteSelectedEditorItem);
+
+  function renderLayersList() {
+    if (!state.logoLayers.length && !state.eraseRegions.length) {
+      edLayersList.innerHTML = `<p class="empty-text">Chưa có lớp Logo hoặc vùng làm mờ nào. Hãy kéo chuột trên mặt video hoặc bấm "➕ Tải Ảnh Logo Mới"!</p>`;
+      return;
+    }
+    edLayersList.innerHTML = "";
+
+    state.logoLayers.forEach((lyr, idx) => {
+      const isSel = state.selectedItem?.kind === "logo" && state.selectedItem?.id === lyr.id;
+      const row = document.createElement("div");
+      row.className = `layer-row ${isSel ? "selected" : ""}`;
+      row.innerHTML = `
+        <div style="cursor:pointer;flex:1;"><strong>🏷️ Logo #${idx + 1}:</strong> ${lyr.name} <span style="color:#94a3b8;">(Cỡ ${lyr.scale_pct}%)</span></div>
+        <div class="layer-actions">
+          <button type="button" class="btn-ghost-sm l-move">🖐️ Kéo/Sửa</button>
+          <button type="button" class="btn-ghost-sm l-del" style="color:#fda4af;">🗑️ Xoá</button>
+        </div>
+      `;
+      row.firstElementChild.addEventListener("click", () => {
+        state.selectedItem = { kind: "logo", id: lyr.id };
+        setEditorTool("move");
+        syncSelectedInspectorUI();
+        renderLayersList();
+        drawEditorCanvas();
+      });
+      row.querySelector(".l-move").addEventListener("click", () => {
+        state.selectedItem = { kind: "logo", id: lyr.id };
+        setEditorTool("move");
+        syncSelectedInspectorUI();
+        renderLayersList();
+        drawEditorCanvas();
+      });
+      row.querySelector(".l-del").addEventListener("click", () => {
+        pushEditorUndo();
+        state.logoLayers = state.logoLayers.filter((x) => x.id !== lyr.id);
+        if (isSel) state.selectedItem = null;
+        syncSelectedInspectorUI();
+        renderLayersList();
+        drawEditorCanvas();
+      });
+      edLayersList.appendChild(row);
+    });
+
+    const modeNames = { blur: "🌫️ Làm mờ", mosaic: "🔲 Pixel", delogo: "🧽 Xoá Logo", solid_bar: "⬛ Hộp tối" };
+    state.eraseRegions.forEach((reg, idx) => {
+      const isSel = state.selectedItem?.kind === "region" && state.selectedItem?.id === reg.id;
+      const row = document.createElement("div");
+      row.className = `layer-row ${isSel ? "selected" : ""}`;
+      row.innerHTML = `
+        <div style="cursor:pointer;flex:1;"><strong>${modeNames[reg.mode] || reg.mode} #${idx + 1}</strong></div>
+        <div class="layer-actions">
+          <select class="r-mode-sel" style="width:auto;padding:3px 6px;font-size:11.5px;">
+            <option value="blur" ${reg.mode === "blur" ? "selected" : ""}>Làm mờ</option>
+            <option value="mosaic" ${reg.mode === "mosaic" ? "selected" : ""}>Che Pixel</option>
+            <option value="delogo" ${reg.mode === "delogo" ? "selected" : ""}>Xoá Delogo</option>
+            <option value="solid_bar" ${reg.mode === "solid_bar" ? "selected" : ""}>Hộp tối</option>
+          </select>
+          <button type="button" class="btn-ghost-sm r-del" style="color:#fda4af;">🗑️ Xoá</button>
+        </div>
+      `;
+      row.firstElementChild.addEventListener("click", () => {
+        state.selectedItem = { kind: "region", id: reg.id };
+        setEditorTool("move");
+        syncSelectedInspectorUI();
+        renderLayersList();
+        drawEditorCanvas();
+      });
+      row.querySelector(".r-mode-sel").addEventListener("change", (ev) => {
+        pushEditorUndo();
+        reg.mode = ev.target.value;
+        renderLayersList();
+        drawEditorCanvas();
+      });
+      row.querySelector(".r-del").addEventListener("click", () => {
+        pushEditorUndo();
+        state.eraseRegions = state.eraseRegions.filter((x) => x.id !== reg.id);
+        if (isSel) state.selectedItem = null;
+        syncSelectedInspectorUI();
+        renderLayersList();
+        drawEditorCanvas();
+      });
+      edLayersList.appendChild(row);
+    });
+  }
+
+  // Interactive Canvas Geometry & Hit-Testing (Supports Drawing, Dragging & Corner Resizing!)
   function getDisplayedVideoMetrics() {
     const wrapRect = document.getElementById("edStageWrap").getBoundingClientRect();
     const vRect = edPreviewVideo.getBoundingClientRect();
@@ -896,100 +1759,263 @@
 
   function syncCanvasSize() {
     const { dispW, dispH, offsetLeft, offsetTop } = getDisplayedVideoMetrics();
+    const canvasH = Math.max(20, dispH - 40);
     edOverlayCanvas.style.left = `${offsetLeft}px`;
     edOverlayCanvas.style.top = `${offsetTop}px`;
     edOverlayCanvas.style.width = `${dispW}px`;
-    edOverlayCanvas.style.height = `${Math.max(16, dispH - 40)}px`;
+    edOverlayCanvas.style.height = `${canvasH}px`;
     edOverlayCanvas.width = dispW;
-    edOverlayCanvas.height = Math.max(16, dispH - 40);
-    drawRegionsCanvas();
+    edOverlayCanvas.height = canvasH;
+    drawEditorCanvas();
   }
   window.addEventListener("resize", syncCanvasSize);
   edPreviewVideo.addEventListener("loadedmetadata", syncCanvasSize);
 
-  function _normVideoPoint(clientX, clientY) {
+  function _normVideoPt(clientX, clientY) {
     const rect = edOverlayCanvas.getBoundingClientRect();
-    const fullVideoH = Math.max(1, rect.height + 40);
+    const fullH = Math.max(1, rect.height + 40);
     return {
       x: Math.max(0, Math.min(1, (clientX - rect.left) / Math.max(1, rect.width))),
-      y: Math.max(0, Math.min(0.98, (clientY - rect.top) / fullVideoH)),
+      y: Math.max(0, Math.min(0.98, (clientY - rect.top) / fullH)),
     };
   }
 
-  function drawRegionsCanvas(tempRect = null) {
+  function _logoNormBox(lyr) {
+    const w = lyr.scale_pct / 100.0;
+    const fullH = edOverlayCanvas.height + 40;
+    const aspect = lyr.imgObj && lyr.imgObj.naturalWidth ? lyr.imgObj.naturalHeight / lyr.imgObj.naturalWidth : 0.5;
+    const pxW = w * edOverlayCanvas.width;
+    const pxH = pxW * aspect;
+    const h = Math.max(0.03, pxH / Math.max(1, fullH));
+    return { x: lyr.x, y: lyr.y, w, h };
+  }
+
+  function drawEditorCanvas(tempRect = null) {
     const ctx = edOverlayCanvas.getContext("2d");
     const w = edOverlayCanvas.width;
     const h = edOverlayCanvas.height;
     const fullH = h + 40;
     ctx.clearRect(0, 0, w, h);
 
+    // 1. Draw Blur / Mosaic / Delogo / Solid Regions
     state.eraseRegions.forEach((r, idx) => {
       const rx = r.x * w;
       const ry = r.y * fullH;
       const rw = r.w * w;
       const rh = r.h * fullH;
-      ctx.fillStyle = r.mode === "delogo" ? "rgba(251, 114, 153, 0.30)" : r.mode === "blur" ? "rgba(56, 189, 248, 0.30)" : "rgba(15, 23, 42, 0.85)";
-      ctx.strokeStyle = "#fb7299";
-      ctx.lineWidth = 2;
+      const isSel = state.selectedItem?.kind === "region" && state.selectedItem?.id === r.id;
+
+      ctx.fillStyle =
+        r.mode === "blur"
+          ? "rgba(56, 189, 248, 0.28)"
+          : r.mode === "mosaic"
+          ? "rgba(168, 85, 247, 0.30)"
+          : r.mode === "delogo"
+          ? "rgba(251, 114, 153, 0.28)"
+          : "rgba(15, 23, 42, 0.90)";
       ctx.fillRect(rx, ry, rw, rh);
+      ctx.strokeStyle = isSel ? "#fde047" : "#38bdf8";
+      ctx.lineWidth = isSel ? 2.5 : 1.8;
       ctx.strokeRect(rx, ry, rw, rh);
+
       ctx.fillStyle = "#fff";
-      ctx.font = "bold 12px sans-serif";
-      ctx.fillText(`#${idx + 1} ${r.mode.toUpperCase()}`, rx + 5, Math.min(h - 4, ry + 15));
+      ctx.font = "bold 11.5px sans-serif";
+      const tag = r.mode === "blur" ? "MỜ" : r.mode === "mosaic" ? "PIXEL" : r.mode === "delogo" ? "XOÁ" : "CHE";
+      ctx.fillText(`#${idx + 1} ${tag}`, rx + 5, Math.min(h - 4, ry + 14));
+
+      if (isSel) {
+        ctx.fillStyle = "#fde047";
+        ctx.fillRect(rx + rw - 9, ry + rh - 9, 9, 9);
+      }
+    });
+
+    // 2. Draw Live Uploaded Logo Layers!
+    state.logoLayers.forEach((lyr, idx) => {
+      const box = _logoNormBox(lyr);
+      const lx = box.x * w;
+      const ly = box.y * fullH;
+      const lw = box.w * w;
+      const lh = box.h * fullH;
+      const isSel = state.selectedItem?.kind === "logo" && state.selectedItem?.id === lyr.id;
+
+      ctx.save();
+      ctx.globalAlpha = lyr.opacity;
+      if (lyr.imgObj && lyr.imgObj.complete && lyr.imgObj.naturalWidth) {
+        ctx.drawImage(lyr.imgObj, lx, ly, lw, lh);
+      } else {
+        ctx.fillStyle = "rgba(16, 185, 129, 0.35)";
+        ctx.fillRect(lx, ly, lw, lh);
+      }
+      ctx.restore();
+
+      ctx.strokeStyle = isSel ? "#34d399" : "rgba(255,255,255,0.55)";
+      ctx.lineWidth = isSel ? 2.4 : 1.2;
+      ctx.setLineDash([5, 3]);
+      ctx.strokeRect(lx, ly, lw, lh);
+      ctx.setLineDash([]);
+
+      if (isSel) {
+        ctx.fillStyle = "#34d399";
+        ctx.fillRect(lx + lw - 10, ly + lh - 10, 10, 10);
+        ctx.fillStyle = "#fff";
+        ctx.font = "bold 11px sans-serif";
+        ctx.fillText(`Logo #${idx + 1}`, lx + 4, Math.max(12, ly - 4));
+      }
     });
 
     if (tempRect) {
-      ctx.strokeStyle = "#00aeec";
+      ctx.strokeStyle = "#fb7299";
       ctx.lineWidth = 2;
       ctx.strokeRect(tempRect.x * w, tempRect.y * fullH, tempRect.w * w, tempRect.h * fullH);
     }
+  }
 
-    edRegionsSummary.textContent = state.eraseRegions.length
-      ? `Đã đánh dấu ${state.eraseRegions.length} vùng xoá/che nguồn.`
-      : "Chưa khoanh vùng xoá nào — Kéo chuột trên mặt video để vẽ khung xoá logo!";
+  function hitTestCanvas(pt) {
+    const handleTol = 0.032;
+    // Check logos top-down
+    for (let i = state.logoLayers.length - 1; i >= 0; i--) {
+      const lyr = state.logoLayers[i];
+      const b = _logoNormBox(lyr);
+      if (Math.abs(pt.x - (b.x + b.w)) < handleTol && Math.abs(pt.y - (b.y + b.h)) < handleTol) {
+        return { kind: "logo", id: lyr.id, action: "resize", item: lyr, box: b };
+      }
+      if (pt.x >= b.x && pt.x <= b.x + b.w && pt.y >= b.y && pt.y <= b.y + b.h) {
+        return { kind: "logo", id: lyr.id, action: "drag", item: lyr, box: b };
+      }
+    }
+    // Check regions top-down
+    for (let i = state.eraseRegions.length - 1; i >= 0; i--) {
+      const r = state.eraseRegions[i];
+      if (Math.abs(pt.x - (r.x + r.w)) < handleTol && Math.abs(pt.y - (r.y + r.h)) < handleTol) {
+        return { kind: "region", id: r.id, action: "resize", item: r, box: r };
+      }
+      if (pt.x >= r.x && pt.x <= r.x + r.w && pt.y >= r.y && pt.y <= r.y + r.h) {
+        return { kind: "region", id: r.id, action: "drag", item: r, box: r };
+      }
+    }
+    return null;
   }
 
   edOverlayCanvas.addEventListener("mousedown", (e) => {
     syncCanvasSize();
-    state.drawing = true;
-    state.drawStart = _normVideoPoint(e.clientX, e.clientY);
+    const pt = _normVideoPt(e.clientX, e.clientY);
+    const hit = hitTestCanvas(pt);
+
+    if (hit && (state.edTool === "move" || hit.kind === "logo" || hit.action === "resize")) {
+      pushEditorUndo();
+      state.selectedItem = { kind: hit.kind, id: hit.id };
+      syncSelectedInspectorUI();
+      renderLayersList();
+      state.interaction = {
+        mode: hit.action,
+        kind: hit.kind,
+        item: hit.item,
+        startPt: pt,
+        origX: hit.box.x,
+        origY: hit.box.y,
+        origW: hit.box.w,
+        origH: hit.box.h,
+        origScale: hit.item.scale_pct || 16,
+      };
+      drawEditorCanvas();
+      return;
+    }
+
+    if (state.edTool === "move") {
+      state.selectedItem = null;
+      syncSelectedInspectorUI();
+      renderLayersList();
+      drawEditorCanvas();
+      return;
+    }
+
+    state.interaction = { mode: "draw", startPt: pt };
   });
 
-  edOverlayCanvas.addEventListener("mousemove", (e) => {
-    if (!state.drawing || !state.drawStart) return;
-    const pt = _normVideoPoint(e.clientX, e.clientY);
-    drawRegionsCanvas({
-      x: Math.min(state.drawStart.x, pt.x),
-      y: Math.min(state.drawStart.y, pt.y),
-      w: Math.abs(pt.x - state.drawStart.x),
-      h: Math.abs(pt.y - state.drawStart.y),
-    });
+  window.addEventListener("mousemove", (e) => {
+    if (!state.interaction) return;
+    const pt = _normVideoPt(e.clientX, e.clientY);
+    const act = state.interaction;
+
+    if (act.mode === "drag") {
+      const dx = pt.x - act.startPt.x;
+      const dy = pt.y - act.startPt.y;
+      act.item.x = Math.max(0, Math.min(0.96, act.origX + dx));
+      act.item.y = Math.max(0, Math.min(0.96, act.origY + dy));
+      drawEditorCanvas();
+    } else if (act.mode === "resize") {
+      const dx = pt.x - act.startPt.x;
+      const dy = pt.y - act.startPt.y;
+      if (act.kind === "logo") {
+        const newScale = Math.max(4, Math.min(60, Math.round((act.origW + dx) * 100)));
+        act.item.scale_pct = newScale;
+        document.getElementById("edLogoScaleRange").value = newScale;
+        document.getElementById("edLogoScaleLabel").textContent = `${newScale}%`;
+      } else {
+        act.item.w = Math.max(0.02, Math.min(1 - act.item.x, act.origW + dx));
+        act.item.h = Math.max(0.02, Math.min(0.98 - act.item.y, act.origH + dy));
+      }
+      drawEditorCanvas();
+    } else if (act.mode === "draw") {
+      drawEditorCanvas({
+        x: Math.min(act.startPt.x, pt.x),
+        y: Math.min(act.startPt.y, pt.y),
+        w: Math.abs(pt.x - act.startPt.x),
+        h: Math.abs(pt.y - act.startPt.y),
+      });
+    }
   });
 
   window.addEventListener("mouseup", (e) => {
-    if (!state.drawing || !state.drawStart) return;
-    state.drawing = false;
-    const pt = _normVideoPoint(e.clientX, e.clientY);
-    const w = Math.abs(pt.x - state.drawStart.x);
-    const h = Math.abs(pt.y - state.drawStart.y);
-    if (w >= 0.02 && h >= 0.02 && state.eraseRegions.length < 6) {
-      state.eraseRegions.push({
-        x: Math.min(state.drawStart.x, pt.x),
-        y: Math.min(state.drawStart.y, pt.y),
-        w,
-        h,
-        mode: document.getElementById("edDrawModeSelect").value,
-      });
+    if (!state.interaction) return;
+    const act = state.interaction;
+    state.interaction = null;
+
+    if (act.mode === "draw") {
+      const pt = _normVideoPt(e.clientX, e.clientY);
+      const w = Math.abs(pt.x - act.startPt.x);
+      const h = Math.abs(pt.y - act.startPt.y);
+      if (w >= 0.018 && h >= 0.018 && state.eraseRegions.length < 15) {
+        pushEditorUndo();
+        const id = uid("reg");
+        state.eraseRegions.push({
+          id,
+          x: Math.min(act.startPt.x, pt.x),
+          y: Math.min(act.startPt.y, pt.y),
+          w,
+          h,
+          mode: state.edTool,
+          blur_strength: parseInt(document.getElementById("edBlurStrengthRange").value, 10) || 22,
+        });
+        state.selectedItem = { kind: "region", id };
+        syncSelectedInspectorUI();
+        renderLayersList();
+      }
+      drawEditorCanvas();
+    } else {
+      renderLayersList();
+      drawEditorCanvas();
     }
-    state.drawStart = null;
-    drawRegionsCanvas();
   });
 
   const addPresetRegion = (x, y, w, h) => {
     syncCanvasSize();
-    if (state.eraseRegions.length < 6) {
-      state.eraseRegions.push({ x, y, w, h, mode: document.getElementById("edDrawModeSelect").value });
-      drawRegionsCanvas();
+    if (state.eraseRegions.length < 15) {
+      pushEditorUndo();
+      const id = uid("reg");
+      const mode = state.edTool === "move" ? "blur" : state.edTool;
+      state.eraseRegions.push({
+        id,
+        x,
+        y,
+        w,
+        h,
+        mode,
+        blur_strength: parseInt(document.getElementById("edBlurStrengthRange").value, 10) || 22,
+      });
+      state.selectedItem = { kind: "region", id };
+      renderLayersList();
+      drawEditorCanvas();
     }
   };
   document.getElementById("edPresetTopRightBtn").addEventListener("click", () => addPresetRegion(0.76, 0.03, 0.21, 0.11));
@@ -997,93 +2023,168 @@
   document.getElementById("edPresetBotRightBtn").addEventListener("click", () => addPresetRegion(0.74, 0.84, 0.23, 0.12));
   document.getElementById("edPresetBotSubBtn").addEventListener("click", () => addPresetRegion(0.06, 0.82, 0.88, 0.14));
   document.getElementById("edClearRegionsBtn").addEventListener("click", () => {
+    if (!state.eraseRegions.length) return;
+    pushEditorUndo();
     state.eraseRegions = [];
-    drawRegionsCanvas();
+    if (state.selectedItem?.kind === "region") state.selectedItem = null;
+    renderLayersList();
+    drawEditorCanvas();
   });
 
-  document.getElementById("edLogoScaleRange").addEventListener("input", (e) => {
-    document.getElementById("edLogoScaleLabel").textContent = `${e.target.value}%`;
+  // Audio / Music Mode UI
+  function updateEditorAudioModeUI() {
+    const m = document.getElementById("edAudioModeSelect").value;
+    document.getElementById("edNewMusicBox").classList.toggle("hidden", m !== "replace_music" && m !== "mix_music");
+    document.getElementById("edOrigVolBox").classList.toggle("hidden", m !== "keep_orig" && m !== "mix_music");
+  }
+  document.getElementById("edAudioModeSelect").addEventListener("change", () => {
+    pushEditorUndo();
+    updateEditorAudioModeUI();
   });
+  document.getElementById("edSpeedRange").addEventListener("change", pushEditorUndo);
   document.getElementById("edSpeedRange").addEventListener("input", (e) => {
     document.getElementById("edSpeedLabel").textContent = `${(parseInt(e.target.value, 10) / 100).toFixed(2)}x`;
   });
   document.getElementById("edOrigVolRange").addEventListener("input", (e) => {
     document.getElementById("edOrigVolLbl").textContent = `${e.target.value}%`;
   });
+  document.getElementById("edBgmVolRange").addEventListener("input", (e) => {
+    document.getElementById("edBgmVolLbl").textContent = `${e.target.value}%`;
+  });
 
+  // Cancel Active Editor Export
+  document.getElementById("edCancelBtn").addEventListener("click", async () => {
+    if (!state.activeEditId) return;
+    await fetch(`/api/editor/${state.activeEditId}/cancel`, { method: "POST" });
+  });
+
+  // Continue Editing On Top Of Newly Exported Video (Pushes to edRenderHistory so user can rollback anytime!)
+  document.getElementById("edContinueEditBtn").addEventListener("click", () => {
+    const latest = state.edRenderHistory[state.edRenderHistory.length - 1];
+    if (!latest?.videoPath) return;
+    pushEditorUndo();
+    state.eraseRegions = [];
+    state.logoLayers = [];
+    state.selectedItem = null;
+    state.edMirror = false;
+    state.edVertFlip = false;
+    state.edRotate = 0;
+    updateFlipPreviewUI();
+    renderLayersList();
+    drawEditorCanvas();
+    ensureOptionInSelect(edVaultVideoSelect, latest.videoPath, latest.label, latest.streamUrl);
+    edPreviewVideo.src = latest.streamUrl;
+    document.getElementById("edStageWrap").scrollIntoView({ behavior: "smooth", block: "center" });
+  });
+
+  // Run Video Export with Live 0% -> 100% Progress Bar!
   document.getElementById("runEditBtn").addEventListener("click", async (e) => {
     const btn = e.target;
     btn.disabled = true;
+
     const opts = {
-      title: document.getElementById("edBrandTextInput").value.trim() || "Video_Da_Edit_Xoa_Logo",
+      title: document.getElementById("edBrandTextInput").value.trim() || "Video_NovaCut_Edited",
       trim_start: document.getElementById("edTrimStart").value.trim(),
       trim_end: document.getElementById("edTrimEnd").value.trim(),
       speed: parseInt(document.getElementById("edSpeedRange").value, 10) / 100.0,
       crop_top_pct: parseInt(document.getElementById("edCropTop").value || "0", 10),
       crop_bottom_pct: parseInt(document.getElementById("edCropBot").value || "0", 10),
-      rotate: parseInt(document.getElementById("edRotateSelect").value, 10),
-      mirror_flip: document.getElementById("edMirrorCheck").checked,
+      rotate: state.edRotate,
+      mirror_flip: state.edMirror,
+      vertical_flip: state.edVertFlip,
       aspect_mode: document.getElementById("edAspectSelect").value,
       color_preset: document.getElementById("edColorSelect").value,
       erase_regions: state.eraseRegions,
-      logo_position: document.getElementById("edLogoPosSelect").value,
-      logo_scale_pct: parseInt(document.getElementById("edLogoScaleRange").value, 10),
+      logo_layers: state.logoLayers.map((l) => ({
+        id: l.id,
+        logo_path: l.logo_path,
+        x: l.x,
+        y: l.y,
+        scale_pct: l.scale_pct,
+        opacity: l.opacity,
+      })),
       brand_text: document.getElementById("edBrandTextInput").value.trim(),
       top_hook_banner: document.getElementById("edTopHookInput").value.trim(),
       bottom_ticker_text: document.getElementById("edBotBannerInput").value.trim(),
+      audio_mode: document.getElementById("edAudioModeSelect").value,
       orig_audio_vol: parseInt(document.getElementById("edOrigVolRange").value, 10) / 100.0,
+      bgm_vol: parseInt(document.getElementById("edBgmVolRange").value, 10) / 100.0,
+      bgm_url: document.getElementById("edBgmUrlInput").value.trim(),
     };
 
     const fd = new FormData();
     fd.append("options_json", JSON.stringify(opts));
     if (edVideoFileInput.files[0]) fd.append("video_file", edVideoFileInput.files[0]);
     fd.append("vault_video_path", edVaultVideoSelect.value);
-    const logoF = document.getElementById("edLogoFileInput").files[0];
-    if (logoF) fd.append("logo_file", logoF);
     const bgmF = document.getElementById("edBgmFileInput").files[0];
     if (bgmF) fd.append("bgm_file", bgmF);
+    fd.append("vault_bgm_path", edVaultAudioSelect.value);
 
     try {
       const r = await fetch("/api/editor/run", { method: "POST", body: fd });
       const j = await r.json();
-      if (!r.ok) throw new Error(j.detail || "Lỗi chỉnh sửa.");
+      if (!r.ok) throw new Error(parseApiError(j, "Lỗi chỉnh sửa."));
 
+      state.activeEditId = j.edit_id;
       const resBox = document.getElementById("edResultBox");
       resBox.classList.remove("hidden");
+      document.getElementById("edDoneActions").classList.add("hidden");
+      document.getElementById("edResultVideo").classList.add("hidden");
+      document.getElementById("edCancelBtn").classList.remove("hidden");
       document.getElementById("edStatusMsg").textContent = j.message;
+      document.getElementById("edProgressPct").textContent = `${j.progress}%`;
+      document.getElementById("edProgressFill").style.width = `${j.progress}%`;
+      resBox.scrollIntoView({ behavior: "smooth", block: "center" });
 
-      const tmr = setInterval(async () => {
+      if (state.edPollTimer) clearInterval(state.edPollTimer);
+      state.edPollTimer = setInterval(async () => {
         const pr = await fetch(`/api/editor/${j.edit_id}`);
         if (!pr.ok) {
-          clearInterval(tmr);
+          clearInterval(state.edPollTimer);
           btn.disabled = false;
-          document.getElementById("edStatusMsg").textContent = "Không tìm thấy tiến trình chỉnh sửa.";
           return;
         }
         const st = await pr.json();
         document.getElementById("edStatusMsg").textContent = st.message;
+        document.getElementById("edProgressPct").textContent = `${st.progress}%`;
+        document.getElementById("edProgressFill").style.width = `${st.progress}%`;
+
         if (st.status === "completed") {
-          clearInterval(tmr);
+          clearInterval(state.edPollTimer);
           btn.disabled = false;
+          document.getElementById("edCancelBtn").classList.add("hidden");
+          document.getElementById("edDoneActions").classList.remove("hidden");
+
           const rv = document.getElementById("edResultVideo");
           rv.src = st.output_url;
           rv.classList.remove("hidden");
-          const dl = document.getElementById("edDownloadBtn");
-          dl.href = st.download_url;
-          dl.classList.remove("hidden");
-          const sm = document.getElementById("edSaveMacBtn");
-          sm.classList.remove("hidden");
-          sm.onclick = (ev) => saveToMacDownloads(st.saved_disk_path, ev.target);
-          const rev = document.getElementById("edRevealBtn");
-          rev.classList.remove("hidden");
-          rev.onclick = () => revealPathInFinder(st.saved_disk_path);
+          document.getElementById("edDownloadBtn").href = st.download_url;
+          document.getElementById("edSaveMacBtn").onclick = (ev) => saveToMacDownloads(st.saved_disk_path, ev.target);
+          document.getElementById("edRevealBtn").onclick = () => revealPathInFinder(st.saved_disk_path);
+
+          if (!state.edRenderHistory.length && st.source_video_path) {
+            state.edRenderHistory.push({
+              label: "Bản gốc ban đầu",
+              videoPath: st.source_video_path,
+              streamUrl: `/api/storage/stream-abs?path=${encodeURIComponent(st.source_video_path)}`,
+              downloadUrl: "",
+            });
+          }
+          state.edRenderHistory.push({
+            label: `Bản Xuất #${state.edRenderHistory.length}: ${st.title}`,
+            videoPath: st.saved_disk_path,
+            streamUrl: st.output_url,
+            downloadUrl: st.download_url,
+          });
+          updateEditorUndoButtons();
           refreshVaultData();
-        } else if (st.status === "failed") {
-          clearInterval(tmr);
+        } else if (st.status === "failed" || st.status === "canceled") {
+          clearInterval(state.edPollTimer);
           btn.disabled = false;
-          document.getElementById("edStatusMsg").textContent = `❌ ${st.error || st.message}`;
+          document.getElementById("edCancelBtn").classList.add("hidden");
+          document.getElementById("edStatusMsg").textContent = st.status === "canceled" ? st.message : `❌ ${st.error || st.message}`;
         }
-      }, 1200);
+      }, 650);
     } catch (err) {
       alert(err.message);
       btn.disabled = false;
@@ -1091,15 +2192,21 @@
   });
 
   // ===========================================================================
-  // ROOM 4: AI CREATOR HUB (STORY, VEO 3, MUSE, KLING, DANCER, MC, PROMPT FORM)
+  // ROOM 5: AI CREATOR HUB (STORY, VEO 3, MUSE, KLING, DANCER, MC, PROMPT FORM)
   // ===========================================================================
+  function switchCreatorTab(ctab, recordNav = true) {
+    if (recordNav && ctab !== state.currentCreatorTab) pushNavHistory();
+    state.currentCreatorTab = ctab;
+    document.querySelectorAll("[data-ctab]").forEach((b) => b.classList.toggle("active", b.dataset.ctab === ctab));
+    document.querySelectorAll(".ctab-pane").forEach((p) => p.classList.toggle("hidden", p.id !== ctab));
+  }
+
   document.querySelectorAll("[data-ctab]").forEach((btn) => {
-    btn.addEventListener("click", () => {
-      document.querySelectorAll("[data-ctab]").forEach((b) => b.classList.remove("active"));
-      document.querySelectorAll(".ctab-pane").forEach((p) => p.classList.add("hidden"));
-      btn.classList.add("active");
-      document.getElementById(btn.dataset.ctab).classList.remove("hidden");
-    });
+    btn.addEventListener("click", () => switchCreatorTab(btn.dataset.ctab, true));
+  });
+
+  document.getElementById("aiBackTopBtn").addEventListener("click", () => {
+    document.getElementById("ws-creator").scrollIntoView({ behavior: "smooth", block: "start" });
   });
 
   document.getElementById("storyVideoEngineSelect").addEventListener("change", (e) => {
@@ -1115,9 +2222,6 @@
   sceneCountRange.addEventListener("input", () => {
     batchClipCountLbl.textContent = `${sceneCountRange.value} video/cảnh`;
   });
-
-  state.activeProfileId = null;
-  state.lastBatchClips = [];
 
   async function loadMemoryProfiles() {
     const r = await fetch("/api/memory/profiles");
@@ -1170,14 +2274,42 @@
         sel.value = p.profile_id;
         const ideaEl = document.getElementById("storyIdeaInput");
         ideaEl.value = "";
-        ideaEl.placeholder = `Nhập chủ đề hoàn toàn mới cho nhân vật của '${p.name}' (giữ nguyên 100% khuôn mặt & giọng nói)...`;
+        ideaEl.placeholder = `Nhập chủ đề hoàn toàn mới cho nhân vật của '${p.name}'...`;
         ideaEl.focus();
       });
       grid.appendChild(card);
     });
   }
-
   document.getElementById("refreshMemoryBtn").addEventListener("click", loadMemoryProfiles);
+
+  function renderSceneCardsFromClips(clips) {
+    const box = document.getElementById("scenesContainer");
+    box.innerHTML = "";
+    clips.forEach((cl, idx) => {
+      const card = document.createElement("div");
+      card.className = "dl-card";
+      card.innerHTML = `
+        <div class="dl-card-top">
+          <span class="dl-plat-tag">${cl.clip_title}</span>
+          <button type="button" class="btn-ghost-sm cp-one">📋 Copy Prompt</button>
+        </div>
+        <div class="small-note" style="color:#38bdf8;">🔗 Khớp đầu cảnh: ${(cl.entry_bridge || "").slice(0, 68)}...</div>
+        <label class="small-note">Lời dẫn / Thoại (${cl.speaker_role}):</label>
+        <textarea rows="2" class="ai-sc-narr" data-idx="${idx}"></textarea>
+        <label class="small-note">Prompt Khóa DNA Liền Mạch (Veo 3 / Muse / Kling):</label>
+        <textarea rows="3" class="ai-sc-veo" data-idx="${idx}"></textarea>
+        <div class="small-note" style="color:#34d399;">➡️ Khớp sang cảnh sau: ${(cl.exit_bridge || "").slice(0, 68)}...</div>
+      `;
+      card.querySelector(".ai-sc-narr").value = cl.narration;
+      card.querySelector(".ai-sc-veo").value = cl.veo3_prompt;
+      card.querySelector(".cp-one").addEventListener("click", async (ev) => {
+        await navigator.clipboard.writeText(card.querySelector(".ai-sc-veo").value);
+        ev.target.textContent = "✓ Đã Copy";
+        setTimeout(() => (ev.target.textContent = "📋 Copy Prompt"), 1200);
+      });
+      box.appendChild(card);
+    });
+  }
 
   async function generateCreatorPrompts() {
     const btn = document.getElementById("generatePromptsBtn");
@@ -1202,7 +2334,7 @@
         }),
       });
       const d = await r.json();
-      if (!r.ok) throw new Error(d.detail || "Lỗi tạo hàng loạt prompt.");
+      if (!r.ok) throw new Error(parseApiError(d, "Lỗi tạo hàng loạt prompt."));
 
       state.activeProfileId = d.profile.profile_id;
       state.lastBatchClips = d.clips || [];
@@ -1215,33 +2347,7 @@
       banner.textContent = `🧠 ${d.match_reason}`;
       banner.classList.remove("hidden");
 
-      const box = document.getElementById("scenesContainer");
-      box.innerHTML = "";
-      state.lastBatchClips.forEach((cl, idx) => {
-        const card = document.createElement("div");
-        card.className = "dl-card";
-        card.innerHTML = `
-          <div class="dl-card-top">
-            <span class="dl-plat-tag">${cl.clip_title}</span>
-            <button type="button" class="btn-ghost-sm cp-one">📋 Copy Prompt</button>
-          </div>
-          <div class="small-note" style="color:#38bdf8;">🔗 Khớp đầu cảnh: ${cl.entry_bridge.slice(0, 68)}...</div>
-          <label class="small-note">Lời dẫn / Thoại (${cl.speaker_role}):</label>
-          <textarea rows="2" class="ai-sc-narr" data-idx="${idx}"></textarea>
-          <label class="small-note">Prompt Khóa DNA Liền Mạch (Veo 3 / Muse / Kling):</label>
-          <textarea rows="3" class="ai-sc-veo" data-idx="${idx}"></textarea>
-          <div class="small-note" style="color:#34d399;">➡️ Khớp sang cảnh sau: ${cl.exit_bridge.slice(0, 68)}...</div>
-        `;
-        card.querySelector(".ai-sc-narr").value = cl.narration;
-        card.querySelector(".ai-sc-veo").value = cl.veo3_prompt;
-        card.querySelector(".cp-one").addEventListener("click", async (ev) => {
-          await navigator.clipboard.writeText(card.querySelector(".ai-sc-veo").value);
-          ev.target.textContent = "✓ Đã Copy";
-          setTimeout(() => (ev.target.textContent = "📋 Copy Prompt"), 1200);
-        });
-        box.appendChild(card);
-      });
-
+      renderSceneCardsFromClips(state.lastBatchClips);
       await loadMemoryProfiles();
     } catch (err) {
       alert(err.message);
@@ -1264,7 +2370,7 @@
 
   document.getElementById("downloadBatchTxtBtn").addEventListener("click", () => {
     const lines = [
-      `=== BỘ PROMPT HÀNG LOẠT LIỀN MẠCH KHÔNG LỆCH ===`,
+      `=== BỘ PROMPT HÀNG LOẠT LIỀN MẠCH NOVACUT AI STUDIO ===`,
       `DNA Khóa Cứng: ${document.getElementById("characterBibleInput").value}`,
       ``,
     ];
@@ -1316,8 +2422,7 @@
         }
         document.getElementById("aiRevealBtn").onclick = () => revealPathInFinder(j.saved_disk_path);
         document.getElementById("aiSaveMacBtn").onclick = (ev) => saveToMacDownloads(j.saved_disk_path, ev.target);
-        const gal = document.getElementById("aiGallery");
-        gal.innerHTML = (j.preview_images || [])
+        document.getElementById("aiGallery").innerHTML = (j.preview_images || [])
           .map((u) => `<img src="${u}" style="width:100%;border-radius:10px;" />`)
           .join("");
         refreshVaultData();
@@ -1325,7 +2430,7 @@
         clearInterval(tmr);
         document.getElementById("aiJobMsg").textContent = `❌ ${j.error || j.message}`;
       }
-    }, 1300);
+    }, 1000);
   }
 
   document.getElementById("createStoryMovieBtn").addEventListener("click", async () => {
@@ -1361,7 +2466,7 @@
     });
     const j = await r.json();
     if (r.ok) watchAiJob(j.job_id);
-    else alert(j.detail);
+    else alert(parseApiError(j));
   });
 
   document.getElementById("createDanceBtn").addEventListener("click", async () => {
@@ -1389,7 +2494,7 @@
     const r = await fetch("/api/creator/dance", { method: "POST", body: fd });
     const j = await r.json();
     if (r.ok) watchAiJob(j.job_id);
-    else alert(j.detail);
+    else alert(parseApiError(j));
   });
 
   document.getElementById("createMcBtn").addEventListener("click", async () => {
@@ -1410,7 +2515,7 @@
     const r = await fetch("/api/creator/talking", { method: "POST", body: fd });
     const j = await r.json();
     if (r.ok) watchAiJob(j.job_id);
-    else alert(j.detail);
+    else alert(parseApiError(j));
   });
 
   document.getElementById("buildFormPromptBtn").addEventListener("click", async () => {
@@ -1468,11 +2573,11 @@
   });
 
   // ===========================================================================
-  // ROOM 5: 24/7 LIVESTREAMING & MULTI-PLATFORM AUTO-PUBLISHER
+  // ROOM 6: 24/7 LIVESTREAMING & MULTI-PLATFORM AUTO-PUBLISHER
   // ===========================================================================
   document.getElementById("startLiveBtn").addEventListener("click", async () => {
     const videoPaths = Array.from(liveVideosSelect.selectedOptions).map((o) => o.value);
-    if (!videoPaths.length) return alert("Hãy chọn ít nhất 1 video từ danh sách trên để phát trực tiếp!");
+    if (!videoPaths.length) return alert("Hãy chọn ít nhất 1 video để phát trực tiếp!");
 
     const dests = [];
     if (document.getElementById("liveYtCheck").checked) {
@@ -1502,7 +2607,7 @@
       }),
     });
     const d = await r.json();
-    if (!r.ok) return alert(d.detail);
+    if (!r.ok) return alert(parseApiError(d));
     loadLiveSessions();
     if (!state.livePollTimer) state.livePollTimer = setInterval(loadLiveSessions, 2000);
   });
@@ -1573,7 +2678,7 @@
       }),
     });
     const d = await r.json();
-    if (!r.ok) return alert(d.detail);
+    if (!r.ok) return alert(parseApiError(d));
     setTimeout(loadPubHistory, 1200);
     loadPubHistory();
   });
@@ -1595,7 +2700,7 @@
   }
 
   // ===========================================================================
-  // INITIALIZE ALL CONFIGS
+  // BOOT & INITIALIZATION
   // ===========================================================================
   async function loadLatestBatchReadOnly() {
     try {
@@ -1616,37 +2721,11 @@
         camera_motion: cl.camera_motion || "zoom_in",
         duration_hint: cl.duration_seconds || 5.2,
       }));
-      if (d.character_dna) {
-        document.getElementById("characterBibleInput").value = d.character_dna;
-      }
-      const box = document.getElementById("scenesContainer");
-      box.innerHTML = "";
-      state.lastBatchClips.forEach((cl, idx) => {
-        const card = document.createElement("div");
-        card.className = "dl-card";
-        card.innerHTML = `
-          <div class="dl-card-top">
-            <span class="dl-plat-tag">${cl.clip_title}</span>
-            <button type="button" class="btn-ghost-sm cp-one">📋 Copy Prompt</button>
-          </div>
-          <div class="small-note" style="color:#38bdf8;">🔗 Khớp đầu cảnh: ${(cl.entry_bridge || "").slice(0, 68)}...</div>
-          <label class="small-note">Lời dẫn / Thoại (${cl.speaker_role}):</label>
-          <textarea rows="2" class="ai-sc-narr" data-idx="${idx}"></textarea>
-          <label class="small-note">Prompt Khóa DNA Liền Mạch (Veo 3 / Muse / Kling):</label>
-          <textarea rows="3" class="ai-sc-veo" data-idx="${idx}"></textarea>
-          <div class="small-note" style="color:#34d399;">➡️ Khớp sang cảnh sau: ${(cl.exit_bridge || "").slice(0, 68)}...</div>
-        `;
-        card.querySelector(".ai-sc-narr").value = cl.narration;
-        card.querySelector(".ai-sc-veo").value = cl.veo3_prompt;
-        card.querySelector(".cp-one").addEventListener("click", async (ev) => {
-          await navigator.clipboard.writeText(card.querySelector(".ai-sc-veo").value);
-          ev.target.textContent = "✓ Đã Copy";
-          setTimeout(() => (ev.target.textContent = "📋 Copy Prompt"), 1200);
-        });
-        box.appendChild(card);
-      });
+      if (d.character_dna) document.getElementById("characterBibleInput").value = d.character_dna;
+      renderSceneCardsFromClips(state.lastBatchClips);
     } catch (_) {}
   }
+
   async function boot() {
     const r = await fetch("/api/config");
     const cfg = await r.json();
@@ -1668,6 +2747,7 @@
     fillOpts(dlQualitySelect, cfg.download_qualities);
     fillOpts(sourceLangSelect, cfg.source_languages);
     fillOpts(targetLangSelect, cfg.target_languages);
+    fillOpts(ttsLangSelect, cfg.target_languages);
     fillOpts(subThemeSelect, cfg.subtitle_themes);
     fillOpts(document.getElementById("storyVoiceSelect"), cfg.narration_voices);
     fillOpts(document.getElementById("mcVoiceSelect"), cfg.narration_voices);
@@ -1677,7 +2757,8 @@
     fillOpts(document.getElementById("danceStyleSelect"), cfg.dance_styles);
     fillOpts(document.getElementById("builtinBeatSelect"), cfg.builtin_beats);
 
-    populateVoicesForLang("vi");
+    populateVoicesInto(voiceSelect, "vi");
+    populateVoicesInto(ttsVoiceSelect, "vi");
     renderExtraSubChips();
 
     const spBox = document.getElementById("storyPresetPills");
@@ -1711,6 +2792,7 @@
     await refreshVaultData();
     await loadDownloadsList();
     await loadTranslateHistory();
+    await loadTtsHistory();
     await loadMemoryProfiles();
     await loadLatestBatchReadOnly();
   }

@@ -141,11 +141,22 @@ class DownloadItemStatus(BaseModel):
 
 
 class EraseRegion(BaseModel):
-    x: float = Field(ge=0.0, le=0.98)  # Normalized [0..1]
-    y: float = Field(ge=0.0, le=0.98)
+    id: str = ""
+    x: float = Field(ge=0.0, le=0.99)  # Normalized [0..1]
+    y: float = Field(ge=0.0, le=0.99)
     w: float = Field(ge=0.01, le=1.0)
     h: float = Field(ge=0.01, le=1.0)
-    mode: Literal["delogo", "blur", "solid_bar"] = "delogo"
+    mode: Literal["blur", "mosaic", "delogo", "solid_bar"] = "blur"
+    blur_strength: int = Field(default=22, ge=6, le=55)
+
+
+class LogoLayerItem(BaseModel):
+    id: str = ""
+    logo_path: str = ""  # Server-side uploaded/vault logo path
+    x: float = Field(default=0.80, ge=0.0, le=0.98)
+    y: float = Field(default=0.04, ge=0.0, le=0.98)
+    scale_pct: int = Field(default=15, ge=3, le=65)
+    opacity: float = Field(default=0.94, ge=0.10, le=1.0)
 
 
 class VideoEditOptions(BaseModel):
@@ -157,31 +168,41 @@ class VideoEditOptions(BaseModel):
     crop_bottom_pct: int = Field(default=0, ge=0, le=25)
     rotate: Literal[0, 90, 180, 270] = 0
     mirror_flip: bool = False
+    vertical_flip: bool = False
     aspect_mode: Literal["original", "9:16_blur", "16:9_blur", "1:1_blur"] = "original"
     color_preset: Literal["none", "vivid", "warm_film", "cool_cinema", "bw_noir", "sharpen_hd"] = "none"
 
-    # Watermark removal & Source cover regions (up to 6 regions!)
+    # Blur / Mosaic / Watermark removal regions (up to 15 interactive regions!)
     erase_regions: list[EraseRegion] = Field(default_factory=list)
 
-    # Logo & Brand replacement
-    logo_position: Literal["top_right", "top_left", "bottom_right", "bottom_left", "cover_region_1"] = "top_right"
-    logo_scale_pct: int = Field(default=15, ge=5, le=45)
-    logo_opacity: float = Field(default=0.92, ge=0.15, le=1.0)
+    # Multi-Logo draggable layers (add anywhere, move, resize, or delete!)
+    logo_layers: list[LogoLayerItem] = Field(default_factory=list)
+
+    # Legacy single-logo fields kept for seamless compatibility
+    logo_position: Literal["custom_xy", "top_right", "top_left", "bottom_right", "bottom_left", "center", "cover_region_1"] = "top_right"
+    logo_x: float = Field(default=0.80, ge=0.0, le=0.98)
+    logo_y: float = Field(default=0.04, ge=0.0, le=0.98)
+    logo_scale_pct: int = Field(default=15, ge=3, le=65)
+    logo_opacity: float = Field(default=0.92, ge=0.10, le=1.0)
     brand_text: str = ""
     top_hook_banner: str = ""
     bottom_ticker_text: str = ""
 
-    # Audio mixing
+    # Audio & Music replacement / mixing
+    audio_mode: Literal["keep_orig", "replace_music", "mix_music", "mute"] = "keep_orig"
     orig_audio_vol: float = Field(default=1.0, ge=0.0, le=2.0)
-    bgm_vol: float = Field(default=0.30, ge=0.0, le=1.5)
+    bgm_vol: float = Field(default=0.85, ge=0.0, le=2.0)
+    bgm_offset_sec: float = Field(default=0.0, ge=0.0, le=3600.0)
+    bgm_url: str = ""
 
 
 class EditJobStatus(BaseModel):
     edit_id: str
-    status: Literal["queued", "running", "completed", "failed"]
+    status: Literal["queued", "running", "completed", "failed", "canceled"]
     progress: int = 0
     message: str = ""
     title: str = ""
+    source_video_path: Optional[str] = None
     output_url: Optional[str] = None
     download_url: Optional[str] = None
     saved_disk_path: Optional[str] = None

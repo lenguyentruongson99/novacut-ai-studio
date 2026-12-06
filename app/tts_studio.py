@@ -1,0 +1,330 @@
+from __future__ import annotations
+
+import asyncio
+import json
+from pathlib import Path
+import re
+import time
+from typing import Literal, Optional
+import uuid
+
+import edge_tts
+import numpy as np
+from pydantic import BaseModel, Field
+import soundfile as sf
+
+from .config import SUPPORTED_VOICES, WORKSPACE_DIR, ensure_ffmpeg
+from .media_utils import run_cmd
+from .storage_manager import save_to_output_folder
+
+TTS_DIR = WORKSPACE_DIR / "tts_jobs"
+TTS_DIR.mkdir(parents=True, exist_ok=True)
+SAMPLE_RATE = 44100
+
+
+class TTSGenerateRequest(BaseModel):
+    title: str = "Giọng Đọc AI TTS"
+    text: str
+    lang: str = "vi"
+    voice_id: str = "vi-VN-HoaiMyNeural"
+    dialogue_mode: bool = False
+    rate_pct: int = Field(default=0, ge=-45, le=65)
+    pitch_hz: int = Field(default=0, ge=-25, le=25)
+    pause_ms: int = Field(default=260, ge=50, le=1500)
+    bgm_style: Literal["none", "warm", "cinematic", "upbeat"] = "none"
+    bgm_volume: float = Field(default=0.16, ge=0.0, le=0.7)
+
+
+class TTSJobStatus(BaseModel):
+    tts_id: str
+    status: Literal["queued", "running", "completed", "failed"]
+    progress: int = 0
+    message: str = ""
+    title: str = ""
+    lang: str = "vi"
+    voice_id: str = ""
+    duration: float = 0.0
+    sentence_count: int = 0
+    mp3_url: Optional[str] = None
+    wav_url: Optional[str] = None
+    srt_url: Optional[str] = None
+    saved_mp3_path: Optional[str] = None
+    saved_srt_path: Optional[str] = None
+    error: Optional[str] = None
+
+
+def _fmt_srt_ts(sec: float) -> str:
+    sec = max(0.0, sec)
+    ms = int(round((sec - int(sec)) * 1000))
+    tot = int(sec)
+    if ms >= 1000:
+        ms -= 1000
+        tot += 1
+    h, rem = divmod(tot, 3600)
+    m, s = divmod(rem, 60)
+    return f"{h:02d}:{m:02d}:{s:02d},{ms:03d}"
+
+
+def _pick_gender_voice(lang: str, gender: str, fallback: str) -> str:
+    for v in SUPPORTED_VOICES:
+        if v["lang"] == lang and v.get("gender") == gender:
+            return v["id"]
+    return fallback
+
+
+def _split_script_into_items(raw_text: str, lang: str, primary_voice: str, dialogue_mode: bool) -> list[tuple[str, str]]:
+    """
+    Split arbitrarily long scripts (supports 50,000+ characters!) into natural sentence chunks,
+    recognizing optional [Nữ]: / [Nam]: / [Female]: / [Male]: speaker tags.
+    """
+    female_v = _pick_gender_voice(lang, "female", primary_voice)
+    male_v = _pick_gender_voice(lang, "male", primary_voice)
+
+    items: list[tuple[str, str]] = []
+    role_re = re.compile(r"^\s*\[?(nữ|nu|female|girl|mc|nam|male|boy)\]?\s*[:\-]\s*(.+)$", re.IGNORECASE)
+
+    paragraphs = [ln.strip() for ln in re.split(r"\r?\n+", raw_text or "") if ln.strip()]
+    for p_idx, para in enumerate(paragraphs):
+        cur_voice = primary_voice
+        m = role_re.match(para)
+        if m:
+            tag = m.group(1).lower()
+            para = m.group(2).strip()
+            cur_voice = male_v if tag in ("nam", "male", "boy") else female_v
+        elif dialogue_mode:
+            cur_voice = female_v if p_idx % 2 == 0 else male_v
+
+        # Split long paragraphs cleanly at sentence boundaries (. ! ? 。 ！ ？ ;)
+        sents = re.split(r"(?<=[\.\!\?。！？；;])\s+", para)
+        buf = ""
+        for st in sents:
+            st = st.strip()
+            if not st:
+                continue
+            if len(buf) + len(st) + 1 <= 260:
+                buf = f"{buf} {st}".strip() if buf else st
+            else:
+                if buf:
+                    items.append((cur_voice, buf))
+                # If a single unpunctuated clause exceeds 260 chars, split at commas/spaces
+                while len(st) > 280:
+                    cut = st.rfind(" ", 0, 260)
+                    if cut < 60:
+                        cut = 260
+                    items.append((cur_voice, st[:cut].strip()))
+                    st = st[cut:].strip()
+                buf = st
+        if buf:
+            items.append((cur_voice, buf))
+
+    return items
+
+
+def _synth_bgm_block(num_samples: int, offset_samples: int, style: str) -> np.ndarray:
+    t = (np.arange(num_samples, dtype=np.float32) + offset_samples) / SAMPLE_RATE
+    if style == "upbeat":
+        freqs = (196.0, 246.94, 293.66, 392.0)
+        pulse = 0.65 + 0.35 * np.sin(2 * np.pi * 2.0 * t)
+    elif style == "cinematic":
+        freqs = (110.0, 130.81, 164.81, 220.0)
+        pulse = 0.8 + 0.2 * np.sin(2 * np.pi * 0.25 * t)
+    else:  # warm
+        freqs = (130.81, 164.81, 196.0, 246.94)
+        pulse = 0.85 + 0.15 * np.sin(2 * np.pi * 0.35 * t)
+
+    l_ch = sum(0.22 * np.sin(2 * np.pi * f * t + 0.2 * i) for i, f in enumerate(freqs)) * pulse
+    r_ch = sum(0.22 * np.sin(2 * np.pi * (f * 1.002) * t + 0.5 * i) for i, f in enumerate(freqs)) * pulse
+    return np.column_stack([l_ch.astype(np.float32), r_ch.astype(np.float32)])
+
+
+class TTSStudioManager:
+    def __init__(self) -> None:
+        self.jobs: dict[str, TTSJobStatus] = {}
+        self._load_existing()
+
+    def _jdir(self, tts_id: str) -> Path:
+        d = TTS_DIR / tts_id
+        d.mkdir(parents=True, exist_ok=True)
+        return d
+
+    def _save(self, job: TTSJobStatus) -> None:
+        (self._jdir(job.tts_id) / "tts.json").write_text(job.model_dump_json(indent=2), encoding="utf-8")
+
+    def _load_existing(self) -> None:
+        for jf in sorted(TTS_DIR.glob("*/tts.json"), reverse=True)[:30]:
+            try:
+                j = TTSJobStatus.model_validate_json(jf.read_text(encoding="utf-8"))
+                if j.status in ("queued", "running"):
+                    j.status = "failed"
+                    j.error = "Tiến trình bị gián đoạn khi khởi động lại máy chủ."
+                self.jobs[j.tts_id] = j
+            except Exception:
+                continue
+
+    def list_jobs(self) -> list[TTSJobStatus]:
+        return sorted(self.jobs.values(), key=lambda x: x.tts_id, reverse=True)[:25]
+
+    def get_job(self, tts_id: str) -> Optional[TTSJobStatus]:
+        return self.jobs.get(tts_id)
+
+    def start_job(self, req: TTSGenerateRequest, bgm_upload_path: Optional[Path] = None) -> TTSJobStatus:
+        clean_txt = (req.text or "").strip()
+        if not clean_txt:
+            raise ValueError("Vui lòng nhập nội dung văn bản cần chuyển thành giọng nói TTS.")
+
+        tts_id = f"tts-{int(time.time() * 1000)}-{uuid.uuid4().hex[:5]}"
+        self._jdir(tts_id)
+        title = (req.title or clean_txt[:42]).strip() or "Giọng Đọc AI TTS"
+        job = TTSJobStatus(
+            tts_id=tts_id,
+            status="running",
+            progress=3,
+            message="Đang phân tách câu & khởi tạo phòng thu AI TTS đa luồng...",
+            title=title,
+            lang=req.lang,
+            voice_id=req.voice_id,
+        )
+        self.jobs[tts_id] = job
+        self._save(job)
+        asyncio.create_task(self._run(tts_id, req, bgm_upload_path))
+        return job
+
+    async def _run(self, tts_id: str, req: TTSGenerateRequest, bgm_upload_path: Optional[Path]) -> None:
+        job = self.jobs[tts_id]
+        jdir = self._jdir(tts_id)
+        clips_dir = jdir / "clips"
+        clips_dir.mkdir(parents=True, exist_ok=True)
+        ffmpeg, _ = ensure_ffmpeg()
+
+        try:
+            items = _split_script_into_items(req.text, req.lang, req.voice_id, req.dialogue_mode)
+            if not items:
+                raise RuntimeError("Không tìm thấy câu văn hợp lệ để đọc.")
+
+            total = len(items)
+            job.sentence_count = total
+            rate_str = f"{req.rate_pct:+d}%"
+            pitch_str = f"{req.pitch_hz:+d}Hz"
+            sem = asyncio.Semaphore(8)
+            done_cnt = 0
+            wav_paths: dict[int, Path] = {}
+
+            async def _synth_idx(idx: int, voice: str, sentence: str) -> None:
+                nonlocal done_cnt
+                mp3_p = clips_dir / f"c_{idx:04d}.mp3"
+                wav_p = clips_dir / f"c_{idx:04d}.wav"
+                async with sem:
+                    for attempt in range(3):
+                        try:
+                            comm = edge_tts.Communicate(text=sentence, voice=voice, rate=rate_str, pitch=pitch_str)
+                            await comm.save(str(mp3_p))
+                            if mp3_p.exists() and mp3_p.stat().st_size > 100:
+                                break
+                        except Exception:
+                            await asyncio.sleep(0.5 * (attempt + 1))
+                    if mp3_p.exists() and mp3_p.stat().st_size > 100:
+                        await asyncio.to_thread(
+                            run_cmd,
+                            [ffmpeg, "-y", "-i", str(mp3_p), "-ac", "2", "-ar", str(SAMPLE_RATE), "-acodec", "pcm_s16le", str(wav_p)],
+                        )
+                        wav_paths[idx] = wav_p
+                done_cnt += 1
+                job.progress = min(84, max(5, int(done_cnt * 82 / total)))
+                job.message = f"Đang tổng hợp giọng đọc AI ({done_cnt}/{total} đoạn • {job.progress}%)..."
+                self._save(job)
+
+            await asyncio.gather(*(_synth_idx(i, v, s) for i, (v, s) in enumerate(items)))
+
+            job.progress = 88
+            job.message = "Đang ghép luồng âm thanh chất lượng cao 320kbps & xuất phụ đề .SRT..."
+            self._save(job)
+
+            def _assemble() -> tuple[Path, Path, Path, float]:
+                out_wav = jdir / "tts_output.wav"
+                out_mp3 = jdir / "tts_output.mp3"
+                out_srt = jdir / "tts_subtitles.srt"
+
+                bgm_wav_prep: Optional[Path] = None
+                if bgm_upload_path and bgm_upload_path.exists():
+                    bgm_wav_prep = jdir / "bgm_44k.wav"
+                    run_cmd([ffmpeg, "-y", "-i", str(bgm_upload_path), "-ac", "2", "-ar", str(SAMPLE_RATE), "-acodec", "pcm_s16le", str(bgm_wav_prep)])
+
+                pause_frames = int((req.pause_ms / 1000.0) * SAMPLE_RATE)
+                pause_arr = np.zeros((pause_frames, 2), dtype=np.float32)
+
+                srt_blocks: list[str] = []
+                cursor_frames = 0
+
+                bgm_sf = sf.SoundFile(str(bgm_wav_prep), "r") if (bgm_wav_prep and bgm_wav_prep.exists()) else None
+                try:
+                    with sf.SoundFile(str(out_wav), "w", samplerate=SAMPLE_RATE, channels=2, subtype="PCM_16") as f_out:
+                        for idx, (_, sentence) in enumerate(items):
+                            wp = wav_paths.get(idx)
+                            if not wp or not wp.exists():
+                                continue
+                            seg_audio, _ = sf.read(str(wp), dtype="float32", always_2d=True)
+                            # Trim leading/trailing digital silence gently
+                            mono_abs = np.max(np.abs(seg_audio), axis=1)
+                            act = np.where(mono_abs > 0.004)[0]
+                            if act.size > 0:
+                                s0 = max(0, int(act[0]) - int(0.02 * SAMPLE_RATE))
+                                s1 = min(seg_audio.shape[0], int(act[-1]) + int(0.03 * SAMPLE_RATE))
+                                seg_audio = seg_audio[s0:s1]
+
+                            seg_frames = seg_audio.shape[0]
+                            if seg_frames == 0:
+                                continue
+
+                            t_start = cursor_frames / float(SAMPLE_RATE)
+                            t_end = (cursor_frames + seg_frames) / float(SAMPLE_RATE)
+                            srt_blocks.append(f"{len(srt_blocks) + 1}\n{_fmt_srt_ts(t_start)} --> {_fmt_srt_ts(t_end)}\n{sentence}\n")
+
+                            chunk = np.vstack([seg_audio, pause_arr])
+                            c_len = chunk.shape[0]
+
+                            if bgm_sf is not None:
+                                bgm_part = bgm_sf.read(c_len, dtype="float32", always_2d=True)
+                                while bgm_part.shape[0] < c_len:
+                                    bgm_sf.seek(0)
+                                    more = bgm_sf.read(c_len - bgm_part.shape[0], dtype="float32", always_2d=True)
+                                    if more.shape[0] == 0:
+                                        break
+                                    bgm_part = np.vstack([bgm_part, more])
+                                chunk = np.clip(chunk + bgm_part[:c_len] * float(req.bgm_volume), -0.98, 0.98)
+                            elif req.bgm_style != "none":
+                                bgm_synth = _synth_bgm_block(c_len, cursor_frames, req.bgm_style)
+                                chunk = np.clip(chunk + bgm_synth * float(req.bgm_volume), -0.98, 0.98)
+
+                            f_out.write(chunk)
+                            cursor_frames += c_len
+                finally:
+                    if bgm_sf is not None:
+                        bgm_sf.close()
+
+                out_srt.write_text("\n".join(srt_blocks), encoding="utf-8")
+                run_cmd([ffmpeg, "-y", "-i", str(out_wav), "-c:a", "libmp3lame", "-b:a", "320k", str(out_mp3)])
+                return out_mp3, out_wav, out_srt, round(cursor_frames / float(SAMPLE_RATE), 2)
+
+            out_mp3, out_wav, out_srt, total_dur = await asyncio.to_thread(_assemble)
+            saved_mp3 = await asyncio.to_thread(save_to_output_folder, out_mp3, "tts", job.title)
+            saved_srt = await asyncio.to_thread(save_to_output_folder, out_srt, "tts", job.title)
+
+            ts_q = int(time.time())
+            job.duration = total_dur
+            job.mp3_url = f"/api/tts/{tts_id}/file/tts_output.mp3?v={ts_q}"
+            job.wav_url = f"/api/tts/{tts_id}/file/tts_output.wav?v={ts_q}"
+            job.srt_url = f"/api/tts/{tts_id}/file/tts_subtitles.srt?v={ts_q}"
+            job.saved_mp3_path = str(saved_mp3)
+            job.saved_srt_path = str(saved_srt)
+            job.status = "completed"
+            job.progress = 100
+            job.message = f"Hoàn tất thu âm TTS ({total_dur}s • {len(items)} câu) & đã lưu: {saved_mp3.name}"
+            self._save(job)
+        except Exception as exc:
+            job.status = "failed"
+            job.error = str(exc)
+            job.message = f"Lỗi TTS: {exc}"
+            self._save(job)
+
+
+tts_manager = TTSStudioManager()

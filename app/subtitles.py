@@ -2,10 +2,10 @@ from __future__ import annotations
 
 import subprocess
 from pathlib import Path
-from typing import Optional
+from typing import Callable, Optional
 
 from .config import SUBTITLE_THEME_MAP, TARGET_LANG_MAP, ensure_ffmpeg
-from .media_utils import ffmpeg_has_encoder
+from .media_utils import ffmpeg_has_encoder, run_ffmpeg_with_progress
 from .schemas import JobOptions, SegmentItem, SubtitleTrackInfo
 
 MAC_UNICODE_FONT_DIR = Path("/System/Library/Fonts/Supplemental")
@@ -310,6 +310,8 @@ def render_final_video(
     options: JobOptions,
     dubbed_wav: Optional[Path],
     ass_file: Optional[Path],
+    total_duration: float = 0.0,
+    progress_cb: Optional[Callable[[int, str], None]] = None,
 ) -> Path:
     ffmpeg, _ = ensure_ffmpeg()
     output_mp4 = job_dir / "output.mp4"
@@ -321,6 +323,8 @@ def render_final_video(
         cmd = [
             ffmpeg,
             "-y",
+            "-threads",
+            "0",
             "-i",
             str(source_video),
             "-i",
@@ -331,6 +335,8 @@ def render_final_video(
             "1:a:0",
             "-c:v",
             "copy",
+            "-tag:v",
+            "avc1",
             "-c:a",
             "aac",
             "-b:a",
@@ -339,9 +345,14 @@ def render_final_video(
             "+faststart",
             str(output_mp4),
         ]
-        proc = subprocess.run(cmd, cwd=str(job_dir), stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
-        if proc.returncode == 0:
-            return output_mp4
+        try:
+            run_ffmpeg_with_progress(
+                cmd, total_duration, progress_cb, cwd=str(job_dir), stage_prefix="Đang ghép siêu tốc MP4"
+            )
+            if output_mp4.exists() and output_mp4.stat().st_size > 1024:
+                return output_mp4
+        except Exception:
+            output_mp4.unlink(missing_ok=True)
 
     encoders_to_try = ["libx264"]
     if ffmpeg_has_encoder("h264_videotoolbox"):
@@ -351,7 +362,7 @@ def render_final_video(
 
     last_err = ""
     for enc in encoders_to_try:
-        cmd = [ffmpeg, "-y", "-i", str(source_video)]
+        cmd = [ffmpeg, "-y", "-threads", "0", "-i", str(source_video)]
         if use_dub_audio and dubbed_wav is not None:
             cmd += ["-i", str(dubbed_wav), "-filter_complex", fc, "-map", "[vout]", "-map", "1:a:0"]
         else:
@@ -359,21 +370,20 @@ def render_final_video(
 
         cmd += ["-c:v", enc, "-pix_fmt", "yuv420p", "-tag:v", "avc1"]
         if enc == "h264_videotoolbox":
-            cmd += ["-q:v", "68"]
+            cmd += ["-realtime", "false", "-allow_sw", "1", "-q:v", "70"]
         else:
             cmd += ["-preset", "veryfast", "-crf", "20"]
 
         cmd += ["-c:a", "aac", "-b:a", "192k", "-movflags", "+faststart", str(output_mp4)]
 
-        proc = subprocess.run(
-            cmd,
-            cwd=str(job_dir),
-            stdout=subprocess.PIPE,
-            stderr=subprocess.PIPE,
-            text=True,
-        )
-        if proc.returncode == 0:
-            return output_mp4
-        last_err = "\n".join(proc.stderr.splitlines()[-15:])
+        try:
+            run_ffmpeg_with_progress(
+                cmd, total_duration, progress_cb, cwd=str(job_dir), stage_prefix="Đang xuất video GPU"
+            )
+            if output_mp4.exists() and output_mp4.stat().st_size > 1024:
+                return output_mp4
+        except Exception as exc:
+            last_err = str(exc)
+            output_mp4.unlink(missing_ok=True)
 
     raise RuntimeError(f"Không thể xuất tệp video đầu ra:\n{last_err}")

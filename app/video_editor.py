@@ -2,19 +2,23 @@ from __future__ import annotations
 
 import asyncio
 from pathlib import Path
-import subprocess
+import threading
 import time
 import uuid
-from typing import Optional
+from typing import Callable, Optional
+
+import yt_dlp
 
 from .config import WORKSPACE_DIR, ensure_ffmpeg
-from .downloader import _parse_timecode_to_sec
-from .media_utils import ffmpeg_has_encoder, get_media_info
-from .schemas import EditJobStatus, EraseRegion, VideoEditOptions
+from .downloader import _headers_for_url, _parse_timecode_to_sec, extract_url
+from .media_utils import ffmpeg_has_encoder, get_media_info, run_ffmpeg_with_progress
+from .schemas import EditJobStatus, EraseRegion, LogoLayerItem, VideoEditOptions
 from .storage_manager import save_to_output_folder
 
 EDITS_DIR = WORKSPACE_DIR / "edits"
 EDITS_DIR.mkdir(parents=True, exist_ok=True)
+LOGO_ASSETS_DIR = WORKSPACE_DIR / "logo_assets"
+LOGO_ASSETS_DIR.mkdir(parents=True, exist_ok=True)
 
 MAC_UNICODE_FONT_DIR = Path("/System/Library/Fonts/Supplemental")
 MAC_UNICODE_FONT_FILE = MAC_UNICODE_FONT_DIR / "Arial Unicode.ttf"
@@ -22,6 +26,26 @@ MAC_UNICODE_FONT_FILE = MAC_UNICODE_FONT_DIR / "Arial Unicode.ttf"
 
 def _escape_ass(txt: str) -> str:
     return txt.replace("\\", r"\\").replace("{", r"\{").replace("}", r"\}").replace("\n", r"\N")
+
+
+def _download_bgm_from_url(raw_url: str, work_dir: Path) -> Path:
+    url = extract_url(raw_url)
+    ffmpeg_path, _ = ensure_ffmpeg()
+    ydl_opts = {
+        "format": "bestaudio/best",
+        "outtmpl": str(work_dir / "dl_bgm.%(ext)s"),
+        "noplaylist": True,
+        "quiet": True,
+        "no_warnings": True,
+        "ffmpeg_location": str(Path(ffmpeg_path).parent),
+        "http_headers": _headers_for_url(url),
+    }
+    with yt_dlp.YoutubeDL(ydl_opts) as ydl:
+        ydl.extract_info(url, download=True)
+    cands = sorted(work_dir.glob("dl_bgm.*"), key=lambda p: p.stat().st_size, reverse=True)
+    if not cands:
+        raise RuntimeError("Không tải được nhạc từ đường dẫn đã nhập.")
+    return cands[0]
 
 
 def _write_editor_overlay_ass(
@@ -68,17 +92,37 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
 
 
 def _clamp_box(reg: EraseRegion, frame_w: int, frame_h: int) -> tuple[int, int, int, int]:
-    """Clamp region inside [2 .. frame_dim - 3] so FFmpeg delogo 1px sample border never overflows."""
+    """Clamp region inside [2 .. frame_dim - 3] so FFmpeg delogo/crop never overflows."""
     x = int(round(reg.x * frame_w))
     y = int(round(reg.y * frame_h))
     w = int(round(reg.w * frame_w))
     h = int(round(reg.h * frame_h))
 
-    x = max(2, min(frame_w - 8, x))
-    y = max(2, min(frame_h - 8, y))
-    w = max(4, min(frame_w - x - 3, w))
-    h = max(4, min(frame_h - y - 3, h))
+    x = max(2, min(max(4, frame_w - 8), x))
+    y = max(2, min(max(4, frame_h - 8), y))
+    w = max(4, min(max(4, frame_w - x - 3), w))
+    h = max(4, min(max(4, frame_h - y - 3), h))
     return x, y, w, h
+
+
+def _has_any_visual_change(opts: VideoEditOptions, has_logos: bool) -> bool:
+    return any(
+        [
+            bool(opts.erase_regions),
+            has_logos,
+            opts.crop_top_pct > 0,
+            opts.crop_bottom_pct > 0,
+            opts.rotate != 0,
+            opts.mirror_flip,
+            opts.vertical_flip,
+            opts.aspect_mode != "original",
+            opts.color_preset != "none",
+            abs(opts.speed - 1.0) > 0.02,
+            bool(opts.brand_text.strip()),
+            bool(opts.top_hook_banner.strip()),
+            bool(opts.bottom_ticker_text.strip()),
+        ]
+    )
 
 
 def process_video_edit(
@@ -87,14 +131,94 @@ def process_video_edit(
     opts: VideoEditOptions,
     logo_image: Optional[Path] = None,
     bgm_audio: Optional[Path] = None,
+    progress_cb: Optional[Callable[[int, str], None]] = None,
+    cancel_event: Optional[threading.Event] = None,
 ) -> Path:
     ffmpeg, _ = ensure_ffmpeg()
     info = get_media_info(input_video)
     cur_w, cur_h = int(info["width"]), int(info["height"])
     has_orig_audio = bool(info["has_audio"])
+    orig_dur = float(info["duration"] or 0.0)
+
+    if bgm_audio is None and opts.bgm_url.strip():
+        if progress_cb:
+            progress_cb(6, "Đang tải nhạc nền mới từ đường dẫn bạn nhập...")
+        bgm_audio = _download_bgm_from_url(opts.bgm_url.strip(), work_dir)
 
     t_start = _parse_timecode_to_sec(opts.trim_start)
     t_end = _parse_timecode_to_sec(opts.trim_end)
+
+    trimmed_dur = orig_dur
+    if t_end is not None and t_end > (t_start or 0.0):
+        trimmed_dur = t_end - (t_start or 0.0)
+    elif t_start is not None and t_start > 0 and orig_dur > t_start:
+        trimmed_dur = orig_dur - t_start
+    expected_out_dur = max(0.5, trimmed_dur / max(0.5, float(opts.speed)))
+
+    trim_args_in: list[str] = ["-ss", f"{t_start:.2f}"] if (t_start is not None and t_start > 0) else []
+    trim_args_out: list[str] = (
+        ["-t", f"{t_end - (t_start or 0.0):.2f}"]
+        if (t_end is not None and (t_start is None or t_end > t_start))
+        else []
+    )
+
+    # Collect all active logo layers (multi-logo canvas layers + optional legacy single logo upload)
+    resolved_logos: list[LogoLayerItem] = []
+    for lyr in opts.logo_layers[:8]:
+        if lyr.logo_path and Path(lyr.logo_path).exists():
+            resolved_logos.append(lyr)
+
+    if logo_image and logo_image.exists() and not resolved_logos:
+        lx, ly = opts.logo_x, opts.logo_y
+        if opts.logo_position == "top_right":
+            lx, ly = 0.82, 0.04
+        elif opts.logo_position == "top_left":
+            lx, ly = 0.03, 0.04
+        elif opts.logo_position == "bottom_right":
+            lx, ly = 0.82, 0.84
+        elif opts.logo_position == "bottom_left":
+            lx, ly = 0.03, 0.84
+        elif opts.logo_position == "center":
+            lx, ly = 0.42, 0.44
+        elif opts.logo_position == "cover_region_1" and opts.erase_regions:
+            lx, ly = opts.erase_regions[0].x, opts.erase_regions[0].y
+        resolved_logos.append(
+            LogoLayerItem(
+                id="single",
+                logo_path=str(logo_image),
+                x=lx,
+                y=ly,
+                scale_pct=opts.logo_scale_pct,
+                opacity=opts.logo_opacity,
+            )
+        )
+
+    out_mp4 = work_dir / "edited.mp4"
+    visual_needed = _has_any_visual_change(opts, bool(resolved_logos))
+    video_already_h264 = (info["vcodec"] == "h264") and (cur_w % 2 == 0) and (cur_h % 2 == 0)
+
+    # ULTRA-FAST LOSSLESS STREAM-COPY PATH FOR 10GB+ VIDEOS WHEN ONLY TRIMMING OR CHANGING/MUTING MUSIC!
+    if not visual_needed and video_already_h264:
+        if opts.audio_mode == "mute":
+            cmd_fast = [
+                ffmpeg, "-y", "-threads", "0", *trim_args_in, "-i", str(input_video), *trim_args_out,
+                "-c:v", "copy", "-tag:v", "avc1", "-an", "-movflags", "+faststart", str(out_mp4),
+            ]
+            run_ffmpeg_with_progress(cmd_fast, expected_out_dur, progress_cb, stage_prefix="Xuất siêu tốc 0 nén lại", cancel_event=cancel_event)
+            return out_mp4
+        if opts.audio_mode == "replace_music" and bgm_audio and bgm_audio.exists():
+            bgm_ss = ["-ss", f"{opts.bgm_offset_sec:.2f}"] if opts.bgm_offset_sec > 0 else []
+            cmd_fast = [
+                ffmpeg, "-y", "-threads", "0",
+                *trim_args_in, "-i", str(input_video), *trim_args_out,
+                "-stream_loop", "-1", *bgm_ss, "-i", str(bgm_audio),
+                "-map", "0:v:0", "-map", "1:a:0",
+                "-c:v", "copy", "-tag:v", "avc1",
+                "-af", f"volume={opts.bgm_vol:.2f}",
+                "-c:a", "aac", "-b:a", "256k", "-shortest", "-movflags", "+faststart", str(out_mp4),
+            ]
+            run_ffmpeg_with_progress(cmd_fast, expected_out_dur, progress_cb, stage_prefix="Đổi nhạc siêu tốc (Giữ nguyên gốc H.264)", cancel_event=cancel_event)
+            return out_mp4
 
     fc: list[str] = []
     v_cur = "[0:v]"
@@ -105,71 +229,9 @@ def process_video_edit(
         step_i += 1
         return f"[v{step_i}]"
 
-    # 1. Watermark / Source Removal Regions (applied in source coordinate space so user's visual box matches 1:1!)
-    first_erased_px: Optional[tuple[int, int, int, int]] = None
-    for idx, reg in enumerate(opts.erase_regions[:6]):
-        bx, by, bw, bh = _clamp_box(reg, cur_w, cur_h)
-        if idx == 0:
-            first_erased_px = (bx, by, bw, bh)
-
-        if reg.mode == "delogo":
-            vn = _next_v()
-            fc.append(f"{v_cur}delogo=x={bx}:y={by}:w={bw}:h={bh}{vn}")
-            v_cur = vn
-        elif reg.mode == "blur":
-            v_a, v_b, v_bl, vn = _next_v(), _next_v(), _next_v(), _next_v()
-            fc.append(
-                f"{v_cur}split{v_a}{v_b};"
-                f"{v_b}crop={bw}:{bh}:{bx}:{by},boxblur=16:3{v_bl};"
-                f"{v_a}{v_bl}overlay={bx}:{by}{vn}"
-            )
-            v_cur = vn
-        else:  # solid_bar
-            vn = _next_v()
-            fc.append(f"{v_cur}drawbox=x={bx}:y={by}:w={bw}:h={bh}:color=0x0f172a@0.94:t=fill{vn}")
-            v_cur = vn
-
-    # 2. Replace Source Logo directly at erased region #1 if logo_position == 'cover_region_1' (before crop/reframe)
-    used_logo_early = False
-    logo_input_idx: Optional[int] = None
-    bgm_input_idx: Optional[int] = None
-    next_input_idx = 1
-    extra_inputs: list[str] = []
-
-    if logo_image and logo_image.exists():
-        logo_input_idx = next_input_idx
-        next_input_idx += 1
-        extra_inputs += ["-i", str(logo_image)]
-
-    if bgm_audio and bgm_audio.exists():
-        bgm_input_idx = next_input_idx
-        next_input_idx += 1
-        extra_inputs += ["-stream_loop", "-1", "-i", str(bgm_audio)]
-
-    if logo_input_idx is not None and opts.logo_position == "cover_region_1" and first_erased_px is not None:
-        used_logo_early = True
-        bx, by, bw, bh = first_erased_px
-        lw = max(32, int(round(cur_w * opts.logo_scale_pct / 100.0)))
-        v_lg = _next_v()
-        vn = _next_v()
-        fc.append(
-            f"[{logo_input_idx}:v]scale={lw}:-1,format=rgba,"
-            f"colorchannelmixer=aa={opts.logo_opacity:.2f}{v_lg};"
-            f"{v_cur}{v_lg}overlay={bx}+({bw}-w)/2:{by}+({bh}-h)/2{vn}"
-        )
-        v_cur = vn
-
-    # 3. Top / Bottom percentage crop (strips old channel bars)
-    if opts.crop_top_pct > 0 or opts.crop_bottom_pct > 0:
-        keep_frac = max(0.40, 1.0 - (opts.crop_top_pct + opts.crop_bottom_pct) / 100.0)
-        top_y = int(round(cur_h * opts.crop_top_pct / 100.0))
-        new_h = max(64, int(round(cur_h * keep_frac)) // 2 * 2)
-        vn = _next_v()
-        fc.append(f"{v_cur}crop={cur_w}:{new_h}:0:{top_y}{vn}")
-        v_cur = vn
-        cur_h = new_h
-
-    # 4. Rotate & Mirror Flip
+    # 1. Flip & Rotate FIRST if user saw live flipped preview on canvas!
+    # Wait: in the UI, live flip/mirror applies to the video element while canvas coordinates are drawn over the displayed frame!
+    # Applying flip/rotate BEFORE regions & logos means what the user sees on the preview canvas matches 100% 1:1 with the exported frame!
     if opts.rotate == 90:
         vn = _next_v()
         fc.append(f"{v_cur}transpose=1{vn}")
@@ -190,13 +252,92 @@ def process_video_edit(
         fc.append(f"{v_cur}hflip{vn}")
         v_cur = vn
 
-    # 5. Aspect Ratio Reframe with Blurred Background
+    if opts.vertical_flip:
+        vn = _next_v()
+        fc.append(f"{v_cur}vflip{vn}")
+        v_cur = vn
+
+    # 2. Custom Blur / Mosaic / Delogo / Solid Cover Regions (up to 15 regions!)
+    for reg in opts.erase_regions[:15]:
+        bx, by, bw, bh = _clamp_box(reg, cur_w, cur_h)
+        if reg.mode == "delogo":
+            vn = _next_v()
+            fc.append(f"{v_cur}delogo=x={bx}:y={by}:w={bw}:h={bh}{vn}")
+            v_cur = vn
+        elif reg.mode == "mosaic":
+            v_a, v_b, v_px, vn = _next_v(), _next_v(), _next_v(), _next_v()
+            pw = max(4, bw // 14)
+            ph = max(4, bh // 14)
+            fc.append(
+                f"{v_cur}split{v_a}{v_b};"
+                f"{v_b}crop={bw}:{bh}:{bx}:{by},scale={pw}:{ph}:flags=neighbor,scale={bw}:{bh}:flags=neighbor{v_px};"
+                f"{v_a}{v_px}overlay={bx}:{by}{vn}"
+            )
+            v_cur = vn
+        elif reg.mode == "blur":
+            v_a, v_b, v_bl, vn = _next_v(), _next_v(), _next_v(), _next_v()
+            # Ensure boxblur luma_radius fits inside half of min(bw, bh)
+            max_rad = max(2, min(bw, bh) // 2 - 1)
+            rad = max(2, min(max_rad, int(reg.blur_strength)))
+            fc.append(
+                f"{v_cur}split{v_a}{v_b};"
+                f"{v_b}crop={bw}:{bh}:{bx}:{by},boxblur={rad}:2{v_bl};"
+                f"{v_a}{v_bl}overlay={bx}:{by}{vn}"
+            )
+            v_cur = vn
+        else:  # solid_bar
+            vn = _next_v()
+            fc.append(f"{v_cur}drawbox=x={bx}:y={by}:w={bw}:h={bh}:color=0x0f172a@0.95:t=fill{vn}")
+            v_cur = vn
+
+    # 3. Extra inputs (Multi-Logos + Optional BGM)
+    extra_inputs: list[str] = []
+    next_input_idx = 1
+    logo_input_indices: list[tuple[int, LogoLayerItem]] = []
+
+    for lyr in resolved_logos:
+        logo_input_indices.append((next_input_idx, lyr))
+        next_input_idx += 1
+        extra_inputs += ["-i", lyr.logo_path]
+
+    bgm_input_idx: Optional[int] = None
+    if bgm_audio and bgm_audio.exists() and opts.audio_mode in ("replace_music", "mix_music"):
+        bgm_input_idx = next_input_idx
+        next_input_idx += 1
+        bgm_ss = ["-ss", f"{opts.bgm_offset_sec:.2f}"] if opts.bgm_offset_sec > 0 else []
+        extra_inputs += ["-stream_loop", "-1", *bgm_ss, "-i", str(bgm_audio)]
+
+    # 4. Overlay all draggable Logo Layers in exact visual coordinate space!
+    for inp_idx, lyr in logo_input_indices:
+        lw = max(24, int(round(cur_w * lyr.scale_pct / 100.0)))
+        px = max(0, min(cur_w - 8, int(round(lyr.x * cur_w))))
+        py = max(0, min(cur_h - 8, int(round(lyr.y * cur_h))))
+        v_lg = _next_v()
+        vn = _next_v()
+        fc.append(
+            f"[{inp_idx}:v]scale={lw}:-1,format=rgba,"
+            f"colorchannelmixer=aa={lyr.opacity:.2f}{v_lg};"
+            f"{v_cur}{v_lg}overlay={px}:{py}{vn}"
+        )
+        v_cur = vn
+
+    # 5. Top / Bottom percentage crop
+    if opts.crop_top_pct > 0 or opts.crop_bottom_pct > 0:
+        keep_frac = max(0.40, 1.0 - (opts.crop_top_pct + opts.crop_bottom_pct) / 100.0)
+        top_y = int(round(cur_h * opts.crop_top_pct / 100.0))
+        new_h = max(64, int(round(cur_h * keep_frac)) // 2 * 2)
+        vn = _next_v()
+        fc.append(f"{v_cur}crop={cur_w}:{new_h}:0:{top_y}{vn}")
+        v_cur = vn
+        cur_h = new_h
+
+    # 6. Aspect Ratio Reframe with Blurred Background
     if opts.aspect_mode != "original":
         if opts.aspect_mode == "9:16_blur":
             tw, th = 720, 1280
         elif opts.aspect_mode == "16:9_blur":
             tw, th = 1280, 720
-        else:  # 1:1_blur
+        else:
             tw, th = 1080, 1080
         va, vb, vbg, vfg, vn = _next_v(), _next_v(), _next_v(), _next_v(), _next_v()
         fc.append(
@@ -208,7 +349,7 @@ def process_video_edit(
         v_cur = vn
         cur_w, cur_h = tw, th
 
-    # 6. Color Filter & Sharpening
+    # 7. Color Filter & Sharpening
     if opts.color_preset == "vivid":
         vn = _next_v()
         fc.append(f"{v_cur}eq=saturation=1.22:contrast=1.07:brightness=0.01{vn}")
@@ -228,25 +369,6 @@ def process_video_edit(
     elif opts.color_preset == "sharpen_hd":
         vn = _next_v()
         fc.append(f"{v_cur}unsharp=5:5:0.85:5:5:0.0{vn}")
-        v_cur = vn
-
-    # 7. Corner PNG Logo Overlay (if not already placed over erased region #1)
-    if logo_input_idx is not None and not used_logo_early:
-        lw = max(36, int(round(cur_w * opts.logo_scale_pct / 100.0)))
-        pos_expr = {
-            "top_right": "W-w-28:28",
-            "top_left": "28:28",
-            "bottom_right": "W-w-28:H-h-36",
-            "bottom_left": "28:H-h-36",
-            "cover_region_1": "W-w-28:28",
-        }[opts.logo_position]
-        v_lg = _next_v()
-        vn = _next_v()
-        fc.append(
-            f"[{logo_input_idx}:v]scale={lw}:-1,format=rgba,"
-            f"colorchannelmixer=aa={opts.logo_opacity:.2f}{v_lg};"
-            f"{v_cur}{v_lg}overlay={pos_expr}{vn}"
-        )
         v_cur = vn
 
     # 8. Brand Text, Top Hook Banner & Bottom Ticker via Unicode ASS
@@ -277,16 +399,23 @@ def process_video_edit(
 
     fc.append(f"{v_cur}scale=trunc(iw/2)*2:trunc(ih/2)*2,format=yuv420p[vfinal]")
 
-    # 10. Audio Mixing (Original Speed/Volume + Optional Replacement/Background Music)
+    # 10. Audio Mixing / Music Replacement / Mute
     has_out_audio = False
-    if has_orig_audio and bgm_input_idx is not None:
-        a_orig = "[0:a]"
+    if opts.audio_mode == "mute":
+        has_out_audio = False
+    elif opts.audio_mode == "replace_music" and bgm_input_idx is not None:
+        fc.append(f"[{bgm_input_idx}:a]volume={opts.bgm_vol:.2f}[afinal]")
+        has_out_audio = True
+    elif opts.audio_mode == "mix_music" and bgm_input_idx is not None and has_orig_audio:
         if abs(opts.speed - 1.0) > 0.02:
-            fc.append(f"{a_orig}atempo={opts.speed:.4f},volume={opts.orig_audio_vol:.2f}[ao]")
+            fc.append(f"[0:a]atempo={opts.speed:.4f},volume={opts.orig_audio_vol:.2f}[ao]")
         else:
-            fc.append(f"{a_orig}volume={opts.orig_audio_vol:.2f}[ao]")
+            fc.append(f"[0:a]volume={opts.orig_audio_vol:.2f}[ao]")
         fc.append(f"[{bgm_input_idx}:a]volume={opts.bgm_vol:.2f}[abgm]")
         fc.append("[ao][abgm]amix=inputs=2:duration=first:dropout_transition=2[afinal]")
+        has_out_audio = True
+    elif bgm_input_idx is not None and not has_orig_audio:
+        fc.append(f"[{bgm_input_idx}:a]volume={opts.bgm_vol:.2f}[afinal]")
         has_out_audio = True
     elif has_orig_audio:
         if abs(opts.speed - 1.0) > 0.02:
@@ -294,54 +423,64 @@ def process_video_edit(
         else:
             fc.append(f"[0:a]volume={opts.orig_audio_vol:.2f}[afinal]")
         has_out_audio = True
-    elif bgm_input_idx is not None:
-        fc.append(f"[{bgm_input_idx}:a]volume={opts.bgm_vol:.2f}[afinal]")
-        has_out_audio = True
 
-    out_mp4 = work_dir / "edited.mp4"
-    enc = "h264_videotoolbox" if ffmpeg_has_encoder("h264_videotoolbox") else "libx264"
+    encoders = ["h264_videotoolbox", "libx264"] if ffmpeg_has_encoder("h264_videotoolbox") else ["libx264"]
+    last_err = ""
+    for enc in encoders:
+        cmd = [
+            ffmpeg,
+            "-y",
+            "-threads",
+            "0",
+            *trim_args_in,
+            "-i",
+            str(input_video),
+            *trim_args_out,
+            *extra_inputs,
+            "-filter_complex",
+            ";".join(fc),
+            "-map",
+            "[vfinal]",
+        ]
+        if has_out_audio:
+            cmd += ["-map", "[afinal]", "-c:a", "aac", "-b:a", "192k"]
+        else:
+            cmd += ["-an"]
 
-    trim_args_in: list[str] = []
-    trim_args_out: list[str] = []
-    if t_start is not None and t_start > 0:
-        trim_args_in = ["-ss", f"{t_start:.2f}"]
-    if t_end is not None and (t_start is None or t_end > t_start):
-        trim_args_out = ["-t", f"{t_end - (t_start or 0.0):.2f}"]
+        if expected_out_dur > 0:
+            cmd += ["-t", f"{expected_out_dur:.3f}"]
 
-    cmd = [
-        ffmpeg,
-        "-y",
-        *trim_args_in,
-        "-i",
-        str(input_video),
-        *trim_args_out,
-        *extra_inputs,
-        "-filter_complex",
-        ";".join(fc),
-        "-map",
-        "[vfinal]",
-    ]
-    if has_out_audio:
-        cmd += ["-map", "[afinal]", "-c:a", "aac", "-b:a", "192k", "-shortest"]
+        cmd += ["-c:v", enc, "-pix_fmt", "yuv420p", "-tag:v", "avc1"]
+        if enc == "h264_videotoolbox":
+            cmd += ["-realtime", "false", "-allow_sw", "1", "-q:v", "72"]
+        else:
+            cmd += ["-preset", "veryfast", "-crf", "19"]
+        cmd += ["-movflags", "+faststart", str(out_mp4)]
 
-    cmd += ["-c:v", enc, "-pix_fmt", "yuv420p", "-tag:v", "avc1"]
-    if enc == "h264_videotoolbox":
-        cmd += ["-q:v", "72"]
-    else:
-        cmd += ["-preset", "veryfast", "-crf", "19"]
-    cmd += ["-movflags", "+faststart", str(out_mp4)]
+        try:
+            run_ffmpeg_with_progress(
+                cmd,
+                expected_out_dur,
+                progress_cb,
+                cwd=str(work_dir),
+                stage_prefix="Đang xuất video đã Edit",
+                cancel_event=cancel_event,
+            )
+            if out_mp4.exists() and out_mp4.stat().st_size > 1024:
+                return out_mp4
+        except Exception as exc:
+            if cancel_event is not None and cancel_event.is_set():
+                raise
+            last_err = str(exc)
+            out_mp4.unlink(missing_ok=True)
 
-    proc = subprocess.run(cmd, cwd=str(work_dir), stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
-    if proc.returncode != 0:
-        err_tail = "\n".join(proc.stderr.splitlines()[-15:])
-        raise RuntimeError(f"Lỗi chỉnh sửa video:\n{err_tail}")
-
-    return out_mp4
+    raise RuntimeError(f"Lỗi chỉnh sửa video:\n{last_err}")
 
 
 class VideoEditorManager:
     def __init__(self) -> None:
         self.jobs: dict[str, EditJobStatus] = {}
+        self.cancel_events: dict[str, threading.Event] = {}
         self._load_existing()
 
     def _save(self, job: EditJobStatus) -> None:
@@ -354,7 +493,6 @@ class VideoEditorManager:
             if not d.is_dir() or d.name.startswith("prep_"):
                 continue
             jf = d / "edit.json"
-            ed_mp4 = d / "edited.mp4"
             if jf.exists():
                 try:
                     j = EditJobStatus.model_validate_json(jf.read_text(encoding="utf-8"))
@@ -362,27 +500,25 @@ class VideoEditorManager:
                         j.status = "failed"
                         j.error = "Tiến trình bị gián đoạn khi khởi động lại máy chủ."
                     self.jobs[j.edit_id] = j
-                    continue
                 except Exception:
-                    pass
-            if ed_mp4.exists() and ed_mp4.stat().st_size > 4096:
-                saved = save_to_output_folder(ed_mp4, "edited", f"Edited_{d.name}")
-                self.jobs[d.name] = EditJobStatus(
-                    edit_id=d.name,
-                    status="completed",
-                    progress=100,
-                    message=f"Hoàn tất chỉnh sửa & đã lưu vào thư mục: {saved.name}",
-                    title=f"Edited_{d.name}",
-                    output_url=f"/api/editor/{d.name}/edited.mp4?v={int(ed_mp4.stat().st_mtime)}",
-                    download_url=f"/api/editor/{d.name}/edited.mp4?download=true",
-                    saved_disk_path=str(saved),
-                )
+                    continue
 
     def get_job(self, edit_id: str) -> Optional[EditJobStatus]:
         return self.jobs.get(edit_id)
 
     def list_jobs(self) -> list[EditJobStatus]:
-        return sorted(self.jobs.values(), key=lambda x: x.edit_id, reverse=True)[:20]
+        return sorted(self.jobs.values(), key=lambda x: x.edit_id, reverse=True)[:25]
+
+    def cancel_job(self, edit_id: str) -> Optional[EditJobStatus]:
+        ev = self.cancel_events.get(edit_id)
+        if ev:
+            ev.set()
+        job = self.jobs.get(edit_id)
+        if job and job.status in ("queued", "running"):
+            job.status = "canceled"
+            job.message = "⏹️ Đã huỷ xuất video — bạn có thể chỉnh lại và xuất mới ngay!"
+            self._save(job)
+        return job
 
     def start_edit(
         self,
@@ -395,16 +531,20 @@ class VideoEditorManager:
         wdir = EDITS_DIR / edit_id
         wdir.mkdir(parents=True, exist_ok=True)
 
+        cancel_ev = threading.Event()
+        self.cancel_events[edit_id] = cancel_ev
+
         job = EditJobStatus(
             edit_id=edit_id,
             status="running",
-            progress=12,
-            message="Đang xoá watermark, gắn logo mới & dựng hiệu ứng video...",
+            progress=2,
+            message="Đang chuẩn bị luồng video & áp dụng các lớp Logo / Làm mờ...",
             title=opts.title or source_video.stem,
+            source_video_path=str(source_video),
         )
         self.jobs[edit_id] = job
         self._save(job)
-        asyncio.create_task(self._run(edit_id, wdir, source_video, opts, logo_path, bgm_path))
+        asyncio.create_task(self._run(edit_id, wdir, source_video, opts, logo_path, bgm_path, cancel_ev))
         return job
 
     async def _run(
@@ -415,28 +555,41 @@ class VideoEditorManager:
         opts: VideoEditOptions,
         logo_path: Optional[Path],
         bgm_path: Optional[Path],
+        cancel_ev: threading.Event,
     ) -> None:
         job = self.jobs[edit_id]
+
+        def _prog(pct: int, msg: str) -> None:
+            if job.status == "canceled":
+                return
+            job.progress = max(2, min(99, pct))
+            job.message = msg
+            self._save(job)
+
         try:
             out_mp4 = await asyncio.to_thread(
-                process_video_edit, source_video, wdir, opts, logo_path, bgm_path
+                process_video_edit, source_video, wdir, opts, logo_path, bgm_path, _prog, cancel_ev
             )
-            saved_disk = await asyncio.to_thread(
-                save_to_output_folder, out_mp4, "edited", job.title
-            )
+            saved_disk = await asyncio.to_thread(save_to_output_folder, out_mp4, "edited", job.title)
             ts_q = int(time.time())
             job.output_url = f"/api/editor/{edit_id}/edited.mp4?v={ts_q}"
             job.download_url = f"/api/editor/{edit_id}/edited.mp4?download=true"
             job.saved_disk_path = str(saved_disk)
             job.status = "completed"
             job.progress = 100
-            job.message = f"Hoàn tất chỉnh sửa & đã lưu vào thư mục: {saved_disk.name}"
+            job.message = f"100% — Đã xuất xong & lưu vào thư mục: {saved_disk.name}"
             self._save(job)
         except Exception as exc:
-            job.status = "failed"
-            job.error = str(exc)
-            job.message = f"Lỗi: {exc}"
+            if cancel_ev.is_set() or job.status == "canceled":
+                job.status = "canceled"
+                job.message = "⏹️ Đã huỷ xuất video theo yêu cầu."
+            else:
+                job.status = "failed"
+                job.error = str(exc)
+                job.message = f"Lỗi: {exc}"
             self._save(job)
+        finally:
+            self.cancel_events.pop(edit_id, None)
 
 
 editor_manager = VideoEditorManager()

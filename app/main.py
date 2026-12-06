@@ -7,6 +7,7 @@ import re
 import shutil
 import time
 from typing import Optional
+import urllib.parse
 import uuid
 
 from fastapi import FastAPI, File, Form, HTTPException, UploadFile
@@ -61,6 +62,7 @@ from .continuity_memory import BatchContinuityRequest, continuity_manager
 from .download_manager import download_manager
 from .downloader import probe_video_url
 from .livestream_engine import StartLiveRequest, livestream_manager
+from .media_utils import fast_copy_file
 from .pipeline import job_manager
 from .schemas import (
     BatchUrlJobRequest,
@@ -77,15 +79,17 @@ from .storage_manager import (
     copy_to_mac_downloads,
     get_output_root,
     list_vault_files,
+    pick_local_file_via_finder,
     reveal_in_finder,
     save_to_output_folder,
     set_output_root,
 )
-from .video_editor import EDITS_DIR, editor_manager
+from .tts_studio import TTS_DIR, TTSGenerateRequest, tts_manager
+from .video_editor import EDITS_DIR, LOGO_ASSETS_DIR, editor_manager
 
 app = FastAPI(
-    title="AI Video Super Studio 5.0 — All-in-One Download 4K • Translate • Edit & Delogo • Veo 3/Muse • 24/7 Live & Auto-Post",
-    version="5.0.0",
+    title="NovaCut AI Studio — Tải 4K • Dịch Lồng Tiếng • Giọng TTS • Edit Logo/Làm Mờ • Tạo Phim AI",
+    version="6.0.0",
 )
 
 STATIC_DIR = BASE_DIR / "static"
@@ -194,6 +198,46 @@ async def api_save_to_mac_downloads(req: RevealRequest):
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
 
+async def _stream_upload_to_disk(uf: UploadFile, dest: Path) -> Path:
+    """Stream multi-GB UploadFile to disk in 16MB chunks without buffering in RAM."""
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    with dest.open("wb") as f_out:
+        while True:
+            chunk = await uf.read(16 * 1024 * 1024)
+            if not chunk:
+                break
+            f_out.write(chunk)
+    return dest
+
+
+class PickLocalRequest(BaseModel):
+    kind: str = "video"
+
+
+@app.post("/api/storage/pick-local-file")
+async def api_pick_local_file(req: PickLocalRequest = PickLocalRequest()):
+    """Zero-copy native Finder file picker for 10GB–50GB+ local files (0 seconds, 0 GB copied!)."""
+    picked = await asyncio.to_thread(pick_local_file_via_finder, req.kind)
+    if not picked:
+        return {"picked": False}
+    q_path = urllib.parse.quote(picked["abs_path"], safe="")
+    picked["picked"] = True
+    picked["stream_url"] = f"/api/storage/stream-abs?path={q_path}"
+    return picked
+
+
+@app.get("/api/storage/stream-abs")
+async def api_stream_abs_file(path: str):
+    p = Path(path).expanduser().resolve()
+    home = Path.home().resolve()
+    if not str(p).startswith(str(home)) or not p.is_file():
+        raise HTTPException(status_code=404, detail="Không tìm thấy tệp trên máy.")
+    ext = p.suffix.lower()
+    mtype_kind = MEDIA_EXT_TYPES.get(ext, "video")
+    mime = "video/mp4" if mtype_kind == "video" else ("audio/mpeg" if ext == ".mp3" else "audio/wav")
+    return FileResponse(p, media_type=mime)
+
+
 @app.post("/api/storage/upload")
 async def api_upload_to_vault(files: list[UploadFile] = File(...)):
     saved_items = []
@@ -203,8 +247,7 @@ async def api_upload_to_vault(files: list[UploadFile] = File(...)):
     for uf in files:
         fname = uf.filename or "uploaded_file.mp4"
         tmp_p = tmp_dir / f"{uuid.uuid4().hex[:6]}_{fname}"
-        with tmp_p.open("wb") as f_out:
-            shutil.copyfileobj(uf.file, f_out)
+        await _stream_upload_to_disk(uf, tmp_p)
         dest = await asyncio.to_thread(save_to_output_folder, tmp_p, "uploads", Path(fname).stem)
         tmp_p.unlink(missing_ok=True)
         saved_items.append({"name": dest.name, "abs_path": str(dest)})
@@ -296,7 +339,7 @@ async def api_translate_downloaded_item(dl_id: str, options: JobOptions = JobOpt
 
     job = job_manager.create_job(options=options, title=it.title, source_url=it.url)
     copied_path = (JOBS_DIR / job.job_id) / f"from_dl{src_file.suffix}"
-    shutil.copy2(src_file, copied_path)
+    await asyncio.to_thread(fast_copy_file, src_file, copied_path)
     asyncio.create_task(job_manager.run_upload_job(job.job_id, copied_path, f"{it.title}.mp4"))
     return job
 
@@ -355,9 +398,7 @@ async def create_upload_job(
         suffix = Path(filename).suffix.lower() or ".mp4"
         job = job_manager.create_job(options=opts, title=Path(filename).stem)
         raw_upload_path = (JOBS_DIR / job.job_id) / f"uploaded_raw{suffix}"
-        with raw_upload_path.open("wb") as out_f:
-            shutil.copyfileobj(file.file, out_f)
-        # Also archive uploaded raw video in user's Vault
+        await _stream_upload_to_disk(file, raw_upload_path)
         await asyncio.to_thread(save_to_output_folder, raw_upload_path, "uploads", Path(filename).stem)
         asyncio.create_task(job_manager.run_upload_job(job.job_id, raw_upload_path, filename))
         return job
@@ -368,7 +409,7 @@ async def create_upload_job(
             raise HTTPException(status_code=404, detail="Tệp đã chọn không tồn tại.")
         job = job_manager.create_job(options=opts, title=vp.stem)
         copied = (JOBS_DIR / job.job_id) / f"from_vault{vp.suffix}"
-        shutil.copy2(vp, copied)
+        await asyncio.to_thread(fast_copy_file, vp, copied)
         asyncio.create_task(job_manager.run_upload_job(job.job_id, copied, vp.name))
         return job
 
@@ -411,8 +452,86 @@ async def serve_job_media(job_id: str, filename: str, download: bool = False):
 
 
 # ==============================================================================
-# 4. PRO VIDEO EDITOR, WATERMARK REMOVER & LOGO REPLACER
+# 3B. STANDALONE MULTI-LANGUAGE AI TTS VOICE STUDIO
 # ==============================================================================
+@app.post("/api/tts/generate")
+async def api_tts_generate(
+    request_json: str = Form(...),
+    bgm_file: Optional[UploadFile] = File(default=None),
+):
+    req = TTSGenerateRequest.model_validate_json(request_json)
+    bgm_path: Optional[Path] = None
+    if bgm_file and bgm_file.filename:
+        ext = Path(bgm_file.filename).suffix.lower() or ".mp3"
+        bgm_path = TTS_DIR / f"bgm_{uuid.uuid4().hex[:6]}{ext}"
+        await _stream_upload_to_disk(bgm_file, bgm_path)
+    try:
+        return tts_manager.start_job(req, bgm_path)
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@app.get("/api/tts/list")
+async def api_tts_list():
+    return tts_manager.list_jobs()
+
+
+@app.get("/api/tts/{tts_id}")
+async def api_tts_get(tts_id: str):
+    j = tts_manager.get_job(tts_id)
+    if not j:
+        raise HTTPException(status_code=404, detail="Không tìm thấy bản thu TTS này.")
+    return j
+
+
+@app.get("/api/tts/{tts_id}/file/{filename}")
+async def api_tts_serve_file(tts_id: str, filename: str, download: bool = False):
+    if filename not in ("tts_output.mp3", "tts_output.wav", "tts_subtitles.srt"):
+        raise HTTPException(status_code=404, detail="Tệp không hợp lệ.")
+    fpath = TTS_DIR / tts_id / filename
+    if not fpath.exists():
+        raise HTTPException(status_code=404, detail="Tệp chưa sẵn sàng.")
+    mime = "audio/mpeg" if filename.endswith(".mp3") else ("audio/wav" if filename.endswith(".wav") else "text/plain; charset=utf-8")
+    if download:
+        j = tts_manager.get_job(tts_id)
+        stem = "".join(c if c.isalnum() or c in " -_()" else "_" for c in (j.title if j else tts_id)).strip()[:60] or tts_id
+        ext = Path(filename).suffix
+        return FileResponse(fpath, media_type=mime, filename=f"{stem}{ext}")
+    return FileResponse(fpath, media_type=mime)
+
+
+# ==============================================================================
+# 4. PRO VIDEO EDITOR, MULTI-LOGO LAYER CANVAS, BLUR & MUSIC CHANGER
+# ==============================================================================
+@app.post("/api/editor/upload-logo")
+async def api_editor_upload_logo(logo: UploadFile = File(...)):
+    ext = Path(logo.filename or "logo.png").suffix.lower() or ".png"
+    if ext not in (".png", ".jpg", ".jpeg", ".webp"):
+        ext = ".png"
+    fname = f"logo_{int(time.time() * 1000)}_{uuid.uuid4().hex[:5]}{ext}"
+    dest = LOGO_ASSETS_DIR / fname
+    await _stream_upload_to_disk(logo, dest)
+    await asyncio.to_thread(save_to_output_folder, dest, "uploads", f"logo_{Path(logo.filename or 'logo').stem}")
+    return {
+        "logo_id": fname,
+        "name": logo.filename or fname,
+        "logo_path": str(dest),
+        "preview_url": f"/api/editor/logo-preview/{fname}",
+    }
+
+
+@app.get("/api/editor/logo-preview/{filename}")
+async def api_editor_logo_preview(filename: str):
+    if "/" in filename or ".." in filename:
+        raise HTTPException(status_code=400, detail="Tên tệp không hợp lệ.")
+    p = LOGO_ASSETS_DIR / filename
+    if not p.exists():
+        raise HTTPException(status_code=404, detail="Không tìm thấy ảnh logo.")
+    ext = p.suffix.lower()
+    mime = "image/png" if ext == ".png" else ("image/webp" if ext == ".webp" else "image/jpeg")
+    return FileResponse(p, media_type=mime)
+
+
 @app.post("/api/editor/run")
 async def api_run_video_editor(
     options_json: str = Form(...),
@@ -420,6 +539,7 @@ async def api_run_video_editor(
     vault_video_path: str = Form(default=""),
     logo_file: Optional[UploadFile] = File(default=None),
     bgm_file: Optional[UploadFile] = File(default=None),
+    vault_bgm_path: str = Form(default=""),
 ):
     opts = VideoEditOptions.model_validate_json(options_json)
     prep_dir = EDITS_DIR / f"prep_{uuid.uuid4().hex[:6]}"
@@ -429,8 +549,7 @@ async def api_run_video_editor(
     if video_file and video_file.filename:
         ext = Path(video_file.filename).suffix.lower() or ".mp4"
         src_video = prep_dir / f"in_video{ext}"
-        with src_video.open("wb") as f_out:
-            shutil.copyfileobj(video_file.file, f_out)
+        await _stream_upload_to_disk(video_file, src_video)
         await asyncio.to_thread(save_to_output_folder, src_video, "uploads", Path(video_file.filename).stem)
     elif vault_video_path.strip():
         cand = Path(vault_video_path.strip()).expanduser().resolve()
@@ -438,27 +557,37 @@ async def api_run_video_editor(
             src_video = cand
 
     if src_video is None or not src_video.exists():
-        raise HTTPException(status_code=400, detail="Vui lòng chọn tệp video cần chỉnh sửa / xoá watermark.")
+        raise HTTPException(status_code=400, detail="Vui lòng chọn tệp video cần chỉnh sửa / xoá logo / làm mờ.")
 
     logo_path: Optional[Path] = None
     if logo_file and logo_file.filename:
         ext = Path(logo_file.filename).suffix.lower() or ".png"
         logo_path = prep_dir / f"logo{ext}"
-        with logo_path.open("wb") as f_out:
-            shutil.copyfileobj(logo_file.file, f_out)
+        await _stream_upload_to_disk(logo_file, logo_path)
         await asyncio.to_thread(save_to_output_folder, logo_path, "uploads", f"logo_{Path(logo_file.filename).stem}")
 
     bgm_path: Optional[Path] = None
     if bgm_file and bgm_file.filename:
         ext = Path(bgm_file.filename).suffix.lower() or ".mp3"
         bgm_path = prep_dir / f"bgm{ext}"
-        with bgm_path.open("wb") as f_out:
-            shutil.copyfileobj(bgm_file.file, f_out)
+        await _stream_upload_to_disk(bgm_file, bgm_path)
+    elif vault_bgm_path.strip():
+        cand_a = Path(vault_bgm_path.strip()).expanduser().resolve()
+        if cand_a.exists():
+            bgm_path = cand_a
 
-    if not opts.title or opts.title == "Video Đã Chỉnh Sửa":
+    if not opts.title or opts.title in ("Video Đã Chỉnh Sửa", "Video_Da_Edit_Xoa_Logo"):
         opts.title = f"{src_video.stem}_Edited"
 
     return editor_manager.start_edit(src_video, opts, logo_path, bgm_path)
+
+
+@app.post("/api/editor/{edit_id}/cancel")
+async def api_cancel_edit(edit_id: str):
+    j = editor_manager.cancel_job(edit_id)
+    if not j:
+        raise HTTPException(status_code=404, detail="Không tìm thấy tiến trình chỉnh sửa.")
+    return j
 
 
 @app.get("/api/editor/list")

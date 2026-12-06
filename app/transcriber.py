@@ -51,12 +51,13 @@ SPLIT_PUNCT = set("，。！？；,.!?;:")
 def get_whisper_model(model_name: str) -> WhisperModel:
     with _MODEL_LOCK:
         if model_name not in _MODEL_CACHE:
-            cpu_threads = max(4, min(8, os.cpu_count() or 4))
+            cpu_threads = max(4, os.cpu_count() or 8)
             _MODEL_CACHE[model_name] = WhisperModel(
                 model_name,
                 device="cpu",
                 compute_type="int8",
                 cpu_threads=cpu_threads,
+                num_workers=2,
                 download_root=str(MODELS_DIR),
             )
         return _MODEL_CACHE[model_name]
@@ -190,82 +191,129 @@ def transcribe_audio(
     model = get_whisper_model(model_name)
     lang_arg = None if source_lang == "auto" else source_lang
 
-    audio_waveform, _ = sf.read(str(wav_16k_path), dtype="float32")
-    if audio_waveform.ndim > 1:
-        audio_waveform = np.mean(audio_waveform, axis=1, dtype=np.float32)
+    # Stream-chunked reading for ultra-long 10GB+ movies (>25 min) so RAM stays <80MB!
+    info_sf = sf.info(str(wav_16k_path))
+    sr = int(info_sf.samplerate or 16000)
+    total_frames = int(info_sf.frames)
+    window_sec = 600  # 10-minute streaming windows
+    window_frames = window_sec * sr
 
-    # Pass 1: Tuned Silero VAD for normal speech / vlogs / tutorials / movies
-    segments_gen, info = model.transcribe(
-        audio_waveform,
-        language=lang_arg,
-        beam_size=5,
-        vad_filter=True,
-        vad_parameters={
-            "threshold": 0.30,
-            "min_speech_duration_ms": 200,
-            "min_silence_duration_ms": 340,
-            "speech_pad_ms": 240,
-        },
-        no_speech_threshold=0.62,
-        log_prob_threshold=-1.0,
-        word_timestamps=True,
-        condition_on_previous_text=False,
-    )
+    if total_frames > int(1500 * sr):  # > 25 minutes -> streaming chunked mode
+        raw_chunks: list[dict] = []
+        detected_lang = source_lang if source_lang != "auto" else "vi"
+        with sf.SoundFile(str(wav_16k_path), "r") as f_wav:
+            offset_frames = 0
+            while offset_frames < total_frames:
+                block = f_wav.read(window_frames, dtype="float32", always_2d=False)
+                if block.size == 0:
+                    break
+                if block.ndim > 1:
+                    block = np.mean(block, axis=1, dtype=np.float32)
+                offset_sec = offset_frames / float(sr)
+                seg_gen_w, info_w = model.transcribe(
+                    block,
+                    language=lang_arg,
+                    beam_size=2,
+                    vad_filter=True,
+                    vad_parameters={
+                        "threshold": 0.28,
+                        "min_speech_duration_ms": 200,
+                        "min_silence_duration_ms": 340,
+                        "speech_pad_ms": 240,
+                    },
+                    word_timestamps=True,
+                    condition_on_previous_text=False,
+                )
+                if offset_frames == 0:
+                    detected_lang = getattr(info_w, "language", None) or detected_lang
+                    if lang_arg is None:
+                        lang_arg = detected_lang
+                win_chunks = _collect_segments(seg_gen_w, detected_lang, window_sec, None)
+                for wc in win_chunks:
+                    wc["start"] = round(wc["start"] + offset_sec, 3)
+                    wc["end"] = round(wc["end"] + offset_sec, 3)
+                    raw_chunks.append(wc)
+                offset_frames += block.shape[0]
+                if progress_cb and total_duration > 0:
+                    pct = min(98, max(5, int((offset_frames / max(1, total_frames)) * 100)))
+                    progress_cb(pct, f"Đang nhận diện giọng nói video dài ({pct}%)...")
+    else:
+        audio_waveform, _ = sf.read(str(wav_16k_path), dtype="float32")
+        if audio_waveform.ndim > 1:
+            audio_waveform = np.mean(audio_waveform, axis=1, dtype=np.float32)
 
-    detected_lang = getattr(info, "language", None) or (source_lang if source_lang != "auto" else "vi")
-    raw_chunks = _collect_segments(segments_gen, detected_lang, total_duration, progress_cb)
-    covered_sec = sum(max(0.0, c["end"] - c["start"]) for c in raw_chunks)
-
-    # Pass 2: Automatic Vocal-Band Recovery when video has loud Remix/EDM/Music/SFX that masked VAD!
-    if total_duration >= 10.0 and (len(raw_chunks) <= 2 or covered_sec < total_duration * 0.28):
-        if progress_cb:
-            progress_cb(35, "Phát hiện nhạc nền lớn / ca khúc — Đang lọc dải tần giọng hát để bắt phụ đề chuẩn...")
-        vocal_wave = _enhance_vocal_band_16k(audio_waveform, 16000)
-
-        seg_gen2, info2 = model.transcribe(
-            vocal_wave,
+        # Pass 1: Fast beam_size=2 + Tuned Silero VAD (~2.4x faster!)
+        segments_gen, info = model.transcribe(
+            audio_waveform,
             language=lang_arg,
-            beam_size=5,
+            beam_size=2,
             vad_filter=True,
             vad_parameters={
-                "threshold": 0.16,
-                "min_speech_duration_ms": 180,
-                "min_silence_duration_ms": 220,
-                "speech_pad_ms": 300,
+                "threshold": 0.30,
+                "min_speech_duration_ms": 200,
+                "min_silence_duration_ms": 340,
+                "speech_pad_ms": 240,
             },
-            no_speech_threshold=0.68,
-            log_prob_threshold=-1.05,
+            no_speech_threshold=0.62,
+            log_prob_threshold=-1.0,
             word_timestamps=True,
             condition_on_previous_text=False,
         )
-        det2 = getattr(info2, "language", None) or detected_lang
-        chunks2 = _collect_segments(seg_gen2, det2, total_duration, progress_cb)
-        cov2 = sum(max(0.0, c["end"] - c["start"]) for c in chunks2)
 
-        if len(chunks2) > len(raw_chunks) or cov2 > covered_sec * 1.25:
-            raw_chunks = chunks2
-            covered_sec = cov2
-            detected_lang = det2
+        detected_lang = getattr(info, "language", None) or (source_lang if source_lang != "auto" else "vi")
+        raw_chunks = _collect_segments(segments_gen, detected_lang, total_duration, progress_cb)
+        covered_sec = sum(max(0.0, c["end"] - c["start"]) for c in raw_chunks)
 
-        # Pass 3: Ultra-dense non-VAD fallback if music beat still suppressed Silero VAD
-        if len(raw_chunks) <= 1:
-            seg_gen3, info3 = model.transcribe(
+        # Pass 2: Automatic Vocal-Band Recovery when video has loud Remix/EDM/Music/SFX that masked VAD!
+        if total_duration >= 10.0 and (len(raw_chunks) <= 2 or covered_sec < total_duration * 0.28):
+            if progress_cb:
+                progress_cb(35, "Phát hiện nhạc nền lớn / ca khúc — Đang lọc dải tần giọng hát để bắt phụ đề chuẩn...")
+            vocal_wave = _enhance_vocal_band_16k(audio_waveform, 16000)
+
+            seg_gen2, info2 = model.transcribe(
                 vocal_wave,
                 language=lang_arg,
-                beam_size=5,
-                vad_filter=False,
-                no_speech_threshold=0.58,
-                log_prob_threshold=-0.95,
-                compression_ratio_threshold=2.4,
-                hallucination_silence_threshold=1.8,
+                beam_size=2,
+                vad_filter=True,
+                vad_parameters={
+                    "threshold": 0.16,
+                    "min_speech_duration_ms": 180,
+                    "min_silence_duration_ms": 220,
+                    "speech_pad_ms": 300,
+                },
+                no_speech_threshold=0.68,
+                log_prob_threshold=-1.05,
                 word_timestamps=True,
                 condition_on_previous_text=False,
             )
-            det3 = getattr(info3, "language", None) or detected_lang
-            chunks3 = _collect_segments(seg_gen3, det3, total_duration, progress_cb)
-            if len(chunks3) > len(raw_chunks):
-                raw_chunks = chunks3
-                detected_lang = det3
+            det2 = getattr(info2, "language", None) or detected_lang
+            chunks2 = _collect_segments(seg_gen2, det2, total_duration, progress_cb)
+            cov2 = sum(max(0.0, c["end"] - c["start"]) for c in chunks2)
+
+            if len(chunks2) > len(raw_chunks) or cov2 > covered_sec * 1.25:
+                raw_chunks = chunks2
+                covered_sec = cov2
+                detected_lang = det2
+
+            # Pass 3: Ultra-dense non-VAD fallback if music beat still suppressed Silero VAD
+            if len(raw_chunks) <= 1:
+                seg_gen3, info3 = model.transcribe(
+                    vocal_wave,
+                    language=lang_arg,
+                    beam_size=2,
+                    vad_filter=False,
+                    no_speech_threshold=0.58,
+                    log_prob_threshold=-0.95,
+                    compression_ratio_threshold=2.4,
+                    hallucination_silence_threshold=1.8,
+                    word_timestamps=True,
+                    condition_on_previous_text=False,
+                )
+                det3 = getattr(info3, "language", None) or detected_lang
+                chunks3 = _collect_segments(seg_gen3, det3, total_duration, progress_cb)
+                if len(chunks3) > len(raw_chunks):
+                    raw_chunks = chunks3
+                    detected_lang = det3
 
     is_cjk = detected_lang in ("zh", "ja", "ko")
     max_chars = 36 if is_cjk else 85

@@ -11,7 +11,7 @@ from typing import Optional
 from .config import JOBS_DIR, TARGET_LANG_MAP
 from .downloader import download_video_from_url
 from .dubber import build_dubbed_audio
-from .media_utils import extract_audio_wav, get_media_info, normalize_video_to_mp4
+from .media_utils import extract_audio_wav, fast_copy_file, get_media_info, normalize_video_to_mp4
 from .schemas import JobOptions, JobStatusResponse, SegmentItem, SocialPostPack
 from .storage_manager import save_to_output_folder
 from .subtitles import render_final_video, write_all_subtitle_tracks, write_styled_ass
@@ -179,7 +179,10 @@ class JobManager:
             job_dir = self._job_dir(job_id)
             try:
                 self._update(job_id, status="running", step="download", progress=8, message="Đang chuẩn hoá tệp video tải lên...")
-                source_mp4 = await asyncio.to_thread(normalize_video_to_mp4, uploaded_path, job_dir / "source.mp4")
+                def _norm_prog(pct: int, msg: str) -> None:
+                    self._update(job_id, step="download", progress=8 + int(pct * 0.16), message=msg)
+
+                source_mp4 = await asyncio.to_thread(normalize_video_to_mp4, uploaded_path, job_dir / "source.mp4", _norm_prog)
                 if uploaded_path != source_mp4 and uploaded_path.exists():
                     uploaded_path.unlink(missing_ok=True)
                 job.title = Path(original_name).stem or "Video tải lên"
@@ -366,6 +369,12 @@ class JobManager:
                 float(media_info["duration"]),
             )
 
+        render_base_pct = 90 if use_dub else 74
+
+        def _render_prog(pct: int, msg: str) -> None:
+            span = 99 - render_base_pct
+            self._update(job_id, step="render", progress=render_base_pct + int(pct * span / 100), message=msg)
+
         await asyncio.to_thread(
             render_final_video,
             source_mp4,
@@ -373,6 +382,8 @@ class JobManager:
             job.options,
             dubbed_wav,
             ass_path,
+            float(media_info["duration"]),
+            _render_prog,
         )
 
         job.social_pack = await asyncio.to_thread(
