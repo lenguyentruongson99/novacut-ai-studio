@@ -2190,6 +2190,160 @@
     }
   });
 
+  // Open-Source GitHub PowerTools (Auto-Editor, PySceneDetect, OpenCV Face 9:16, Spotify Pedalboard)
+  function showPowerToolResultBanner(titleHtml, savedPath, savedName) {
+    const banner = document.getElementById("edStemResultBanner");
+    banner.classList.remove("hidden");
+    banner.innerHTML = `
+      <div style="font-weight:700;margin-bottom:6px;">${titleHtml}</div>
+      <div style="display:flex;gap:7px;flex-wrap:wrap;">
+        <button type="button" class="btn-send-tr pt-load-ed">▶️ Mở Ngay Bản Này Trên Khung Xem Trước</button>
+        <button type="button" class="btn-ghost-sm pt-open-fd">📂 Mở Trong Finder (${savedName})</button>
+        <button type="button" class="btn-ghost-sm pt-save-dl">💾 Lưu Về Downloads</button>
+      </div>
+    `;
+    banner.querySelector(".pt-load-ed").addEventListener("click", () => {
+      const stUrl = `/api/storage/stream-abs?path=${encodeURIComponent(savedPath)}`;
+      ensureOptionInSelect(edVaultVideoSelect, savedPath, savedName, stUrl);
+      loadEditorPreviewFromStream(stUrl, savedPath, savedName);
+    });
+    banner.querySelector(".pt-open-fd").addEventListener("click", () => revealPathInFinder(savedPath));
+    banner.querySelector(".pt-save-dl").addEventListener("click", (ev) => saveToMacDownloads(savedPath, ev.target));
+  }
+
+  document.getElementById("ptJumpcutBtn").addEventListener("click", async (e) => {
+    const btn = e.target;
+    const orig = btn.textContent;
+    btn.disabled = true;
+    try {
+      const vp = await ensureEditorServerVideoPath();
+      if (!vp) throw new Error("Hãy chọn 1 Video trước khi cắt khoảng lặng!");
+      btn.textContent = "⏳ Auto-Editor đang cắt khoảng lặng...";
+      const r = await fetch("/api/powertools/jumpcut-silence", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ video_path: vp, timestamp_sec: 0 }),
+      });
+      const d = await r.json();
+      if (!r.ok) throw new Error(parseApiError(d));
+      await refreshVaultData();
+      showPowerToolResultBanner(
+        `⚡ Auto-Editor hoàn tất: Đã cắt gọn ${d.removed_seconds}s khoảng lặng (${d.orig_duration}s → ${d.new_duration}s)!`,
+        d.saved_path,
+        d.name
+      );
+    } catch (err) {
+      alert(err.message);
+    } finally {
+      btn.disabled = false;
+      btn.textContent = orig;
+    }
+  });
+
+  document.getElementById("ptSplitScenesBtn").addEventListener("click", async (e) => {
+    const btn = e.target;
+    const orig = btn.textContent;
+    btn.disabled = true;
+    try {
+      const vp = await ensureEditorServerVideoPath();
+      if (!vp) throw new Error("Hãy chọn 1 Video trước khi tự cắt tách cảnh!");
+      btn.textContent = "⏳ PySceneDetect đang dò cảnh & cắt clip...";
+      const r = await fetch("/api/powertools/split-scenes", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ video_path: vp, timestamp_sec: 0 }),
+      });
+      const d = await r.json();
+      if (!r.ok) throw new Error(parseApiError(d));
+      await refreshVaultData();
+      const clips = d.exported_clips || [];
+      if (clips.length) {
+        const banner = document.getElementById("edStemResultBanner");
+        banner.classList.remove("hidden");
+        banner.innerHTML = `
+          <div style="font-weight:700;margin-bottom:6px;">🎬 PySceneDetect đã tự dò & tách xuất ${clips.length} cảnh Highlight độc lập vào Kho Tệp:</div>
+          <div style="display:flex;gap:6px;flex-wrap:wrap;"></div>
+        `;
+        const row = banner.lastElementChild;
+        clips.forEach((cl) => {
+          const b = document.createElement("button");
+          b.type = "button";
+          b.className = "btn-ghost-sm";
+          b.textContent = `▶️ Cảnh #${cl.index} (${cl.duration}s)`;
+          b.addEventListener("click", () => {
+            const stUrl = `/api/storage/stream-abs?path=${encodeURIComponent(cl.saved_path)}`;
+            ensureOptionInSelect(edVaultVideoSelect, cl.saved_path, cl.name, stUrl);
+            loadEditorPreviewFromStream(stUrl, cl.saved_path, cl.name);
+          });
+          row.appendChild(b);
+        });
+      }
+    } catch (err) {
+      alert(err.message);
+    } finally {
+      btn.disabled = false;
+      btn.textContent = orig;
+    }
+  });
+
+  document.getElementById("ptSmartFace916Btn").addEventListener("click", async (e) => {
+    const btn = e.target;
+    const orig = btn.textContent;
+    btn.disabled = true;
+    try {
+      const vp = await ensureEditorServerVideoPath();
+      if (!vp) throw new Error("Hãy chọn 1 Video trước khi cắt dọc 9:16 bám khuôn mặt!");
+      btn.textContent = "⏳ OpenCV đang dò mặt & cắt dọc 9:16...";
+      const r = await fetch("/api/powertools/smart-face-916", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ video_path: vp, timestamp_sec: 0 }),
+      });
+      const d = await r.json();
+      if (!r.ok) throw new Error(parseApiError(d));
+      await refreshVaultData();
+      showPowerToolResultBanner(
+        `🎯 OpenCV hoàn tất: Đã cắt dọc TikTok 9:16 (1080×1920) bám tâm chủ thể tại vị trí ${d.focus_x_pct}%!`,
+        d.saved_path,
+        d.name
+      );
+    } catch (err) {
+      alert(err.message);
+    } finally {
+      btn.disabled = false;
+      btn.textContent = orig;
+    }
+  });
+
+  document.getElementById("ptStudioAudioBtn").addEventListener("click", async (e) => {
+    const btn = e.target;
+    const orig = btn.textContent;
+    btn.disabled = true;
+    try {
+      const vp = await ensureEditorServerVideoPath();
+      if (!vp) throw new Error("Hãy chọn 1 Video trước khi lọc ồn & nâng cấp âm thanh!");
+      btn.textContent = "⏳ Spotify Pedalboard đang lọc ồn & làm dày giọng...";
+      const r = await fetch("/api/powertools/studio-audio", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ video_path: vp, timestamp_sec: 0 }),
+      });
+      const d = await r.json();
+      if (!r.ok) throw new Error(parseApiError(d));
+      await refreshVaultData();
+      showPowerToolResultBanner(
+        `🎙️ Spotify Pedalboard + NoiseReduce hoàn tất: Đã khử ồn tạp âm & nén âm chuẩn phòng thu!`,
+        d.saved_path,
+        d.name
+      );
+    } catch (err) {
+      alert(err.message);
+    } finally {
+      btn.disabled = false;
+      btn.textContent = orig;
+    }
+  });
+
   document.getElementById("edSnapFrameBtn").addEventListener("click", async (e) => {
     const btn = e.target;
     const orig = btn.textContent;
@@ -2462,11 +2616,44 @@
     }
   });
 
+  document.getElementById("edRemoveLogoBgBtn").addEventListener("click", async (e) => {
+    if (state.selectedItem?.kind !== "logo") return;
+    const lyr = state.logoLayers.find((x) => x.id === state.selectedItem.id);
+    if (!lyr) return;
+    const btn = e.target;
+    const orig = btn.textContent;
+    btn.disabled = true;
+    btn.textContent = "⏳ Rembg đang xoá nền...";
+    try {
+      const r = await fetch("/api/editor/logo-remove-bg", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ logo_path: lyr.logo_path }),
+      });
+      const asset = await r.json();
+      if (!r.ok) throw new Error(parseApiError(asset));
+      pushEditorUndo();
+      lyr.name = asset.name;
+      lyr.logo_path = asset.logo_path;
+      lyr.preview_url = asset.preview_url;
+      lyr.imgObj = ensureLogoImageLoaded(asset.preview_url, drawEditorCanvas);
+      renderLayersList();
+      drawEditorCanvas();
+    } catch (err) {
+      alert(err.message);
+    } finally {
+      btn.disabled = false;
+      btn.textContent = orig;
+    }
+  });
+
   function syncSelectedInspectorUI() {
     const repBtn = document.getElementById("edReplaceLogoBtn");
+    const remBgBtn = document.getElementById("edRemoveLogoBgBtn");
     if (state.selectedItem?.kind === "logo") {
       const lyr = state.logoLayers.find((x) => x.id === state.selectedItem.id);
       repBtn.disabled = !lyr;
+      remBgBtn.disabled = !lyr;
       if (lyr) {
         document.getElementById("edLogoScaleRange").value = lyr.scale_pct;
         document.getElementById("edLogoScaleLabel").textContent = `${lyr.scale_pct}%`;
@@ -2476,6 +2663,7 @@
       }
     } else {
       repBtn.disabled = true;
+      remBgBtn.disabled = true;
       if (state.selectedItem?.kind === "region") {
         const reg = state.eraseRegions.find((x) => x.id === state.selectedItem.id);
         if (reg) {

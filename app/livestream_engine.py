@@ -361,6 +361,37 @@ def probe_live_source(url: str, cookies_browser: CookieSourceType = "none", max_
     except Exception as exc:
         last_err = str(exc)
 
+    # Layer 2B: Open-Source Streamlink Engine (github.com/streamlink/streamlink)
+    try:
+        import streamlink
+
+        sl_session = streamlink.Streamlink()
+        sl_session.set_option("http-headers", {"User-Agent": "Mozilla/5.0"})
+        streams = sl_session.streams(clean_url)
+        if streams:
+            chosen_key = "best"
+            for cand_k in ("1080p", "1080p60", "720p", "720p60", "best"):
+                if cand_k in streams and (max_height >= 1080 or "1080" not in cand_k):
+                    chosen_key = cand_k
+                    break
+            st_obj = streams.get(chosen_key) or next(iter(streams.values()))
+            st_url = getattr(st_obj, "url", "") or (st_obj.to_url() if hasattr(st_obj, "to_url") else "")
+            if st_url:
+                sl_hdrs = dict(sl_session.http.headers or {})
+                return LiveSourceInfo(
+                    url=clean_url,
+                    platform=f"{_detect_live_platform_label(clean_url)} (Streamlink)",
+                    title=f"Luồng Trực Tiếp ({chosen_key})",
+                    is_live=True,
+                    resolution_hint=chosen_key,
+                    has_audio=True,
+                    video_stream_url=str(st_url),
+                    http_headers={str(k): str(v) for k, v in sl_hdrs.items()},
+                    protocol="m3u8" if ".m3u8" in str(st_url) else "http",
+                )
+    except Exception:
+        pass
+
     # Layer 3: TikTok Live Webcast & Generic Web HTML Scraper Fallback
     scraped = _scrape_tiktok_or_web_live_fallback(clean_url)
     if scraped and scraped.video_stream_url:

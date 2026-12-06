@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>NovaCut AI Studio — Tải 4K • Dịch Đa Ngữ • Giọng Đọc TTS • Edit Logo & Làm Mờ • Tạo Phim AI</title>
-  <link rel="stylesheet" href="/style.css?v=6.5" />
+  <link rel="stylesheet" href="/style.css?v=6.6" />
 </head>
 <body>
   <div class="bg-glow bg-glow-pink"></div>
@@ -628,10 +628,14 @@
               <button type="button" class="btn-ghost-sm" id="edClearRegionsBtn" style="color:#fca5a5;">🧹 Xoá hết vùng mờ</button>
             </div>
             <div style="display:flex;gap:7px;flex-wrap:wrap;margin-top:8px;">
-              <button type="button" class="btn-probe" id="edSeparateVocalsBtn" style="padding:6px 11px;font-size:12px;border-color:#f59e0b;color:#fde68a;">🔇 Tách Xoá Giọng Nói Gốc (Giữ Nhạc Nền + Xuất Video Sạch)</button>
-              <button type="button" class="btn-probe" id="edSnapFrameBtn" style="padding:6px 11px;font-size:12px;">📸 Chụp Khung Hình (.PNG)</button>
-              <button type="button" class="btn-probe" id="edExtractMp3Btn" style="padding:6px 11px;font-size:12px;">🎵 Tách Nhạc MP3</button>
-              <button type="button" class="btn-send-tr" id="edGoNarrateBtn" style="padding:6px 11px;font-size:12px;">🎬 Lồng Giọng Mới & Sub Mới Chống Bản Quyền</button>
+              <button type="button" class="btn-probe" id="edSeparateVocalsBtn" style="padding:6px 11px;font-size:12px;border-color:#f59e0b;color:#fde68a;">🔇 Tách Xoá Giọng Nói Gốc</button>
+              <button type="button" class="btn-probe" id="ptJumpcutBtn" style="padding:6px 11px;font-size:12px;border-color:#34d399;color:#a7f3d0;" title="GitHub: WyattBlue/auto-editor — Tự cắt bỏ khoảng lặng ngập ngừng">⚡ Cắt Khoảng Lặng AI (Auto-Editor)</button>
+              <button type="button" class="btn-probe" id="ptSplitScenesBtn" style="padding:6px 11px;font-size:12px;border-color:#a855f7;color:#e9d5ff;" title="GitHub: Breakthrough/PySceneDetect — Tự dò chuyển cảnh & cắt thành các clip ngắn">🎬 Tự Cắt Tách Cảnh (PySceneDetect)</button>
+              <button type="button" class="btn-probe" id="ptSmartFace916Btn" style="padding:6px 11px;font-size:12px;border-color:#38bdf8;color:#bae6fd;" title="GitHub: opencv/opencv — Tự dò vị trí mặt người nói để cắt dọc 9:16 không mất mặt">🎯 Dọc 9:16 Bám Khuôn Mặt (OpenCV)</button>
+              <button type="button" class="btn-probe" id="ptStudioAudioBtn" style="padding:6px 11px;font-size:12px;border-color:#fb7185;color:#fecdd3;" title="GitHub: spotify/pedalboard + noisereduce — Lọc ồn tạp âm & nén âm chuẩn phòng thu Spotify">🎙️ Lọc Ồn Chuẩn Spotify (Pedalboard)</button>
+              <button type="button" class="btn-probe" id="edSnapFrameBtn" style="padding:6px 11px;font-size:12px;">📸 Chụp PNG</button>
+              <button type="button" class="btn-probe" id="edExtractMp3Btn" style="padding:6px 11px;font-size:12px;">🎵 Tách MP3</button>
+              <button type="button" class="btn-send-tr" id="edGoNarrateBtn" style="padding:6px 11px;font-size:12px;">🎬 Lồng Giọng Mới & Sub Mới</button>
             </div>
             <div id="edStemResultBanner" class="hidden" style="margin-top:8px;padding:10px 12px;border-radius:10px;background:rgba(16,185,129,0.15);border:1px solid rgba(52,211,153,0.45);font-size:12.5px;color:#d1fae5;"></div>
             <div class="small-note" id="edRegionsSummary" style="margin-top:4px;">💡 Mẹo: Kéo chuột trên mặt video để làm mờ chỗ không thích, hoặc bấm vào bất kỳ Logo / Khung mờ nào đã vẽ để kéo sang chỗ khác, chỉnh cỡ hoặc bấm Delete xoá đi!</div>
@@ -655,7 +659,8 @@
               <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px;">
                 <button type="button" class="btn-probe" id="edAddLogoBtn" style="flex:1;">➕ Tải Ảnh Logo Mới (PNG/JPG/WebP) Lên Video</button>
                 <input type="file" id="edLogoFileInput" accept="image/*" hidden />
-                <button type="button" class="btn-ghost-sm" id="edReplaceLogoBtn" disabled>🔄 Đổi ảnh Logo đang chọn</button>
+                <button type="button" class="btn-ghost-sm" id="edRemoveLogoBgBtn" disabled style="color:#6ee7b7;border-color:#34d399;" title="GitHub: danielgatis/rembg — Tự xoá phông trắng/màu của Logo thành trong suốt!">🪄 Xoá Nền Logo AI (Rembg)</button>
+                <button type="button" class="btn-ghost-sm" id="edReplaceLogoBtn" disabled>🔄 Đổi ảnh Logo</button>
                 <input type="file" id="edReplaceLogoInput" accept="image/*" hidden />
               </div>
 
@@ -1547,6 +1552,6 @@
     </div>
   </main>
 
-  <script src="/app.js?v=6.5"></script>
+  <script src="/app.js?v=6.6"></script>
 </body>
 </html>

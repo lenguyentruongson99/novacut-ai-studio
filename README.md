@@ -22,7 +22,12 @@ Tổ hợp sản xuất, tải, phiên dịch lồng tiếng, đọc kịch bả
 ### 4. ✂️ Edit Video Pro • Đa Khung Hình (`720p→4K`) • Viền Thu Nhỏ Đăng YouTube • Đa Logo • Làm Mờ • Chỉnh Màu & Đen Trắng
 - **Đa Khung Hình & Độ Phân Giải**: Đầy đủ tỷ lệ `16:9` (YouTube), `9:16` (TikTok/Shorts), `1:1`, `4:5`, `4:3`, `3:4`, `21:9` CinemaScope hoặc tự nhập `Rộng × Cao (px)` tuỳ ý; nâng cấp độ nét từ `720p`, `1080p`, **`2K QHD 1440p` (mở VP9 YouTube)** tới **`4K 2160p`**.
 - **Thiết Kế Viền Xung Quanh Khi Thu Nhỏ Đăng YouTube (`45%–100%`)**: 9 phong cách nền & viền bao quanh (*Nền Mờ Chuyển Động Ambient Light*, *Khung Rạp Vàng Hoàng Gia*, *Khung Kính Mờ Apple*, *Khung Bản Tin Review*, *Khung Neon Gaming*, *Nâu Ấm*, *Ảnh nền riêng*...) kèm **bo tròn 4 góc**, **đổ bóng nổi khối 3D** và **nhãn chữ nằm gọn trên lề Viền Trên / Viền Dưới**.
-- **Đa Lớp Logo & Làm Mờ Trực Quan**: Tải nhiều ảnh Logo kéo thả tự do, đổi cỡ, thay ảnh hoặc xoá nếu gắn sai; khoanh chuột làm mờ (`Blur`), che `Pixel Mosaic`, xoá `Delogo`.
+- **Đa Lớp Logo & Làm Mờ Trực Quan**: Tải nhiều ảnh Logo kéo thả tự do, **1 chạm tách xoá nền trắng/nền màu thành `.PNG` trong suốt bằng AI (`Rembg ONNX`)**, đổi cỡ, thay ảnh hoặc xoá nếu gắn sai; khoanh chuột làm mờ (`Blur`), che `Pixel Mosaic`, xoá `Delogo`.
+- **Bộ Đạo Cụ Mở Rộng GitHub Open-Source (`1 Chạm`)**:
+  - **✂️ Tự Cắt Bỏ Khoảng Lặng (`WyattBlue/auto-editor`)**: Xoá toàn bộ đoạn ngập ngừng / chết mic giúp giữ chân người xem TikTok/Reels.
+  - **🎞️ AI Tự Tách Cảnh Highlight (`Breakthrough/PySceneDetect`)**: Tự phát hiện chuyển cảnh và bóc tách video dài thành từng clip ngắn độc lập.
+  - **🎯 Bám Khuôn Mặt Dọc `9:16` (`opencv/opencv`)**: Nhận diện khuôn mặt người nói để tự động cắt khung ngang `16:9` sang dọc `9:16` TikTok không lệch mặt.
+  - **🎚️ Lọc Ồn & Âm Thanh Phòng Thu (`spotify/pedalboard` + `timsainb/noisereduce`)**: Khử tạp âm phổ tần số kết hợp chuỗi DSP phòng thu (`Highpass`, `NoiseGate`, `Compressor`, `PitchShift`, `Limiter`).
 - **12 Bộ Màu Điện Ảnh & Đen Trắng (`bw_classic`, `bw_noir`, `sepia`, `vivid`, `warm_film`, `cyberpunk`...)** + 5 thanh kéo chỉnh màu xem trước trực tiếp (giữ nguyên màu gốc của Logo & Sub khi chuyển video sang Đen Trắng).
 - Hỗ trợ **Lật ngang/dọc, Xoay góc, Đổi nhạc nền siêu tốc `500x` (`-c:v copy`), Chụp khung hình `.PNG`, Tách nhạc `.MP3`, Thanh `%` tiến trình thời gian thực** và **Hoàn tác Undo / Redo (`Cmd+Z`) + Quay về Bản Xuất Trước không giới hạn**.
 
@@ -31,7 +36,7 @@ Tổ hợp sản xuất, tải, phiên dịch lồng tiếng, đọc kịch bả
 - **Nhân Vật Nữ Giống Thật Nhảy Theo Nhạc (`FLUX Pool`)**, **Nữ MC Thuyết Minh** và **Ghép nối liền mạch nhiều clip có sẵn (`xfade`)**.
 
 ### 6. 📡 Bắt Link Livestream Người Khác → Phát Trực Tiếp Lên Nhiều Nick Của Mình & Live 24/7
-- **Tiếp Sóng Livestream Trực Tiếp (`Live-to-Live Relay`)**: Dán link đang phát trên **Facebook Live, TikTok Live, YouTube Live, Bilibili, Twitch, `.m3u8`...** (hỗ trợ Cookie trình duyệt mở khoá phòng riêng tư) → đẩy thời gian thực sang **1 hoặc nhiều Nick YouTube / Facebook / TikTok của bạn cùng lúc**.
+- **Tiếp Sóng Livestream Trực Tiếp (`Live-to-Live Relay` • `yt-dlp` + `Streamlink`)**: Dán link đang phát trên **Facebook Live, TikTok Live, YouTube Live, Bilibili, Twitch, Kick, `.m3u8`...** (hỗ trợ Cookie trình duyệt mở khoá phòng riêng tư) → đẩy thời gian thực sang **1 hoặc nhiều Nick YouTube / Facebook / TikTok của bạn cùng lúc**.
 - Xử lý trực tiếp trên sóng: **Che mờ Logo/ID kênh gốc**, **Lật gương chống trùng**, **Đổi khung ngang `16:9` sang dọc `9:16` phủ nền mờ**, **Đè Logo & chữ của nick mình**, **Xem khung hình Live trực tuyến** và **Ghi lưu bản `.MP4` song song**.
 - Hỗ trợ **Phát lặp danh sách video 24/7** tự nối lại khi rớt mạng + **Đăng video tự động / hẹn giờ đăng**.
 
@@ -58,7 +63,8 @@ Sau khi chạy `./run.sh`, trình duyệt sẽ tự động mở tại: **http:/
 ```text
 novacut-ai-studio/
 ├── app/
-│   ├── main.py                # FastAPI Server & 70 REST API Endpoints
+│   ├── main.py                # FastAPI Server & 77 REST API Endpoints
+│   ├── oss_powertools.py      # 6 động cơ GitHub Open-Source (Auto-Editor, PySceneDetect, OpenCV, Pedalboard, NoiseReduce, Rembg ONNX)
 │   ├── downloader.py          # Bộ tải 4K đa nền tảng & chuẩn hoá H.264 (avc1)
 │   ├── transcriber.py         # Whisper cửa sổ luồng 10GB+ & lọc chống ảo giác
 │   ├── translator.py          # Dịch đa luồng 15 -> 12 ngôn ngữ

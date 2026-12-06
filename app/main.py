@@ -102,6 +102,13 @@ from .video_editor import (
     extract_snapshot_png,
     extract_video_mp3,
 )
+from .oss_powertools import (
+    remove_logo_background_rembg,
+    run_auto_editor_jumpcut,
+    run_opencv_smart_face_916,
+    run_pyscenedetect_highlights,
+    run_spotify_pedalboard_mastering,
+)
 from .video_narrator import NARRATOR_DIR, VideoNarrateRequest, narrator_manager
 from .viral_advisor import ViralBlueprintRequest, generate_viral_blueprint
 from .vocal_separator import separate_media_vocals
@@ -655,6 +662,74 @@ async def api_editor_separate_vocals(req: QuickToolRequest):
         raise HTTPException(status_code=404, detail="Hãy chọn 1 video trước khi tách giọng nói gốc.")
     try:
         return await asyncio.to_thread(separate_media_vocals, vp, True, True)
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+class LogoPathRequest(BaseModel):
+    logo_path: str
+
+
+@app.post("/api/editor/logo-remove-bg")
+async def api_editor_logo_remove_bg(req: LogoPathRequest):
+    src_p = Path(req.logo_path).expanduser().resolve()
+    if not src_p.exists():
+        raise HTTPException(status_code=404, detail="Không tìm thấy tệp ảnh Logo để tách nền.")
+    fname = f"logo_nobg_{int(time.time() * 1000)}_{uuid.uuid4().hex[:4]}.png"
+    dest = LOGO_ASSETS_DIR / fname
+    try:
+        await asyncio.to_thread(remove_logo_background_rembg, src_p, dest)
+        await asyncio.to_thread(save_to_output_folder, dest, "uploads", f"Logo_TachNen_{src_p.stem[:30]}")
+        return {
+            "logo_id": fname,
+            "name": f"{src_p.stem}_NoBG.png",
+            "logo_path": str(dest),
+            "preview_url": f"/api/editor/logo-preview/{fname}",
+        }
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@app.post("/api/powertools/jumpcut-silence")
+async def api_powertools_jumpcut(req: QuickToolRequest):
+    vp = Path(req.video_path).expanduser().resolve()
+    if not vp.exists():
+        raise HTTPException(status_code=404, detail="Hãy chọn 1 video trước khi cắt khoảng lặng.")
+    try:
+        return await asyncio.to_thread(run_auto_editor_jumpcut, vp)
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@app.post("/api/powertools/split-scenes")
+async def api_powertools_split_scenes(req: QuickToolRequest):
+    vp = Path(req.video_path).expanduser().resolve()
+    if not vp.exists():
+        raise HTTPException(status_code=404, detail="Hãy chọn 1 video trước khi tự cắt tách cảnh.")
+    try:
+        return await asyncio.to_thread(run_pyscenedetect_highlights, vp, 5)
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@app.post("/api/powertools/smart-face-916")
+async def api_powertools_smart_face_916(req: QuickToolRequest):
+    vp = Path(req.video_path).expanduser().resolve()
+    if not vp.exists():
+        raise HTTPException(status_code=404, detail="Hãy chọn 1 video trước khi cắt dọc 9:16 bám khuôn mặt.")
+    try:
+        return await asyncio.to_thread(run_opencv_smart_face_916, vp)
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@app.post("/api/powertools/studio-audio")
+async def api_powertools_studio_audio(req: QuickToolRequest):
+    vp = Path(req.video_path).expanduser().resolve()
+    if not vp.exists():
+        raise HTTPException(status_code=404, detail="Hãy chọn 1 video trước khi lọc ồn & nâng cấp âm thanh.")
+    try:
+        return await asyncio.to_thread(run_spotify_pedalboard_mastering, vp, True)
     except Exception as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
