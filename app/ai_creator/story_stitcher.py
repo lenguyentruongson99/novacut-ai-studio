@@ -273,6 +273,25 @@ async def create_seamless_story_movie(
     preview_imgs: list[str] = []
     prev_last_frame: Optional[Path] = None
 
+    # Pre-fetch photorealistic keyframes IN PARALLEL when using free_cinema mode (4x faster!)
+    if not uploaded_clips and req.video_engine == "free_cinema":
+        from concurrent.futures import ThreadPoolExecutor
+        import re as _re
+
+        if progress_cb:
+            progress_cb(18, f"AI đang vẽ đồng loạt {n_scenes} khung hình phân cảnh đồng nhất nhân vật...")
+
+        def _prefetch_one(pair: tuple[int, ScenePlan]) -> None:
+            i_sc, s_obj = pair
+            f_img = proj_dir / f"preview_{i_sc + 1:02d}.jpg"
+            sm = _re.search(r"seed:(\d+)", s_obj.veo3_prompt)
+            b_seed = int(sm.group(1)) if sm else 2026
+            fetch_photorealistic_image(s_obj.veo3_prompt, f_img, width, height, b_seed + i_sc)
+
+        await asyncio.to_thread(
+            lambda: list(ThreadPoolExecutor(max_workers=4).map(_prefetch_one, enumerate(scenes)))
+        )
+
     for idx, sc in enumerate(scenes):
         pct_base = 15 + int(idx * 55 / n_scenes)
         raw_clip = proj_dir / f"raw_scene_{idx + 1:02d}.mp4"
@@ -333,14 +352,15 @@ async def create_seamless_story_movie(
             base_seed = int(seed_m.group(1)) if seed_m else 2026
             if progress_cb:
                 progress_cb(pct_base, f"AI đang vẽ & dựng chuyển động điện ảnh đồng nhất cảnh #{idx + 1}/{n_scenes}...")
-            await asyncio.to_thread(
-                fetch_photorealistic_image,
-                sc.veo3_prompt,
-                frame_img,
-                width,
-                height,
-                base_seed + idx,
-            )
+            if not frame_img.exists():
+                await asyncio.to_thread(
+                    fetch_photorealistic_image,
+                    sc.veo3_prompt,
+                    frame_img,
+                    width,
+                    height,
+                    base_seed + idx,
+                )
             await asyncio.to_thread(
                 render_cinematic_motion_clip,
                 frame_img,

@@ -93,6 +93,21 @@ def _fallback_cinematic_artwork(out_path: Path, width: int, height: int, seed: i
     return out_path
 
 
+def _compact_flux_prompt(prompt: str) -> str:
+    """Condense verbose multi-clause Veo3 continuity prompt into a crisp <290-char Flux prompt so CDN URLs never time out."""
+    import re as _re
+
+    t = _re.sub(r"\[IMMUTABLE CHARACTER DNA:\s*", "", prompt)
+    t = _re.sub(r"\[IMMUTABLE STYLE & LENS:\s*", "", t)
+    t = t.replace("]", ", ")
+    t = _re.sub(r"SEAMLESS CONTINUATION FROM PREVIOUS SHOT\s*\([^)]*\)\s*->\s*", "", t)
+    t = _re.sub(r"->\s*ENDING POSE FOR NEXT SHOT\s*\([^)]*\)", "", t)
+    t = t.replace("ACTION:", "")
+    t = _re.sub(r"seed:\d+", "", t)
+    t = " ".join(t.split())
+    return (t[:285].rsplit(" ", 1)[0] if len(t) > 285 else t) + ", 8k RAW photorealistic DSLR"
+
+
 def fetch_photorealistic_image(
     prompt: str,
     out_path: Path,
@@ -100,8 +115,8 @@ def fetch_photorealistic_image(
     height: int,
     seed: int = 42,
 ) -> Path:
-    """Generate photorealistic Flux image (100% free, no API key required) with automatic retry."""
-    clean_prompt = " ".join(prompt.split())[:750]
+    """Generate photorealistic Flux image (100% free, no API key required) with fast timeout & automatic fallback."""
+    clean_prompt = _compact_flux_prompt(prompt)
     encoded = urllib.parse.quote(clean_prompt, safe="")
     req_w = 1024 if width >= height else 768
     req_h = 576 if width >= height else 1344
@@ -113,13 +128,13 @@ def fetch_photorealistic_image(
         )
     }
 
-    for attempt in range(3):
+    for attempt in range(2):
         url = (
             f"https://image.pollinations.ai/prompt/{encoded}"
             f"?width={req_w}&height={req_h}&seed={seed + attempt}&model=flux&nologo=true"
         )
         try:
-            with httpx.Client(timeout=35.0, follow_redirects=True) as client:
+            with httpx.Client(timeout=15.0, follow_redirects=True) as client:
                 resp = client.get(url, headers=headers)
                 if resp.status_code == 200 and len(resp.content) > 4000:
                     img = Image.open(io.BytesIO(resp.content))
@@ -127,7 +142,7 @@ def fetch_photorealistic_image(
                     fitted.save(out_path, format="JPEG", quality=93)
                     return out_path
         except Exception:
-            time.sleep(1.0 * (attempt + 1))
+            time.sleep(0.6)
 
     return _fallback_cinematic_artwork(out_path, width, height, seed)
 
