@@ -62,11 +62,14 @@ from .continuity_memory import BatchContinuityRequest, continuity_manager
 from .download_manager import download_manager
 from .downloader import probe_video_url
 from .livestream_engine import (
+    LIVE_DIR,
+    ProbeLiveSourceRequest,
     SavedLiveAccount,
     StartLiveRequest,
     delete_live_account,
     livestream_manager,
     load_live_accounts,
+    probe_live_source,
     save_live_account,
 )
 from .media_utils import fast_copy_file
@@ -1036,12 +1039,30 @@ async def api_delete_live_account(account_id: str):
     return delete_live_account(account_id)
 
 
+@app.post("/api/live/probe-source")
+async def api_probe_live_source(req: ProbeLiveSourceRequest):
+    try:
+        return await asyncio.to_thread(probe_live_source, req.url, req.cookies_browser)
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
 @app.post("/api/live/start")
 async def api_start_live(req: StartLiveRequest):
     try:
-        return livestream_manager.start_stream(req)
+        return await livestream_manager.start_stream(req)
     except Exception as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@app.get("/api/live/{stream_id}/monitor.jpg")
+async def api_live_monitor_jpg(stream_id: str):
+    if "/" in stream_id or ".." in stream_id:
+        raise HTTPException(status_code=400, detail="ID không hợp lệ.")
+    p = LIVE_DIR / stream_id / "monitor.jpg"
+    if not p.exists():
+        raise HTTPException(status_code=404, detail="Đang khởi tạo khung hình Live...")
+    return FileResponse(p, media_type="image/jpeg", headers={"Cache-Control": "no-store, max-age=0"})
 
 
 @app.post("/api/live/{stream_id}/stop")

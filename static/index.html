@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>NovaCut AI Studio — Tải 4K • Dịch Đa Ngữ • Giọng Đọc TTS • Edit Logo & Làm Mờ • Tạo Phim AI</title>
-  <link rel="stylesheet" href="/style.css?v=6.2" />
+  <link rel="stylesheet" href="/style.css?v=6.3" />
 </head>
 <body>
   <div class="bg-glow bg-glow-pink"></div>
@@ -43,7 +43,7 @@
       <button type="button" class="ws-btn" data-ws="tts">🎙️ 3. Đọc Vào Video & TTS</button>
       <button type="button" class="ws-btn" data-ws="editor">✂️ 4. Edit • Logo • Mờ • Màu</button>
       <button type="button" class="ws-btn" data-ws="creator">🎬 5. Tạo Phim AI & Nữ Nhảy</button>
-      <button type="button" class="ws-btn" data-ws="livepub">📡 6. Live 24/7 & Đăng Kênh</button>
+      <button type="button" class="ws-btn" data-ws="livepub">📡 6. Tiếp Sóng Live & Đăng Kênh</button>
       <button type="button" class="ws-btn" data-ws="vault">📂 7. Kho Tệp Máy Mac</button>
     </nav>
 
@@ -1084,41 +1084,141 @@
     <div id="ws-livepub" class="ws-pane">
       <div class="editor-layout">
         <section class="card">
-          <h2>🔴 Phát Trực Tiếp 24/7 Lên Nhiều Nick Cùng Lúc (YouTube • Facebook • TikTok)</h2>
-          <p class="field-hint" style="margin-bottom:10px;">Lưu sẵn nhiều Nick/Kênh khác nhau, tích chọn các Nick muốn lên sóng và phát lặp danh sách video 24/7 liên tục không cần treo trình duyệt!</p>
+          <h2>🔴 Tiếp Sóng Livestream Người Khác & Phát Live 24/7 Lên Nhiều Nick Cùng Lúc</h2>
+          <p class="field-hint" style="margin-bottom:10px;">Lấy trực tiếp link Livestream đang phát trên Facebook, TikTok, YouTube, Bilibili, Twitch... (hoặc danh sách video trong máy) đẩy thẳng sang 1 hoặc nhiều Nick của bạn cùng lúc, tự che logo nguồn & gắn thương hiệu riêng!</p>
 
-          <!-- HƯỚNG DẪN CHI TIẾT CÁCH PHÁT TRỰC TIẾP TRÊN CÁC NICK -->
-          <details class="advanced-panel" open style="margin-bottom:12px;border-color:rgba(56,189,248,0.4);">
-            <summary style="color:#38bdf8;font-weight:700;">📖 Hướng dẫn: Làm sao để phát trực tiếp lên các Nick YouTube / Facebook / TikTok? (Bấm xem)</summary>
-            <div style="margin-top:8px;font-size:12.8px;color:#cbd5e1;display:flex;flex-direction:column;gap:8px;">
-              <div>
-                <strong>▶️ 1. Nick / Kênh YouTube:</strong> Bấm mở <a href="https://studio.youtube.com" target="_blank" style="color:#38bdf8;">YouTube Studio ↗</a> → Bấm biểu tượng <strong>Phát trực tiếp (Go Live)</strong> góc trên phải → Copy dòng <strong>Mã sự kiện trực tiếp (Stream Key)</strong> (VD: `abcd-1234-efgh-5678`) dán vào mục thêm Nick bên dưới (Server YouTube tự động điền sẵn).
+          <!-- CHỌN NGUỒN PHÁT: TIẾP SÓNG LINK LIVE ĐANG PHÁT HOẶC PHÁT LẶP TỆP VIDEO -->
+          <div class="input-tabs" style="margin-bottom:12px;">
+            <button type="button" class="tab-btn active" id="liveSrcTabRelayBtn">📡 Bắt Link Livestream Đang Phát (FB / TikTok / YT...) → Sang Nick Mình</button>
+            <button type="button" class="tab-btn" id="liveSrcTabFilesBtn">🎞️ Phát Lặp 24/7 Từ Kho Video Máy</button>
+          </div>
+
+          <!-- CHẾ ĐỘ A: BẮT LINK LIVESTREAM NGƯỜI KHÁC ĐANG PHÁT -->
+          <div id="liveRelaySourcePanel" class="subpanel" style="border-color:rgba(244,63,94,0.45);margin-bottom:12px;">
+            <label class="field-label">1. Dán Link Livestream người khác đang phát (Facebook Live, TikTok Live, YouTube Live, Bilibili, Twitch, .m3u8...)</label>
+            <div style="display:flex;gap:7px;flex-wrap:wrap;">
+              <input type="text" id="liveSourceUrlInput" placeholder="VD: https://www.tiktok.com/@tenkenh/live  hoặc  https://www.facebook.com/.../videos/...  hoặc  https://www.youtube.com/watch?v=..." style="flex:1;min-width:240px;" />
+              <button type="button" class="btn-ghost-sm" id="livePasteUrlBtn">📋 Dán</button>
+              <button type="button" class="btn-probe" id="liveProbeSourceBtn">🔍 Kiểm tra sóng Live</button>
+            </div>
+            <div class="grid-2-gap" style="margin-top:8px;">
+              <div class="form-group">
+                <label class="field-label">🔑 Mở khoá Live Facebook cá nhân/nhóm hoặc TikTok bằng Cookie trình duyệt</label>
+                <select id="liveCookieSelect">
+                  <option value="none" selected>⚡ Tự động (Live công khai không cần Cookie)</option>
+                  <option value="chrome">🌐 Chrome (Khuyên dùng cho FB / TikTok)</option>
+                  <option value="safari">🧭 Safari</option>
+                  <option value="brave">🦁 Brave</option>
+                  <option value="edge">💠 Edge</option>
+                  <option value="firefox">🦊 Firefox</option>
+                </select>
               </div>
-              <div>
-                <strong>📘 2. Nick Facebook Cá nhân / Fanpage:</strong> Mở <a href="https://www.facebook.com/live/producer" target="_blank" style="color:#38bdf8;">Facebook Live Producer ↗</a> → Chọn <strong>Phần mềm phát trực tiếp (Streaming software)</strong> → Bật nút <em>"Khoá luồng cố định (Persistent stream key)"</em> để dùng lâu dài 24/7 → Copy <strong>Khoá luồng (Stream Key)</strong> dán vào bên dưới.
+              <div class="form-group" style="display:flex;flex-direction:column;justify-content:flex-end;">
+                <label class="check-item"><input type="checkbox" id="liveRecordCopyCheck" /><span>💾 Vừa phát lên Nick mình vừa ghi lưu bản `.MP4` về Kho Tệp!</span></label>
               </div>
-              <div>
-                <strong>🎵 3. Nick TikTok:</strong>
-                <br/>• <em>Cách A (Nick đã mở cổng Live Studio / Producer):</em> Mở <a href="https://livecenter.tiktok.com/producer" target="_blank" style="color:#38bdf8;">TikTok Live Producer ↗</a> hoặc app <em>TikTok Live Studio</em> → copy cả 2 dòng <strong>URL Máy chủ (`rtmp://push-...`)</strong> và <strong>Khoá luồng (Stream Key)</strong> dán vào ô bên dưới.
-                <br/>• <em>Cách B (Nick chưa được TikTok cấp mã RTMP):</em> Mở video đã dựng trong NovaCut toàn màn hình rồi dùng tính năng <em>Ghi màn hình / Cửa sổ (Window Capture)</em> trong TikTok Live Studio hoặc OBS Virtual Camera!
+            </div>
+
+            <div class="probe-card hidden" id="liveSourcePreviewCard" style="margin-top:10px;">
+              <img id="liveSrcThumb" src="" alt="Live Thumb" />
+              <div class="probe-info">
+                <div class="probe-badges">
+                  <span class="pill pill-free" id="liveSrcPlatBadge" style="background:rgba(239,68,68,0.22);color:#fca5a5;">🔴 LIVE</span>
+                  <span class="pill pill-tech" id="liveSrcResBadge">HD</span>
+                </div>
+                <h3 id="liveSrcTitle" style="font-size:14px;">Tiêu đề phiên Live</h3>
+                <p id="liveSrcMeta" class="field-hint"></p>
+              </div>
+            </div>
+          </div>
+
+          <!-- CHẾ ĐỘ B: PHÁT LẶP 24/7 TỪ KHO VIDEO TRONG MÁY -->
+          <div id="livePlaylistSourcePanel" class="hidden" style="margin-bottom:12px;">
+            <div class="form-group">
+              <label class="field-label">1. Chọn các Video đưa vào Danh sách phát lặp 24/7 (giữ Cmd/Ctrl chọn nhiều video)</label>
+              <select id="liveVideosSelect" multiple size="4" style="height:110px;"></select>
+            </div>
+            <label class="check-item" style="margin-top:6px;"><input type="checkbox" id="liveLoopCheck" checked /><span>🔁 Phát lặp vô tận 24/7</span></label>
+          </div>
+
+          <!-- XỬ LÝ CHE LOGO NGUỒN, CHỐNG TRÙNG & ĐÓNG DẤU THƯƠNG HIỆU RIÊNG TRỰC TIẾP TRÊN SÓNG LIVE -->
+          <details class="advanced-panel" open style="margin-bottom:12px;border-color:rgba(16,185,129,0.38);">
+            <summary style="color:#34d399;font-weight:700;">🛡️ Che Logo Kênh Gốc • Lật Gương Chống Trùng • Đóng Dấu Logo & Chữ Của Mình Lên Sóng Live</summary>
+            <div class="grid-2-gap" style="margin-top:10px;">
+              <div class="form-group">
+                <label class="field-label">🌫️ Làm mờ che Logo / ID kênh gốc đang Live</label>
+                <select id="liveBlurSourceSelect">
+                  <option value="none" selected>Không làm mờ</option>
+                  <option value="top_left">Che góc Trên Trái (ID TikTok Live)</option>
+                  <option value="top_right">Che góc Trên Phải (Logo Đài / YouTube)</option>
+                  <option value="both_top">Che cả 2 góc Trên Trái + Trên Phải</option>
+                  <option value="bottom_right">Che góc Dưới Phải</option>
+                </select>
+              </div>
+              <div class="form-group">
+                <label class="field-label">🎨 Đổi Tông Màu & Chống Quét Trùng</label>
+                <div class="clip-range-pair">
+                  <select id="liveColorSelect">
+                    <option value="none" selected>Màu gốc</option>
+                    <option value="vivid">✨ Rực rỡ Vivid</option>
+                    <option value="warm_film">🌅 Nắng ấm</option>
+                    <option value="cool_cinema">❄️ Lạnh Cinema</option>
+                    <option value="bw_classic">🖤 Đen Trắng</option>
+                  </select>
+                  <label class="check-item"><input type="checkbox" id="liveMirrorCheck" /><span>🪞 Lật gương</span></label>
+                </div>
+              </div>
+              <div class="form-group">
+                <label class="field-label">🏷️ Nhãn góc trên (Tên Nick / Shop của bạn)</label>
+                <input type="text" id="liveBadgeInput" placeholder="VD: ● LIVE | @ShopCuaBan — Đang Trực Tiếp" />
+              </div>
+              <div class="form-group">
+                <label class="field-label">📢 Dòng chữ nổi dưới đáy màn hình Live</label>
+                <input type="text" id="liveBannerInput" placeholder="VD: Bấm Follow kênh & để lại bình luận bên dưới nhé!" />
+              </div>
+              <div class="form-group">
+                <label class="field-label">🖼️ Đè Ảnh Logo riêng lên sóng Live (tuỳ chọn)</label>
+                <div class="clip-range-pair">
+                  <input type="file" id="liveLogoFileInput" accept="image/*" />
+                  <select id="liveLogoPosSelect" style="max-width:130px;">
+                    <option value="top_right">↗ Trên phải</option>
+                    <option value="top_left">↖ Trên trái</option>
+                    <option value="bottom_right">↘ Dưới phải</option>
+                    <option value="bottom_left">↙ Dưới trái</option>
+                  </select>
+                </div>
+              </div>
+              <div class="form-group">
+                <label class="field-label">🔊 Âm lượng luồng gốc: <strong id="liveVolLbl">100%</strong></label>
+                <input type="range" id="liveVolRange" min="0" max="200" step="5" value="100" />
               </div>
             </div>
           </details>
 
-          <div class="form-group">
-            <label class="field-label">1. Chọn các Video đưa vào Danh sách phát lặp 24/7 (giữ Cmd/Ctrl chọn nhiều video)</label>
-            <select id="liveVideosSelect" multiple size="4" style="height:110px;"></select>
-          </div>
+          <!-- HƯỚNG DẪN CHI TIẾT CÁCH LẤY MÃ PHÁT TRỰC TIẾP TRÊN CÁC NICK CỦA MÌNH -->
+          <details class="advanced-panel" style="margin-bottom:12px;border-color:rgba(56,189,248,0.4);">
+            <summary style="color:#38bdf8;font-weight:700;">📖 Hướng dẫn: Cách lấy mã Stream Key để phát lên Nick YouTube / Facebook / TikTok của mình</summary>
+            <div style="margin-top:8px;font-size:12.8px;color:#cbd5e1;display:flex;flex-direction:column;gap:8px;">
+              <div>
+                <strong>▶️ 1. Nick / Kênh YouTube:</strong> Mở <a href="https://studio.youtube.com" target="_blank" style="color:#38bdf8;">YouTube Studio ↗</a> → Bấm <strong>Phát trực tiếp (Go Live)</strong> góc trên phải → Copy <strong>Mã sự kiện trực tiếp (Stream Key)</strong> dán vào mục thêm Nick bên dưới.
+              </div>
+              <div>
+                <strong>📘 2. Nick Facebook Cá nhân / Fanpage:</strong> Mở <a href="https://www.facebook.com/live/producer" target="_blank" style="color:#38bdf8;">Facebook Live Producer ↗</a> → Chọn <strong>Phần mềm phát trực tiếp (Streaming software)</strong> → Bật <em>"Khoá luồng cố định (Persistent stream key)"</em> → Copy <strong>Khoá luồng (Stream Key)</strong> dán vào bên dưới.
+              </div>
+              <div>
+                <strong>🎵 3. Nick TikTok:</strong> Mở <a href="https://livecenter.tiktok.com/producer" target="_blank" style="color:#38bdf8;">TikTok Live Producer ↗</a> hoặc app <em>TikTok Live Studio</em> → copy cả <strong>URL Máy chủ (`rtmp://push-...`)</strong> và <strong>Khoá luồng (Stream Key)</strong> dán vào ô bên dưới (với nick chưa mở RTMP, bật toàn màn hình khung xem trước rồi dùng <em>Window Capture</em> trong TikTok Live Studio).
+              </div>
+            </div>
+          </details>
 
           <!-- QUẢN LÝ LƯU NHIỀU NICK PHÁT LIVE -->
           <div class="subpanel" style="margin-top:12px;">
-            <h4>2. Danh Sách Các Nick / Kênh Phát Live Đã Lưu (Tích chọn 1 hoặc nhiều Nick để phát cùng lúc!)</h4>
+            <h4>2. Chọn Các Nick Của Bạn Sẽ Nhận Sóng Phát Trực Tiếp (Tích 1 hoặc nhiều Nick cùng lúc!)</h4>
             <div id="savedLiveNicksList" class="layer-list" style="margin-top:8px;"></div>
 
             <div style="margin-top:10px;padding-top:10px;border-top:1px solid rgba(255,255,255,0.08);">
-              <div class="small-note" style="margin-bottom:6px;color:#7dd3fc;">➕ Thêm & Lưu Nick Mới Vào Danh Sách:</div>
+              <div class="small-note" style="margin-bottom:6px;color:#7dd3fc;">➕ Thêm & Lưu Nick Mới Của Bạn Vào Danh Sách:</div>
               <div class="grid-2-gap">
-                <input type="text" id="newNickNameInput" placeholder="Tên gợi nhớ (VD: Nick TikTok Phim #1)" />
+                <input type="text" id="newNickNameInput" placeholder="Tên gợi nhớ (VD: Nick FB Bán Hàng #1)" />
                 <select id="newNickPlatSelect">
                   <option value="youtube">▶️ YouTube Live</option>
                   <option value="facebook">📘 Facebook Cá nhân / Page</option>
@@ -1126,7 +1226,7 @@
                   <option value="custom">🌐 RTMP Tuỳ chỉnh (Twitch/Bilibili)</option>
                 </select>
                 <input type="text" id="newNickServerInput" placeholder="RTMP Server URL (Bỏ trống với YT/FB)" />
-                <input type="password" id="newNickKeyInput" placeholder="Dán Mã Khoá Luồng (Stream Key)..." />
+                <input type="password" id="newNickKeyInput" placeholder="Dán Mã Khoá Luồng (Stream Key) của bạn..." />
               </div>
               <button type="button" class="btn-probe" id="addLiveNickBtn" style="margin-top:8px;width:100%;">💾 Lưu Thêm Nick Này Vào Danh Sách</button>
             </div>
@@ -1144,7 +1244,7 @@
 
           <div class="grid-2-gap" style="margin-top:12px;">
             <div class="form-group">
-              <label class="field-label">Chuẩn Khung Hình Phát Live</label>
+              <label class="field-label">Chuẩn Khung Hình Đẩy Lên Nick Của Bạn</label>
               <select id="liveResSelect">
                 <option value="1080p">🖥️ Ngang 1080p Full HD (YouTube / FB)</option>
                 <option value="720p" selected>⚡ Ngang 720p HD Ổn định 24/7</option>
@@ -1152,15 +1252,24 @@
                 <option value="9:16_720p">📱 Dọc 720×1280 Nhẹ mượt</option>
               </select>
             </div>
-            <div class="form-group"><label class="field-label">Bitrate CBR (kbps)</label><input type="text" id="liveBitrateInput" value="3200" /></div>
+            <div class="form-group">
+              <label class="field-label">Kiểu Co Giãn Khung Hình & Bitrate (kbps)</label>
+              <div class="clip-range-pair">
+                <select id="liveAspectFillSelect">
+                  <option value="blur_pad" selected>✨ Phủ nền mờ tự động (Đẹp khi 16:9 ↔ 9:16)</option>
+                  <option value="crop_center">🔍 Cắt tràn kín khung hình</option>
+                  <option value="black_pad">⬛ Viền đen truyền thống</option>
+                </select>
+                <input type="text" id="liveBitrateInput" value="3200" style="max-width:95px;" />
+              </div>
+            </div>
           </div>
           <div style="display:flex;gap:14px;margin-top:10px;flex-wrap:wrap;">
-            <label class="check-item"><input type="checkbox" id="liveLoopCheck" checked /><span>🔁 Phát lặp vô tận 24/7</span></label>
-            <label class="check-item"><input type="checkbox" id="liveReconnectCheck" checked /><span>🛡️ Tự động nối lại nếu mất mạng</span></label>
+            <label class="check-item"><input type="checkbox" id="liveReconnectCheck" checked /><span>🛡️ Tự động làm mới sóng & nối lại 24/7 nếu mạng chập chờn</span></label>
           </div>
           <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:12px;">
-            <button type="button" class="btn-primary" id="startLiveBtn" style="flex:2;margin-top:0;background:linear-gradient(135deg,#ef4444,#db2777);">🔴 Bắt Đầu Phát Trực Tiếp Lên Các Nick Đã Chọn</button>
-            <button type="button" class="btn-probe" id="testLocalLiveBtn" title="Kiểm tra bộ phát CBR 30fps ngay trên máy không cần Stream Key">🧪 Test Thử Luồng Live Trên Máy</button>
+            <button type="button" class="btn-primary" id="startLiveBtn" style="flex:2;margin-top:0;background:linear-gradient(135deg,#ef4444,#db2777);">🔴 Bắt Sóng & Phát Trực Tiếp Lên Các Nick Của Mình Ngay</button>
+            <button type="button" class="btn-probe" id="testLocalLiveBtn" title="Test thu sóng Live người khác (hoặc video) & phát CBR 30fps ngay trên máy không cần Stream Key">🧪 Test Bắt Sóng & Phát Thử Trên Máy</button>
           </div>
           <div id="activeStreamsList" style="margin-top:14px;display:flex;flex-direction:column;gap:10px;"></div>
         </section>
@@ -1243,6 +1352,6 @@
     </div>
   </main>
 
-  <script src="/app.js?v=6.2"></script>
+  <script src="/app.js?v=6.3"></script>
 </body>
 </html>

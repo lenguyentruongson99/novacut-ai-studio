@@ -20,6 +20,8 @@
     currentWs: "downloader",
     currentTtsSubTab: "video",
     currentCreatorTab: "c-story",
+    liveSourceMode: "live_url_relay",
+    liveUploadedLogoPath: "",
     savedLiveNicks: [],
     navBackStack: [],
     navFwdStack: [],
@@ -388,6 +390,7 @@
         card.querySelector(".v-edit").addEventListener("click", () => sendVideoToEditor(f.abs_path, f.stream_url, f.name));
         card.querySelector(".v-live").addEventListener("click", () => {
           switchWorkspace("livepub", true);
+          switchLiveSourceMode("playlist_files");
           setTimeout(() => {
             Array.from(liveVideosSelect.options).forEach((o) => (o.selected = o.value === f.abs_path));
             pubVideoSelect.value = f.abs_path;
@@ -3012,8 +3015,81 @@
   });
 
   // ===========================================================================
-  // ROOM 6: MULTI-NICK 24/7 LIVESTREAMING & MULTI-PLATFORM AUTO-PUBLISHER
+  // ROOM 6: LIVE-TO-LIVE RESTREAMER (FB/TIKTOK/YT -> MY NICKS) & 24/7 LIVE
   // ===========================================================================
+  const liveSrcTabRelayBtn = document.getElementById("liveSrcTabRelayBtn");
+  const liveSrcTabFilesBtn = document.getElementById("liveSrcTabFilesBtn");
+  const liveRelaySourcePanel = document.getElementById("liveRelaySourcePanel");
+  const livePlaylistSourcePanel = document.getElementById("livePlaylistSourcePanel");
+
+  function switchLiveSourceMode(mode) {
+    state.liveSourceMode = mode;
+    const isRelay = mode === "live_url_relay";
+    liveSrcTabRelayBtn.classList.toggle("active", isRelay);
+    liveSrcTabFilesBtn.classList.toggle("active", !isRelay);
+    liveRelaySourcePanel.classList.toggle("hidden", !isRelay);
+    livePlaylistSourcePanel.classList.toggle("hidden", isRelay);
+  }
+  liveSrcTabRelayBtn.addEventListener("click", () => switchLiveSourceMode("live_url_relay"));
+  liveSrcTabFilesBtn.addEventListener("click", () => switchLiveSourceMode("playlist_files"));
+
+  document.getElementById("livePasteUrlBtn").addEventListener("click", async () => {
+    try {
+      const t = await navigator.clipboard.readText();
+      if (t) document.getElementById("liveSourceUrlInput").value = t.trim();
+    } catch (_) {}
+  });
+
+  document.getElementById("liveProbeSourceBtn").addEventListener("click", async (e) => {
+    const url = document.getElementById("liveSourceUrlInput").value.trim();
+    if (!url) return alert("Hãy dán đường dẫn Livestream đang phát (Facebook, TikTok, YouTube...) vào ô trước!");
+    const btn = e.target;
+    const orig = btn.textContent;
+    btn.disabled = true;
+    btn.textContent = "⏳ Đang dò sóng...";
+    try {
+      const r = await fetch("/api/live/probe-source", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ url, cookies_browser: document.getElementById("liveCookieSelect").value }),
+      });
+      const d = await r.json();
+      if (!r.ok) throw new Error(parseApiError(d, "Không bắt được luồng Livestream."));
+      const card = document.getElementById("liveSourcePreviewCard");
+      card.classList.remove("hidden");
+      const th = document.getElementById("liveSrcThumb");
+      th.src = d.thumbnail || "";
+      th.style.display = d.thumbnail ? "block" : "none";
+      document.getElementById("liveSrcPlatBadge").textContent = `${d.is_live ? "🔴 ĐANG LIVE" : "🎬 VIDEO"} • ${d.platform}`;
+      document.getElementById("liveSrcResBadge").textContent = d.resolution_hint || "HD";
+      document.getElementById("liveSrcTitle").textContent = d.title;
+      document.getElementById("liveSrcMeta").textContent = d.streamer ? `Kênh gốc: ${d.streamer} — Sẵn sàng tiếp sóng trực tiếp sang Nick của bạn!` : "Sẵn sàng tiếp sóng trực tiếp sang Nick của bạn!";
+    } catch (err) {
+      alert(err.message);
+    } finally {
+      btn.disabled = false;
+      btn.textContent = orig;
+    }
+  });
+
+  document.getElementById("liveVolRange").addEventListener("input", (e) => {
+    document.getElementById("liveVolLbl").textContent = `${e.target.value}%`;
+  });
+
+  document.getElementById("liveLogoFileInput").addEventListener("change", async (e) => {
+    const f = e.target.files?.[0];
+    if (!f) {
+      state.liveUploadedLogoPath = "";
+      return;
+    }
+    try {
+      const asset = await uploadLogoAsset(f);
+      state.liveUploadedLogoPath = asset.logo_path;
+    } catch (err) {
+      alert(err.message);
+    }
+  });
+
   const savedLiveNicksList = document.getElementById("savedLiveNicksList");
 
   function renderSavedLiveNicks() {
@@ -3093,12 +3169,47 @@
     return videoPaths;
   }
 
-  document.getElementById("startLiveBtn").addEventListener("click", async () => {
-    const videoPaths = getSelectedLiveVideoPaths();
-    if (!videoPaths.length) return alert("Hãy tải hoặc chọn ít nhất 1 video trong Kho Tệp để phát trực tiếp!");
+  function collectLiveRequestPayload(dests) {
+    const isRelay = state.liveSourceMode === "live_url_relay";
+    let videoPaths = [];
+    let srcUrl = "";
+    if (isRelay) {
+      srcUrl = document.getElementById("liveSourceUrlInput").value.trim();
+      if (!srcUrl) {
+        throw new Error("Hãy dán Link Livestream người khác đang phát (Facebook, TikTok, YouTube...) vào ô số 1, hoặc chuyển sang tab '🎞️ Phát Lặp 24/7 Từ Kho Video Máy'!");
+      }
+    } else {
+      videoPaths = getSelectedLiveVideoPaths();
+      if (!videoPaths.length) {
+        throw new Error("Hãy tải hoặc chọn ít nhất 1 video trong Kho Tệp để phát trực tiếp!");
+      }
+    }
+    return {
+      title: isRelay ? "" : `Live 24/7 (${videoPaths.length} video • ${dests.length} nick)`,
+      source_mode: state.liveSourceMode,
+      video_paths: videoPaths,
+      source_live_url: srcUrl,
+      cookies_browser: document.getElementById("liveCookieSelect").value,
+      destinations: dests,
+      loop_forever: document.getElementById("liveLoopCheck").checked,
+      auto_reconnect: document.getElementById("liveReconnectCheck").checked,
+      resolution: document.getElementById("liveResSelect").value,
+      aspect_fill_mode: document.getElementById("liveAspectFillSelect").value,
+      bitrate_kbps: parseInt(document.getElementById("liveBitrateInput").value || "3200", 10),
+      mirror_flip: document.getElementById("liveMirrorCheck").checked,
+      blur_source_logo: document.getElementById("liveBlurSourceSelect").value,
+      live_color_preset: document.getElementById("liveColorSelect").value,
+      overlay_live_badge: document.getElementById("liveBadgeInput").value.trim(),
+      bottom_banner_text: document.getElementById("liveBannerInput").value.trim(),
+      live_logo_path: state.liveUploadedLogoPath || "",
+      live_logo_pos: document.getElementById("liveLogoPosSelect").value,
+      audio_vol: parseInt(document.getElementById("liveVolRange").value || "100", 10) / 100.0,
+      record_copy: document.getElementById("liveRecordCopyCheck").checked,
+    };
+  }
 
+  document.getElementById("startLiveBtn").addEventListener("click", async (e) => {
     const dests = [];
-    // 1. Include all checked Saved Nicks
     state.savedLiveNicks.forEach((acc) => {
       if (acc.enabled) {
         dests.push({
@@ -3110,7 +3221,6 @@
         });
       }
     });
-    // 2. Also include any quick inline keys checked
     if (document.getElementById("liveYtCheck").checked) {
       dests.push({ nickname: "YouTube Quick", platform: "youtube", server_url: "", stream_key: document.getElementById("liveYtKey").value.trim(), enabled: true });
     }
@@ -3125,48 +3235,52 @@
     }
 
     if (!dests.length) {
-      return alert("Chưa có Nick nào được chọn! Hãy lưu & tích chọn ít nhất 1 Nick ở mục (2), hoặc bấm nút '🧪 Test Thử Luồng Live Trên Máy' bên cạnh để kiểm tra ngay!");
+      return alert("Chưa có Nick nào được chọn! Hãy lưu & tích chọn ít nhất 1 Nick ở mục (2), hoặc bấm nút '🧪 Test Bắt Sóng & Phát Thử Trên Máy' bên cạnh để kiểm tra ngay!");
     }
 
-    const r = await fetch("/api/live/start", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        title: `Live 24/7 (${videoPaths.length} video • ${dests.length} nick)`,
-        video_paths: videoPaths,
-        destinations: dests,
-        loop_forever: document.getElementById("liveLoopCheck").checked,
-        auto_reconnect: document.getElementById("liveReconnectCheck").checked,
-        resolution: document.getElementById("liveResSelect").value,
-        bitrate_kbps: parseInt(document.getElementById("liveBitrateInput").value || "3200", 10),
-      }),
-    });
-    const d = await r.json();
-    if (!r.ok) return alert(parseApiError(d));
-    loadLiveSessions();
-    if (!state.livePollTimer) state.livePollTimer = setInterval(loadLiveSessions, 2000);
+    const btn = e.target;
+    btn.disabled = true;
+    try {
+      const payload = collectLiveRequestPayload(dests);
+      const r = await fetch("/api/live/start", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+      });
+      const d = await r.json();
+      if (!r.ok) throw new Error(parseApiError(d));
+      loadLiveSessions();
+      if (!state.livePollTimer) state.livePollTimer = setInterval(loadLiveSessions, 2000);
+    } catch (err) {
+      alert(err.message);
+    } finally {
+      btn.disabled = false;
+    }
   });
 
-  document.getElementById("testLocalLiveBtn").addEventListener("click", async () => {
-    const videoPaths = getSelectedLiveVideoPaths();
-    if (!videoPaths.length) return alert("Chưa có video nào trong kho để chạy thử luồng Live!");
-    const r = await fetch("/api/live/start", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        title: `Test Luồng Live Cục Bộ (${videoPaths.length} video)`,
-        video_paths: videoPaths,
-        destinations: [{ nickname: "Máy Cục Bộ (Test CBR 30fps)", platform: "test_local", enabled: true }],
-        loop_forever: document.getElementById("liveLoopCheck").checked,
-        auto_reconnect: true,
-        resolution: document.getElementById("liveResSelect").value,
-        bitrate_kbps: parseInt(document.getElementById("liveBitrateInput").value || "3200", 10),
-      }),
-    });
-    const d = await r.json();
-    if (!r.ok) return alert(parseApiError(d));
-    loadLiveSessions();
-    if (!state.livePollTimer) state.livePollTimer = setInterval(loadLiveSessions, 2000);
+  document.getElementById("testLocalLiveBtn").addEventListener("click", async (e) => {
+    const btn = e.target;
+    btn.disabled = true;
+    try {
+      // If in relay mode without URL entered yet, fall back cleanly if playlist videos exist, else prompt
+      if (state.liveSourceMode === "live_url_relay" && !document.getElementById("liveSourceUrlInput").value.trim()) {
+        return alert("Hãy dán 1 đường link Livestream đang phát trên YouTube / TikTok / Facebook vào ô số 1 để test bắt sóng & phát thử ngay trên máy!");
+      }
+      const payload = collectLiveRequestPayload([{ nickname: "Máy Cục Bộ (Test CBR 30fps)", platform: "test_local", enabled: true }]);
+      const r = await fetch("/api/live/start", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+      });
+      const d = await r.json();
+      if (!r.ok) throw new Error(parseApiError(d));
+      loadLiveSessions();
+      if (!state.livePollTimer) state.livePollTimer = setInterval(loadLiveSessions, 2000);
+    } catch (err) {
+      alert(err.message);
+    } finally {
+      btn.disabled = false;
+    }
   });
 
   async function loadLiveSessions() {
@@ -3179,19 +3293,34 @@
       const div = document.createElement("div");
       div.className = "live-badge-card";
       const isLive = s.status === "live" || s.status === "starting" || s.status === "reconnecting";
+      const monHtml =
+        isLive && s.monitor_url
+          ? `<img src="${s.monitor_url}?t=${Date.now()}" alt="Live Monitor" onerror="this.style.display='none'" style="width:100%;max-height:220px;object-fit:contain;border-radius:8px;background:#000;margin-top:8px;border:1px solid rgba(255,255,255,0.12);" />`
+          : "";
       div.innerHTML = `
         <div class="dl-card-top">
-          <strong>${isLive ? "🔴 ĐANG PHÁT LIVE" : "⏹️ ĐÃ DỪNG"} • ${s.active_platforms.join(" + ")}</strong>
+          <strong>${isLive ? "🔴 ĐANG TIẾP SÓNG / PHÁT LIVE" : "⏹️ ĐÃ DỪNG"} → ${s.active_platforms.join(" + ")}</strong>
           <span>⏱️ ${s.uptime_seconds}s • ${s.current_fps || ""} ${s.current_bitrate || ""}</span>
         </div>
-        <div class="small-note" style="margin-top:4px;color:#cbd5e1;">${(s.recent_logs || []).slice(-2).join(" | ") || s.error || ""}</div>
-        ${isLive ? `<button type="button" class="btn-ghost-sm" style="margin-top:8px;color:#fca5a5;">⏹️ Dừng Phát Trực Tiếp</button>` : ""}
+        <div class="small-note" style="color:#7dd3fc;margin-top:3px;">${s.source_label || s.title}</div>
+        ${monHtml}
+        <div class="small-note" style="margin-top:6px;color:#cbd5e1;">${(s.recent_logs || []).slice(-2).join(" | ") || s.error || ""}</div>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px;">
+          ${isLive ? `<button type="button" class="btn-ghost-sm stop-live-btn" style="color:#fca5a5;">⏹️ Dừng Phát Trực Tiếp</button>` : ""}
+          ${s.recorded_mp4_path ? `<button type="button" class="btn-probe open-rec-btn" style="padding:4px 10px;font-size:12px;">📂 Mở Bản Ghi MP4 Đã Lưu</button>` : ""}
+        </div>
       `;
       if (isLive) {
-        div.querySelector("button").addEventListener("click", async () => {
+        div.querySelector(".stop-live-btn").addEventListener("click", async () => {
           await fetch(`/api/live/${s.stream_id}/stop`, { method: "POST" });
-          loadLiveSessions();
+          setTimeout(() => {
+            loadLiveSessions();
+            refreshVaultData();
+          }, 900);
         });
+      }
+      if (s.recorded_mp4_path) {
+        div.querySelector(".open-rec-btn").addEventListener("click", () => revealPathInFinder(s.recorded_mp4_path));
       }
       box.appendChild(div);
     });
