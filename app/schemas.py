@@ -81,6 +81,11 @@ class RerenderRequest(BaseModel):
     options: JobOptions
 
 
+class UrlJobRequest(BaseModel):
+    url: str
+    options: JobOptions = JobOptions()
+
+
 class BatchUrlJobRequest(BaseModel):
     urls: list[str]
     options: JobOptions = JobOptions()

@@ -17,11 +17,32 @@ _MODEL_LOCK = threading.Lock()
 _MODEL_CACHE: dict[str, WhisperModel] = {}
 
 HALLUCINATION_PATTERNS = [
+    # Chinese Bilibili / YouTube training artifacts
     re.compile(r"字幕由.*提供"),
-    re.compile(r"Amara\.org", re.IGNORECASE),
     re.compile(r"请不吝点赞.*订阅"),
     re.compile(r"明镜与点点"),
-    re.compile(r"^[\s\.,!?;:，。！？；：、…—\-~]+$"),
+    re.compile(r"优优独播剧场"),
+    re.compile(r"谢谢观看|感谢观看"),
+    # Vietnamese YouTube subtitle spam hallucinations (famous Whisper bug on music/silence!)
+    re.compile(r"ghiền\s*mì\s*gõ", re.IGNORECASE),
+    re.compile(r"la\s*la\s*school", re.IGNORECASE),
+    re.compile(r"hãy\s*subscribe\s*cho\s*kênh", re.IGNORECASE),
+    re.compile(r"đừng\s*quên\s*đăng\s*ký\s*kênh", re.IGNORECASE),
+    re.compile(r" để không bỏ lỡ những video hấp dẫn", re.IGNORECASE),
+    re.compile(r"phụ đề được thực hiện bởi", re.IGNORECASE),
+    re.compile(r"cảm ơn các bạn đã theo dõi", re.IGNORECASE),
+    # Global English / Japanese / Korean / European Amara & YouTube hallucinations
+    re.compile(r"amara\.org", re.IGNORECASE),
+    re.compile(r"subtitles?\s+by\s+", re.IGNORECASE),
+    re.compile(r"captioned\s+by\s+", re.IGNORECASE),
+    re.compile(r"thanks?\s+for\s+watching", re.IGNORECASE),
+    re.compile(r"thank\s+you\s+for\s+watching", re.IGNORECASE),
+    re.compile(r"please\s+like\s+and\s+subscribe", re.IGNORECASE),
+    re.compile(r"ご視聴ありがとうございました"),
+    re.compile(r"チャンネル登録"),
+    re.compile(r"구독과\s*좋아요"),
+    re.compile(r"MBC\s*뉴스|SBS\s*뉴스|KBS\s*뉴스"),
+    re.compile(r"^[\s\.,!?;:，。！？；：、…—\-~♪♫♬]+$"),
 ]
 
 SPLIT_PUNCT = set("，。！？；,.!?;:")
@@ -42,13 +63,45 @@ def get_whisper_model(model_name: str) -> WhisperModel:
 
 
 def _is_hallucination(text: str) -> bool:
-    t = text.strip()
+    t = (text or "").strip()
     if not t:
         return True
     for pat in HALLUCINATION_PATTERNS:
         if pat.search(t):
             return True
+    # Detect extreme single-word or 2-word repetition loops (e.g. "cảm ơn cảm ơn cảm ơn cảm ơn...")
+    tokens = t.lower().split()
+    if len(tokens) >= 8 and len(set(tokens)) <= 2:
+        return True
     return False
+
+
+def _enhance_vocal_band_16k(waveform: np.ndarray, sr: int = 16000) -> np.ndarray:
+    """
+    Suppress heavy EDM/Remix sub-bass kick drums (<185 Hz) and hi-hats (>3950 Hz)
+    while boosting human vocal/speech formants (220 Hz – 3400 Hz) so Whisper & VAD hear singing/dialogue over loud music!
+    """
+    if waveform.size < sr // 2:
+        return waveform
+    spec = np.fft.rfft(waveform.astype(np.float32))
+    freqs = np.fft.rfftfreq(waveform.size, d=1.0 / sr)
+
+    gain = np.ones_like(freqs, dtype=np.float32)
+    gain[freqs < 120.0] = 0.04
+    low_slope = (freqs >= 120.0) & (freqs < 210.0)
+    gain[low_slope] = 0.04 + 0.96 * ((freqs[low_slope] - 120.0) / 90.0)
+
+    presence = (freqs >= 280.0) & (freqs <= 3400.0)
+    gain[presence] = 1.45
+
+    high_cut = freqs > 4100.0
+    gain[high_cut] = 0.15
+
+    filtered = np.fft.irfft(spec * gain, n=waveform.size).astype(np.float32)
+    peak = float(np.percentile(np.abs(filtered), 99.2)) if filtered.size else 0.0
+    if peak > 1e-4:
+        filtered = np.clip(filtered * (0.85 / peak), -1.0, 1.0)
+    return filtered
 
 
 def _split_words_into_chunks(words: list, max_dur: float = 6.8, max_chars: int = 38) -> list[dict]:
@@ -77,8 +130,7 @@ def _split_words_into_chunks(words: list, max_dur: float = 6.8, max_chars: int =
 
         ends_punct = bool(cur_text and cur_text[-1] in SPLIT_PUNCT)
 
-        # Ideal split at punctuation or clear speech pause (>0.38s) once segment has enough substance
-        if (ends_punct or next_gap >= 0.38) and (cur_dur >= 2.2 or len(cur_text) >= 14):
+        if (ends_punct or next_gap >= 0.38) and (cur_dur >= 2.0 or len(cur_text) >= 14):
             flush()
         elif cur_dur >= max_dur or len(cur_text) >= max_chars:
             flush()
@@ -87,51 +139,28 @@ def _split_words_into_chunks(words: list, max_dur: float = 6.8, max_chars: int =
     return chunks
 
 
-def transcribe_audio(
-    wav_16k_path: Path,
+def _collect_segments(
+    segments_gen,
+    detected_lang: str,
     total_duration: float,
-    model_name: str = "small",
-    source_lang: str = "zh",
-    progress_cb: Optional[Callable[[int, str], None]] = None,
-) -> tuple[list[SegmentItem], str]:
-    if progress_cb:
-        progress_cb(2, f"Đang khởi tạo mô hình Whisper ({model_name})...")
-
-    model = get_whisper_model(model_name)
-    lang_arg = None if source_lang == "auto" else source_lang
-
-    # Pass float32 16kHz mono waveform directly to avoid PyAV container version mismatches
-    audio_waveform, _ = sf.read(str(wav_16k_path), dtype="float32")
-    if audio_waveform.ndim > 1:
-        audio_waveform = np.mean(audio_waveform, axis=1, dtype=np.float32)
-
-    segments_gen, info = model.transcribe(
-        audio_waveform,
-        language=lang_arg,
-        beam_size=5,
-        vad_filter=True,
-        vad_parameters={
-            "min_silence_duration_ms": 380,
-            "speech_pad_ms": 180,
-        },
-        word_timestamps=True,
-        condition_on_previous_text=False,
-    )
-
-    detected_lang = getattr(info, "language", None) or (source_lang if source_lang != "auto" else "zh")
+    progress_cb: Optional[Callable[[int, str], None]],
+) -> list[dict]:
     is_cjk = detected_lang in ("zh", "ja", "ko")
     max_chars = 36 if is_cjk else 85
-
     raw_chunks: list[dict] = []
+
     for seg in segments_gen:
         text = (seg.text or "").strip()
         if _is_hallucination(text):
             continue
+        no_speech = float(getattr(seg, "no_speech_prob", 0.0) or 0.0)
+        avg_lp = float(getattr(seg, "avg_logprob", -0.3) or -0.3)
+        comp_ratio = float(getattr(seg, "compression_ratio", 1.0) or 1.0)
+        if comp_ratio > 2.65 or (no_speech > 0.78 and avg_lp < -0.95):
+            continue
 
         if seg.words and ((seg.end - seg.start) > 6.8 or len(text) > max_chars):
-            raw_chunks.extend(
-                _split_words_into_chunks(list(seg.words), max_dur=6.5, max_chars=max_chars)
-            )
+            raw_chunks.extend(_split_words_into_chunks(list(seg.words), max_dur=6.5, max_chars=max_chars))
         else:
             raw_chunks.append(
                 {
@@ -143,9 +172,104 @@ def transcribe_audio(
 
         if progress_cb and total_duration > 0:
             pct = min(98, max(5, int(float(seg.end) * 100 / total_duration)))
-            progress_cb(pct, f"Đang nhận diện giọng nói ({pct}%)...")
+            progress_cb(pct, f"Đang nhận diện lời thoại ({pct}%)...")
 
-    # Merge ultra-tiny adjacent fragments (<0.7s) if close together (<0.25s gap)
+    return raw_chunks
+
+
+def transcribe_audio(
+    wav_16k_path: Path,
+    total_duration: float,
+    model_name: str = "small",
+    source_lang: str = "auto",
+    progress_cb: Optional[Callable[[int, str], None]] = None,
+) -> tuple[list[SegmentItem], str]:
+    if progress_cb:
+        progress_cb(2, f"Đang khởi tạo mô hình Whisper ({model_name})...")
+
+    model = get_whisper_model(model_name)
+    lang_arg = None if source_lang == "auto" else source_lang
+
+    audio_waveform, _ = sf.read(str(wav_16k_path), dtype="float32")
+    if audio_waveform.ndim > 1:
+        audio_waveform = np.mean(audio_waveform, axis=1, dtype=np.float32)
+
+    # Pass 1: Tuned Silero VAD for normal speech / vlogs / tutorials / movies
+    segments_gen, info = model.transcribe(
+        audio_waveform,
+        language=lang_arg,
+        beam_size=5,
+        vad_filter=True,
+        vad_parameters={
+            "threshold": 0.30,
+            "min_speech_duration_ms": 200,
+            "min_silence_duration_ms": 340,
+            "speech_pad_ms": 240,
+        },
+        no_speech_threshold=0.62,
+        log_prob_threshold=-1.0,
+        word_timestamps=True,
+        condition_on_previous_text=False,
+    )
+
+    detected_lang = getattr(info, "language", None) or (source_lang if source_lang != "auto" else "vi")
+    raw_chunks = _collect_segments(segments_gen, detected_lang, total_duration, progress_cb)
+    covered_sec = sum(max(0.0, c["end"] - c["start"]) for c in raw_chunks)
+
+    # Pass 2: Automatic Vocal-Band Recovery when video has loud Remix/EDM/Music/SFX that masked VAD!
+    if total_duration >= 10.0 and (len(raw_chunks) <= 2 or covered_sec < total_duration * 0.28):
+        if progress_cb:
+            progress_cb(35, "Phát hiện nhạc nền lớn / ca khúc — Đang lọc dải tần giọng hát để bắt phụ đề chuẩn...")
+        vocal_wave = _enhance_vocal_band_16k(audio_waveform, 16000)
+
+        seg_gen2, info2 = model.transcribe(
+            vocal_wave,
+            language=lang_arg,
+            beam_size=5,
+            vad_filter=True,
+            vad_parameters={
+                "threshold": 0.16,
+                "min_speech_duration_ms": 180,
+                "min_silence_duration_ms": 220,
+                "speech_pad_ms": 300,
+            },
+            no_speech_threshold=0.68,
+            log_prob_threshold=-1.05,
+            word_timestamps=True,
+            condition_on_previous_text=False,
+        )
+        det2 = getattr(info2, "language", None) or detected_lang
+        chunks2 = _collect_segments(seg_gen2, det2, total_duration, progress_cb)
+        cov2 = sum(max(0.0, c["end"] - c["start"]) for c in chunks2)
+
+        if len(chunks2) > len(raw_chunks) or cov2 > covered_sec * 1.25:
+            raw_chunks = chunks2
+            covered_sec = cov2
+            detected_lang = det2
+
+        # Pass 3: Ultra-dense non-VAD fallback if music beat still suppressed Silero VAD
+        if len(raw_chunks) <= 1:
+            seg_gen3, info3 = model.transcribe(
+                vocal_wave,
+                language=lang_arg,
+                beam_size=5,
+                vad_filter=False,
+                no_speech_threshold=0.58,
+                log_prob_threshold=-0.95,
+                compression_ratio_threshold=2.4,
+                hallucination_silence_threshold=1.8,
+                word_timestamps=True,
+                condition_on_previous_text=False,
+            )
+            det3 = getattr(info3, "language", None) or detected_lang
+            chunks3 = _collect_segments(seg_gen3, det3, total_duration, progress_cb)
+            if len(chunks3) > len(raw_chunks):
+                raw_chunks = chunks3
+                detected_lang = det3
+
+    is_cjk = detected_lang in ("zh", "ja", "ko")
+    max_chars = 36 if is_cjk else 85
+
     merged: list[dict] = []
     for ch in raw_chunks:
         if (

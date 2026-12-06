@@ -172,8 +172,8 @@ def write_styled_ass(
     play_x = int(round(out_w * scale))
     play_y = int(round(out_h * scale))
 
-    vi_font_px = int(round(options.sub_font_size * 1.75))
-    orig_font_px = max(18, int(round(vi_font_px * 0.68)))
+    vi_font_px = int(round(options.sub_font_size * 1.95))
+    orig_font_px = max(20, int(round(vi_font_px * 0.68)))
 
     if options.target_aspect == "9:16_blur" and video_width > video_height:
         # Place subtitle cleanly right below the centered 16:9 frame on vertical 9:16 canvas!
@@ -194,7 +194,7 @@ WrapStyle: 0
 
 [V4+ Styles]
 Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding
-Style: MainSub,{font_name},{vi_font_px},{theme["primary"]},&H0000FFFF,{theme["outline"]},{theme["back"]},-1,0,0,0,100,100,0,0,{theme["border_style"]},2.8,1.2,2,{margin_lr},{margin_lr},{margin_v},1
+Style: MainSub,{font_name},{vi_font_px},{theme["primary"]},&H0000FFFF,{theme["outline"]},{theme["back"]},-1,0,0,0,100,100,0,0,{theme["border_style"]},3.2,1.5,2,{margin_lr},{margin_lr},{margin_v},1
 Style: Watermark,{font_name},26,&H50FFFFFF,&H50FFFFFF,&H70000000,&H00000000,-1,0,0,0,100,100,0,0,1,1.6,0.8,9,28,28,26,1
 
 [Events]
@@ -287,7 +287,7 @@ def _build_video_filter_complex(options: JobOptions, ass_file: Optional[Path]) -
         )
         cur = "[vreframe]"
 
-    # 5. Subtitles & Watermark via ASS
+    # 5. Subtitles & Watermark via ASS + guaranteed even dimensions for universal H.264 playback
     if ass_file is not None and (
         options.output_mode in ("sub_only", "dub_and_sub") or bool((options.watermark_text or "").strip())
     ):
@@ -296,10 +296,10 @@ def _build_video_filter_complex(options: JobOptions, ass_file: Optional[Path]) -
             if MAC_UNICODE_FONT_FILE.exists()
             else f"ass={ass_file.name}"
         )
-        chain.append(f"{cur}{ass_expr}[vout]")
+        chain.append(f"{cur}{ass_expr},scale=trunc(iw/2)*2:trunc(ih/2)*2[vout]")
         cur = "[vout]"
     else:
-        chain.append(f"{cur}null[vout]")
+        chain.append(f"{cur}scale=trunc(iw/2)*2:trunc(ih/2)*2[vout]")
 
     return ";".join(chain)
 
@@ -357,7 +357,7 @@ def render_final_video(
         else:
             cmd += ["-filter_complex", fc, "-map", "[vout]", "-map", "0:a?"]
 
-        cmd += ["-c:v", enc, "-pix_fmt", "yuv420p"]
+        cmd += ["-c:v", enc, "-pix_fmt", "yuv420p", "-tag:v", "avc1"]
         if enc == "h264_videotoolbox":
             cmd += ["-q:v", "68"]
         else:

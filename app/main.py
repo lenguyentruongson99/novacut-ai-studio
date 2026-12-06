@@ -68,11 +68,13 @@ from .schemas import (
     JobOptions,
     ProbeUrlRequest,
     RerenderRequest,
+    UrlJobRequest,
     VideoEditOptions,
 )
 from .storage_manager import (
     MEDIA_EXT_TYPES,
     choose_folder_via_finder,
+    copy_to_mac_downloads,
     get_output_root,
     list_vault_files,
     reveal_in_finder,
@@ -179,6 +181,17 @@ async def api_choose_folder():
 async def api_reveal_in_finder(req: RevealRequest):
     opened = await asyncio.to_thread(reveal_in_finder, req.path)
     return {"opened": opened}
+
+
+@app.post("/api/storage/save-to-downloads")
+async def api_save_to_mac_downloads(req: RevealRequest):
+    if not req.path:
+        raise HTTPException(status_code=400, detail="Thiếu đường dẫn tệp cần lưu về Downloads.")
+    try:
+        saved = await asyncio.to_thread(copy_to_mac_downloads, req.path, True)
+        return {"saved_path": saved}
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
 
 
 @app.post("/api/storage/upload")

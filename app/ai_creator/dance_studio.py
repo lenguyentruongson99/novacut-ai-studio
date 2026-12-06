@@ -631,21 +631,43 @@ async def create_female_dance_video(
             pose_paths.append(p1)
             preview_files.append(p1.name)
     else:
-        selected_poses = poses_list[:4]
+        selected_poses = poses_list[:2]
         if progress_cb:
-            progress_cb(20, f"AI đang tạo bộ {len(selected_poses)} động tác vũ đạo chân thực của nhân vật nữ...")
+            progress_cb(20, "AI đang tạo bộ động tác vũ đạo & góc máy MV chân thực của nhân vật nữ...")
 
-        def _gen_pose(item: tuple[int, str]) -> Path:
-            idx, pose_desc = item
-            out_p = proj_dir / f"pose_{idx + 1:02d}.jpg"
-            full_p = f"{identity}, {pose_desc}, consistent face and identical outfit"
-            return fetch_photorealistic_image(full_p, out_p, width, height, req.seed)
+        def _gen_two_poses() -> list[Path]:
+            p_a = fetch_photorealistic_image(
+                f"{identity}, {selected_poses[0]}, consistent face and identical outfit",
+                proj_dir / "pose_01.jpg",
+                width,
+                height,
+                req.seed,
+            )
+            p_b = fetch_photorealistic_image(
+                f"{identity}, {selected_poses[1]}, consistent face and identical outfit",
+                proj_dir / "pose_02.jpg",
+                width,
+                height,
+                req.seed + 1,
+            )
+            # Create multi-cam MV framing poses (Close-up beauty zoom & stage waist-up cut) from the real portraits!
+            img_a = Image.open(p_a).convert("RGB")
+            img_b = Image.open(p_b).convert("RGB")
+            w_a, h_a = img_a.size
+            closeup = img_a.crop((int(w_a * 0.11), int(h_a * 0.04), int(w_a * 0.89), int(h_a * 0.82))).resize(
+                (width, height), Image.Resampling.LANCZOS
+            )
+            p_c = proj_dir / "pose_03.jpg"
+            closeup.save(p_c, format="JPEG", quality=93)
 
-        def _run_pose_pool() -> list[Path]:
-            with ThreadPoolExecutor(max_workers=4) as pool:
-                return list(pool.map(_gen_pose, enumerate(selected_poses)))
+            med = img_b.crop((int(w_a * 0.07), int(h_a * 0.06), int(w_a * 0.93), int(h_a * 0.92))).resize(
+                (width, height), Image.Resampling.LANCZOS
+            )
+            p_d = proj_dir / "pose_04.jpg"
+            med.save(p_d, format="JPEG", quality=93)
+            return [p_a, p_c, p_b, p_d]
 
-        generated = await asyncio.to_thread(_run_pose_pool)
+        generated = await asyncio.to_thread(_gen_two_poses)
         for gp in generated:
             pose_paths.append(gp)
             preview_files.append(gp.name)

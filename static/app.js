@@ -51,6 +51,58 @@
     });
   }
 
+  function parseApiError(d, fallback = "Đã xảy ra lỗi xử lý.") {
+    if (!d) return fallback;
+    if (typeof d === "string") return d;
+    if (typeof d.detail === "string") return d.detail;
+    if (Array.isArray(d.detail)) {
+      return d.detail.map((it) => `${(it.loc || []).join(".")}: ${it.msg}`).join(" | ");
+    }
+    if (d.error) return String(d.error);
+    return fallback;
+  }
+
+  async function saveToMacDownloads(pathStr, btnEl = null) {
+    if (!pathStr) return alert("Chưa có đường dẫn tệp để lưu.");
+    const orig = btnEl ? btnEl.textContent : "";
+    if (btnEl) btnEl.textContent = "⏳ Đang lưu...";
+    try {
+      const r = await fetch("/api/storage/save-to-downloads", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ path: pathStr }),
+      });
+      const d = await r.json();
+      if (!r.ok) throw new Error(parseApiError(d));
+      if (btnEl) {
+        btnEl.textContent = "✓ Đã lưu vào Downloads!";
+        setTimeout(() => (btnEl.textContent = orig), 2000);
+      }
+    } catch (err) {
+      if (btnEl) btnEl.textContent = orig;
+      alert(err.message);
+    }
+  }
+
+  function sendVideoToTranslator(absPath, titleLabel) {
+    switchWorkspace("translator");
+    ["Url", "Batch", "File"].forEach((k) => {
+      document.getElementById(`tab${k}Btn`).classList.toggle("active", k === "File");
+      document.getElementById(`panel${k}`).classList.toggle("active", k === "File");
+    });
+    state.trInputTab = "file";
+    state.selectedFile = null;
+    setTimeout(() => {
+      if (absPath) trVaultVideoSelect.value = absPath;
+      const banner = document.getElementById("trSelectedBanner");
+      if (banner) {
+        banner.textContent = `✅ Đã nạp video: "${titleLabel}" — Hãy chọn Ngôn ngữ muốn dịch/sub ở mục (2) bên dưới rồi bấm "🚀 Bắt đầu Dịch, Lồng tiếng & Tự Lưu Vào Tệp"!`;
+        banner.classList.remove("hidden");
+      }
+      document.getElementById("ws-translator").scrollIntoView({ behavior: "smooth", block: "start" });
+    }, 120);
+  }
+
   chooseFolderBtn.addEventListener("click", async () => {
     chooseFolderBtn.disabled = true;
     try {
@@ -163,18 +215,21 @@
         <div class="dl-preview-media">${mediaHtml}</div>
         <div class="dl-btn-row">
           <button type="button" class="btn-ghost-sm v-reveal">📂 Finder</button>
-          <a class="btn-save-dl" href="${f.download_url}" download>⬇️ Tải File</a>
+          <button type="button" class="btn-save-dl v-mac-dl">💾 Lưu Downloads</button>
           ${
             f.media_type === "video"
-              ? `<button type="button" class="btn-send-tr v-edit">✂️ Edit/Xoá Logo</button>
+              ? `<button type="button" class="btn-send-tr v-tr">🎙️ Dịch / Sub</button>
+                 <button type="button" class="btn-send-tr v-edit">✂️ Edit/Xoá Logo</button>
                  <button type="button" class="btn-send-tr v-live">📡 Phát Live</button>`
-              : ""
+              : `<a class="btn-ghost-sm" href="${f.download_url}" download>⬇️ Tải</a>`
           }
         </div>
       `;
       card.querySelector(".dl-title").textContent = f.name;
       card.querySelector(".v-reveal").addEventListener("click", () => revealPathInFinder(f.abs_path));
+      card.querySelector(".v-mac-dl").addEventListener("click", (ev) => saveToMacDownloads(f.abs_path, ev.target));
       if (f.media_type === "video") {
+        card.querySelector(".v-tr").addEventListener("click", () => sendVideoToTranslator(f.abs_path, f.name));
         card.querySelector(".v-edit").addEventListener("click", () => {
           switchWorkspace("editor");
           setTimeout(() => {
@@ -249,7 +304,7 @@
         body: JSON.stringify({ url: firstUrl, cookies_browser: dlCookieSelect.value }),
       });
       const d = await r.json();
-      if (!r.ok) throw new Error(d.detail || "Không dò được link.");
+      if (!r.ok) throw new Error(parseApiError(d, "Không dò được link."));
       document.getElementById("probePreviewCard").classList.remove("hidden");
       const th = document.getElementById("probeThumb");
       th.src = d.thumbnail || "";
@@ -283,7 +338,7 @@
           clip_end: dlClipEndInput.value.trim(),
         }),
       });
-      if (!r.ok) throw new Error((await r.json()).detail || "Lỗi tải.");
+      if (!r.ok) throw new Error(parseApiError(await r.json(), "Lỗi tải."));
       dlUrlsInput.value = "";
       document.getElementById("probePreviewCard").classList.add("hidden");
       await loadDownloadsList();
@@ -334,12 +389,13 @@
                   : `<video controls preload="metadata" playsinline src="${it.stream_url}"></video>`
               }</div>
               <div class="dl-btn-row">
-                <a class="btn-save-dl" href="${it.download_url}" download>⬇️ Lưu File</a>
+                <button type="button" class="btn-save-dl dl-mac-save">💾 Lưu Về Downloads</button>
+                <a class="btn-ghost-sm" href="${it.download_url}" download>⬇️ Tải Trình Duyệt</a>
                 <button type="button" class="btn-ghost-sm dl-finder">📂 Finder</button>
                 ${
                   !it.is_audio_only
                     ? `<button type="button" class="btn-send-tr dl-to-edit">✂️ Xoá Logo</button>
-                       <button type="button" class="btn-send-tr dl-to-tr">🎙️ Dịch Ngay</button>`
+                       <button type="button" class="btn-send-tr dl-to-tr">🎙️ Dịch / Gắn Sub</button>`
                     : ""
                 }
               </div>`
@@ -349,6 +405,7 @@
       if (!isDone) {
         card.querySelector(".small-note").textContent = it.error || it.message;
       } else {
+        card.querySelector(".dl-mac-save").addEventListener("click", (ev) => saveToMacDownloads(it.saved_disk_path, ev.target));
         card.querySelector(".dl-finder").addEventListener("click", () => revealPathInFinder(it.saved_disk_path));
         if (!it.is_audio_only) {
           card.querySelector(".dl-to-edit").addEventListener("click", async () => {
@@ -358,14 +415,8 @@
             loadEditorPreviewFromStream(it.stream_url);
           });
           card.querySelector(".dl-to-tr").addEventListener("click", async () => {
-            switchWorkspace("translator");
-            const r2 = await fetch(`/api/downloader/${it.dl_id}/translate`, {
-              method: "POST",
-              headers: { "Content-Type": "application/json" },
-              body: JSON.stringify(collectTranslateOptions()),
-            });
-            const job = await r2.json();
-            if (r2.ok) watchTranslateJob(job.job_id);
+            await refreshVaultData();
+            sendVideoToTranslator(it.saved_disk_path, it.title || "Video đã tải");
           });
         }
       }
@@ -404,11 +455,45 @@
   const dropzone = document.getElementById("dropzone");
   const videoFileInput = document.getElementById("videoFileInput");
   dropzone.addEventListener("click", () => videoFileInput.click());
+  dropzone.addEventListener("dragover", (e) => {
+    e.preventDefault();
+    dropzone.style.borderColor = "#00aeec";
+  });
+  dropzone.addEventListener("dragleave", () => {
+    dropzone.style.borderColor = "";
+  });
+  dropzone.addEventListener("drop", (e) => {
+    e.preventDefault();
+    dropzone.style.borderColor = "";
+    if (e.dataTransfer?.files?.[0]) {
+      state.selectedFile = e.dataTransfer.files[0];
+      trVaultVideoSelect.value = "";
+      document.getElementById("dropzoneTitle").textContent = `Đã chọn: ${state.selectedFile.name}`;
+    }
+  });
   videoFileInput.addEventListener("change", () => {
     if (videoFileInput.files[0]) {
       state.selectedFile = videoFileInput.files[0];
+      trVaultVideoSelect.value = "";
       document.getElementById("dropzoneTitle").textContent = `Đã chọn: ${state.selectedFile.name}`;
     }
+  });
+  trVaultVideoSelect.addEventListener("change", () => {
+    if (trVaultVideoSelect.value) {
+      state.selectedFile = null;
+      document.getElementById("dropzoneTitle").textContent = "Kéo thả hoặc bấm chọn tệp Video từ máy";
+    }
+  });
+
+  document.getElementById("duckVolRange").addEventListener("input", (e) => {
+    document.getElementById("duckVolLabel").textContent = `${e.target.value}%`;
+  });
+  document.getElementById("speechRateRange").addEventListener("input", (e) => {
+    const v = parseInt(e.target.value, 10);
+    document.getElementById("speechRateLabel").textContent = `${v >= 0 ? "+" : ""}${v}%`;
+  });
+  document.getElementById("fontSizeRange").addEventListener("input", (e) => {
+    document.getElementById("fontSizeLabel").textContent = e.target.value;
   });
 
   document.querySelectorAll(".mode-card").forEach((c) => {
@@ -507,7 +592,7 @@
           body: JSON.stringify({ urls, options }),
         });
         const d = await r.json();
-        if (!r.ok) throw new Error(d.detail);
+        if (!r.ok) throw new Error(parseApiError(d));
         if (d.jobs && d.jobs[0]) watchTranslateJob(d.jobs[0].job_id);
         return;
       }
@@ -520,7 +605,7 @@
           body: JSON.stringify({ url, options }),
         });
         const d = await r.json();
-        if (!r.ok) throw new Error(d.detail);
+        if (!r.ok) throw new Error(parseApiError(d));
         watchTranslateJob(d.job_id);
       } else {
         const fd = new FormData();
@@ -529,7 +614,7 @@
         fd.append("options_json", JSON.stringify(options));
         const r = await fetch("/api/jobs/upload", { method: "POST", body: fd });
         const d = await r.json();
-        if (!r.ok) throw new Error(d.detail);
+        if (!r.ok) throw new Error(parseApiError(d));
         watchTranslateJob(d.job_id);
       }
     } catch (err) {
@@ -552,6 +637,13 @@
       document.getElementById("jobStepMessage").textContent = job.message;
       document.getElementById("jobPctText").textContent = `${job.progress}%`;
       document.getElementById("progressBarFill").style.width = `${job.progress}%`;
+
+      const stepOrder = ["download", "transcribe", "translate", "dub", "render", "done"];
+      const curStepIdx = stepOrder.indexOf(job.step || "download");
+      document.querySelectorAll(".pipeline-steps .p-step").forEach((el, idx) => {
+        el.classList.toggle("active", idx === curStepIdx);
+        el.classList.toggle("done", curStepIdx > idx || job.status === "completed");
+      });
 
       if (job.status === "completed") {
         clearInterval(state.pollTimer);
@@ -576,17 +668,60 @@
   function showCompletedTranslate(job) {
     document.getElementById("resultWorkspace").classList.remove("hidden");
     document.getElementById("resultVideoTitle").textContent = job.title;
+    const detBadge = document.getElementById("detectedLangBadge");
+    if (detBadge) {
+      const srcLg = (job.detected_language || "auto").toUpperCase();
+      const tgtLg = (job.options?.target_lang || "vi").toUpperCase();
+      detBadge.textContent = `✓ Đã lưu tệp • Gốc: ${srcLg} → Dịch: ${tgtLg} (${(job.segments || []).length} câu)`;
+    }
+
     const player = document.getElementById("resultVideoPlayer");
     player.innerHTML = "";
-    (job.subtitle_tracks || []).forEach((tr) => {
+    const hasHardSub = job.options?.output_mode !== "dub_only";
+
+    (job.subtitle_tracks || []).forEach((tr, idx) => {
       const tk = document.createElement("track");
       tk.kind = "subtitles";
       tk.label = tr.label;
       tk.srclang = tr.lang === "orig" ? "und" : tr.lang;
       tk.src = tr.vtt_url;
+      if (!hasHardSub && idx === 0) tk.default = true;
       player.appendChild(tk);
     });
     player.src = job.output_video_url;
+    document.getElementById("viewTranslatedBtn").classList.add("active");
+    document.getElementById("viewOriginalBtn").classList.remove("active");
+
+    // Live 1-click subtitle language switcher pills right under the video player!
+    const subBar = document.getElementById("liveSubTrackBar");
+    if (subBar) {
+      subBar.innerHTML = `<span class="small-note" style="align-self:center;margin-right:4px;">💬 Bật/Đổi Sub mềm trên trình phát:</span>`;
+      const offBtn = document.createElement("button");
+      offBtn.type = "button";
+      offBtn.className = `lang-chip ${hasHardSub ? "active" : ""}`;
+      offBtn.textContent = hasHardSub ? "🔒 Sub cứng mặc định" : "🚫 Tắt Sub";
+      offBtn.addEventListener("click", () => {
+        Array.from(player.textTracks).forEach((t) => (t.mode = "disabled"));
+        subBar.querySelectorAll(".lang-chip").forEach((b) => b.classList.remove("active"));
+        offBtn.classList.add("active");
+      });
+      subBar.appendChild(offBtn);
+
+      (job.subtitle_tracks || []).forEach((tr, idx) => {
+        const b = document.createElement("button");
+        b.type = "button";
+        b.className = `lang-chip ${!hasHardSub && idx === 0 ? "active" : ""}`;
+        b.textContent = tr.label;
+        b.addEventListener("click", () => {
+          Array.from(player.textTracks).forEach((t, ti) => {
+            t.mode = ti === idx ? "showing" : "disabled";
+          });
+          subBar.querySelectorAll(".lang-chip").forEach((x) => x.classList.remove("active"));
+          b.classList.add("active");
+        });
+        subBar.appendChild(b);
+      });
+    }
 
     const base = `/api/jobs/${job.job_id}/media`;
     document.getElementById("downloadVideoLink").href = `${base}/output.mp4?download=true`;
@@ -643,6 +778,37 @@
 
   document.getElementById("revealTranslatedBtn").addEventListener("click", () => {
     revealPathInFinder(state.activeJob?.saved_disk_path || null);
+  });
+  document.getElementById("saveTranslatedMacBtn").addEventListener("click", (ev) => {
+    saveToMacDownloads(state.activeJob?.saved_disk_path || null, ev.target);
+  });
+  document.getElementById("viewTranslatedBtn").addEventListener("click", () => {
+    if (!state.activeJob?.output_video_url) return;
+    const player = document.getElementById("resultVideoPlayer");
+    const t = player.currentTime || 0;
+    player.src = state.activeJob.output_video_url;
+    player.currentTime = t;
+    player.play().catch(() => {});
+    document.getElementById("viewTranslatedBtn").classList.add("active");
+    document.getElementById("viewOriginalBtn").classList.remove("active");
+  });
+  document.getElementById("viewOriginalBtn").addEventListener("click", () => {
+    if (!state.activeJob?.orig_video_url) return;
+    const player = document.getElementById("resultVideoPlayer");
+    const t = player.currentTime || 0;
+    player.src = state.activeJob.orig_video_url;
+    player.currentTime = t;
+    player.play().catch(() => {});
+    document.getElementById("viewOriginalBtn").classList.add("active");
+    document.getElementById("viewTranslatedBtn").classList.remove("active");
+  });
+  document.getElementById("copySocialBtn").addEventListener("click", async (ev) => {
+    const sp = state.activeJob?.social_pack;
+    if (!sp) return;
+    const txt = [...(sp.titles || []), "", sp.summary || "", "", sp.hashtags || ""].join("\n");
+    await navigator.clipboard.writeText(txt);
+    ev.target.textContent = "✓ Đã Copy!";
+    setTimeout(() => (ev.target.textContent = "📋 Copy"), 1400);
   });
 
   document.getElementById("rerenderBtn").addEventListener("click", async (e) => {
@@ -713,26 +879,55 @@
     }
   });
 
+  function getDisplayedVideoMetrics() {
+    const wrapRect = document.getElementById("edStageWrap").getBoundingClientRect();
+    const vRect = edPreviewVideo.getBoundingClientRect();
+    const vw = edPreviewVideo.videoWidth || 1280;
+    const vh = edPreviewVideo.videoHeight || 720;
+    const elemW = Math.max(20, vRect.width);
+    const elemH = Math.max(20, vRect.height);
+    const scale = Math.min(elemW / vw, elemH / vh);
+    const dispW = Math.max(20, Math.round(vw * scale));
+    const dispH = Math.max(20, Math.round(vh * scale));
+    const offsetLeft = Math.round((vRect.left - wrapRect.left) + (elemW - dispW) / 2);
+    const offsetTop = Math.round((vRect.top - wrapRect.top) + (elemH - dispH) / 2);
+    return { dispW, dispH, offsetLeft, offsetTop };
+  }
+
   function syncCanvasSize() {
-    const rect = edPreviewVideo.getBoundingClientRect();
-    edOverlayCanvas.width = Math.max(10, Math.round(rect.width));
-    edOverlayCanvas.height = Math.max(10, Math.round(rect.height - 42));
+    const { dispW, dispH, offsetLeft, offsetTop } = getDisplayedVideoMetrics();
+    edOverlayCanvas.style.left = `${offsetLeft}px`;
+    edOverlayCanvas.style.top = `${offsetTop}px`;
+    edOverlayCanvas.style.width = `${dispW}px`;
+    edOverlayCanvas.style.height = `${Math.max(16, dispH - 40)}px`;
+    edOverlayCanvas.width = dispW;
+    edOverlayCanvas.height = Math.max(16, dispH - 40);
     drawRegionsCanvas();
   }
   window.addEventListener("resize", syncCanvasSize);
   edPreviewVideo.addEventListener("loadedmetadata", syncCanvasSize);
 
+  function _normVideoPoint(clientX, clientY) {
+    const rect = edOverlayCanvas.getBoundingClientRect();
+    const fullVideoH = Math.max(1, rect.height + 40);
+    return {
+      x: Math.max(0, Math.min(1, (clientX - rect.left) / Math.max(1, rect.width))),
+      y: Math.max(0, Math.min(0.98, (clientY - rect.top) / fullVideoH)),
+    };
+  }
+
   function drawRegionsCanvas(tempRect = null) {
     const ctx = edOverlayCanvas.getContext("2d");
     const w = edOverlayCanvas.width;
     const h = edOverlayCanvas.height;
+    const fullH = h + 40;
     ctx.clearRect(0, 0, w, h);
 
     state.eraseRegions.forEach((r, idx) => {
       const rx = r.x * w;
-      const ry = r.y * h;
+      const ry = r.y * fullH;
       const rw = r.w * w;
-      const rh = r.h * h;
+      const rh = r.h * fullH;
       ctx.fillStyle = r.mode === "delogo" ? "rgba(251, 114, 153, 0.30)" : r.mode === "blur" ? "rgba(56, 189, 248, 0.30)" : "rgba(15, 23, 42, 0.85)";
       ctx.strokeStyle = "#fb7299";
       ctx.lineWidth = 2;
@@ -740,13 +935,13 @@
       ctx.strokeRect(rx, ry, rw, rh);
       ctx.fillStyle = "#fff";
       ctx.font = "bold 12px sans-serif";
-      ctx.fillText(`#${idx + 1} ${r.mode.toUpperCase()}`, rx + 5, ry + 15);
+      ctx.fillText(`#${idx + 1} ${r.mode.toUpperCase()}`, rx + 5, Math.min(h - 4, ry + 15));
     });
 
     if (tempRect) {
       ctx.strokeStyle = "#00aeec";
       ctx.lineWidth = 2;
-      ctx.strokeRect(tempRect.x * w, tempRect.y * h, tempRect.w * w, tempRect.h * h);
+      ctx.strokeRect(tempRect.x * w, tempRect.y * fullH, tempRect.w * w, tempRect.h * fullH);
     }
 
     edRegionsSummary.textContent = state.eraseRegions.length
@@ -756,39 +951,31 @@
 
   edOverlayCanvas.addEventListener("mousedown", (e) => {
     syncCanvasSize();
-    const rect = edOverlayCanvas.getBoundingClientRect();
     state.drawing = true;
-    state.drawStart = {
-      x: Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width)),
-      y: Math.max(0, Math.min(1, (e.clientY - rect.top) / rect.height)),
-    };
+    state.drawStart = _normVideoPoint(e.clientX, e.clientY);
   });
 
   edOverlayCanvas.addEventListener("mousemove", (e) => {
     if (!state.drawing || !state.drawStart) return;
-    const rect = edOverlayCanvas.getBoundingClientRect();
-    const cx = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
-    const cy = Math.max(0, Math.min(1, (e.clientY - rect.top) / rect.height));
+    const pt = _normVideoPoint(e.clientX, e.clientY);
     drawRegionsCanvas({
-      x: Math.min(state.drawStart.x, cx),
-      y: Math.min(state.drawStart.y, cy),
-      w: Math.abs(cx - state.drawStart.x),
-      h: Math.abs(cy - state.drawStart.y),
+      x: Math.min(state.drawStart.x, pt.x),
+      y: Math.min(state.drawStart.y, pt.y),
+      w: Math.abs(pt.x - state.drawStart.x),
+      h: Math.abs(pt.y - state.drawStart.y),
     });
   });
 
   window.addEventListener("mouseup", (e) => {
     if (!state.drawing || !state.drawStart) return;
     state.drawing = false;
-    const rect = edOverlayCanvas.getBoundingClientRect();
-    const cx = Math.max(0, Math.min(1, (e.clientX - rect.left) / Math.max(1, rect.width)));
-    const cy = Math.max(0, Math.min(1, (e.clientY - rect.top) / Math.max(1, rect.height)));
-    const w = Math.abs(cx - state.drawStart.x);
-    const h = Math.abs(cy - state.drawStart.y);
+    const pt = _normVideoPoint(e.clientX, e.clientY);
+    const w = Math.abs(pt.x - state.drawStart.x);
+    const h = Math.abs(pt.y - state.drawStart.y);
     if (w >= 0.02 && h >= 0.02 && state.eraseRegions.length < 6) {
       state.eraseRegions.push({
-        x: Math.min(state.drawStart.x, cx),
-        y: Math.min(state.drawStart.y, cy),
+        x: Math.min(state.drawStart.x, pt.x),
+        y: Math.min(state.drawStart.y, pt.y),
         w,
         h,
         mode: document.getElementById("edDrawModeSelect").value,
@@ -867,6 +1054,12 @@
 
       const tmr = setInterval(async () => {
         const pr = await fetch(`/api/editor/${j.edit_id}`);
+        if (!pr.ok) {
+          clearInterval(tmr);
+          btn.disabled = false;
+          document.getElementById("edStatusMsg").textContent = "Không tìm thấy tiến trình chỉnh sửa.";
+          return;
+        }
         const st = await pr.json();
         document.getElementById("edStatusMsg").textContent = st.message;
         if (st.status === "completed") {
@@ -878,6 +1071,9 @@
           const dl = document.getElementById("edDownloadBtn");
           dl.href = st.download_url;
           dl.classList.remove("hidden");
+          const sm = document.getElementById("edSaveMacBtn");
+          sm.classList.remove("hidden");
+          sm.onclick = (ev) => saveToMacDownloads(st.saved_disk_path, ev.target);
           const rev = document.getElementById("edRevealBtn");
           rev.classList.remove("hidden");
           rev.onclick = () => revealPathInFinder(st.saved_disk_path);
@@ -1119,6 +1315,7 @@
           thBtn.classList.add("hidden");
         }
         document.getElementById("aiRevealBtn").onclick = () => revealPathInFinder(j.saved_disk_path);
+        document.getElementById("aiSaveMacBtn").onclick = (ev) => saveToMacDownloads(j.saved_disk_path, ev.target);
         const gal = document.getElementById("aiGallery");
         gal.innerHTML = (j.preview_images || [])
           .map((u) => `<img src="${u}" style="width:100%;border-radius:10px;" />`)
@@ -1400,6 +1597,56 @@
   // ===========================================================================
   // INITIALIZE ALL CONFIGS
   // ===========================================================================
+  async function loadLatestBatchReadOnly() {
+    try {
+      const r = await fetch("/api/memory/batches");
+      if (!r.ok) return;
+      const batches = await r.json();
+      if (!batches.length) return;
+      const d = batches[0];
+      state.activeProfileId = d.profile_id || null;
+      state.lastBatchClips = d.clips || [];
+      state.aiScenes = (d.clips || []).map((cl) => ({
+        scene_number: cl.clip_number,
+        title: cl.clip_title,
+        speaker_role: cl.speaker_role || "narrator",
+        narration: cl.narration,
+        veo3_prompt: cl.veo3_prompt,
+        muse_prompt: cl.muse_prompt,
+        camera_motion: cl.camera_motion || "zoom_in",
+        duration_hint: cl.duration_seconds || 5.2,
+      }));
+      if (d.character_dna) {
+        document.getElementById("characterBibleInput").value = d.character_dna;
+      }
+      const box = document.getElementById("scenesContainer");
+      box.innerHTML = "";
+      state.lastBatchClips.forEach((cl, idx) => {
+        const card = document.createElement("div");
+        card.className = "dl-card";
+        card.innerHTML = `
+          <div class="dl-card-top">
+            <span class="dl-plat-tag">${cl.clip_title}</span>
+            <button type="button" class="btn-ghost-sm cp-one">📋 Copy Prompt</button>
+          </div>
+          <div class="small-note" style="color:#38bdf8;">🔗 Khớp đầu cảnh: ${(cl.entry_bridge || "").slice(0, 68)}...</div>
+          <label class="small-note">Lời dẫn / Thoại (${cl.speaker_role}):</label>
+          <textarea rows="2" class="ai-sc-narr" data-idx="${idx}"></textarea>
+          <label class="small-note">Prompt Khóa DNA Liền Mạch (Veo 3 / Muse / Kling):</label>
+          <textarea rows="3" class="ai-sc-veo" data-idx="${idx}"></textarea>
+          <div class="small-note" style="color:#34d399;">➡️ Khớp sang cảnh sau: ${(cl.exit_bridge || "").slice(0, 68)}...</div>
+        `;
+        card.querySelector(".ai-sc-narr").value = cl.narration;
+        card.querySelector(".ai-sc-veo").value = cl.veo3_prompt;
+        card.querySelector(".cp-one").addEventListener("click", async (ev) => {
+          await navigator.clipboard.writeText(card.querySelector(".ai-sc-veo").value);
+          ev.target.textContent = "✓ Đã Copy";
+          setTimeout(() => (ev.target.textContent = "📋 Copy Prompt"), 1200);
+        });
+        box.appendChild(card);
+      });
+    } catch (_) {}
+  }
   async function boot() {
     const r = await fetch("/api/config");
     const cfg = await r.json();
@@ -1465,7 +1712,7 @@
     await loadDownloadsList();
     await loadTranslateHistory();
     await loadMemoryProfiles();
-    await generateCreatorPrompts();
+    await loadLatestBatchReadOnly();
   }
 
   boot();

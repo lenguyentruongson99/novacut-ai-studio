@@ -275,7 +275,7 @@ def process_video_edit(
         fc.append(f"{v_cur}setpts={pts:.5f}*PTS{vn}")
         v_cur = vn
 
-    fc.append(f"{v_cur}format=yuv420p[vfinal]")
+    fc.append(f"{v_cur}scale=trunc(iw/2)*2:trunc(ih/2)*2,format=yuv420p[vfinal]")
 
     # 10. Audio Mixing (Original Speed/Volume + Optional Replacement/Background Music)
     has_out_audio = False
@@ -324,7 +324,7 @@ def process_video_edit(
     if has_out_audio:
         cmd += ["-map", "[afinal]", "-c:a", "aac", "-b:a", "192k", "-shortest"]
 
-    cmd += ["-c:v", enc]
+    cmd += ["-c:v", enc, "-pix_fmt", "yuv420p", "-tag:v", "avc1"]
     if enc == "h264_videotoolbox":
         cmd += ["-q:v", "72"]
     else:
@@ -342,6 +342,41 @@ def process_video_edit(
 class VideoEditorManager:
     def __init__(self) -> None:
         self.jobs: dict[str, EditJobStatus] = {}
+        self._load_existing()
+
+    def _save(self, job: EditJobStatus) -> None:
+        wdir = EDITS_DIR / job.edit_id
+        wdir.mkdir(parents=True, exist_ok=True)
+        (wdir / "edit.json").write_text(job.model_dump_json(indent=2), encoding="utf-8")
+
+    def _load_existing(self) -> None:
+        for d in sorted(EDITS_DIR.iterdir(), reverse=True)[:25]:
+            if not d.is_dir() or d.name.startswith("prep_"):
+                continue
+            jf = d / "edit.json"
+            ed_mp4 = d / "edited.mp4"
+            if jf.exists():
+                try:
+                    j = EditJobStatus.model_validate_json(jf.read_text(encoding="utf-8"))
+                    if j.status in ("queued", "running"):
+                        j.status = "failed"
+                        j.error = "Tiến trình bị gián đoạn khi khởi động lại máy chủ."
+                    self.jobs[j.edit_id] = j
+                    continue
+                except Exception:
+                    pass
+            if ed_mp4.exists() and ed_mp4.stat().st_size > 4096:
+                saved = save_to_output_folder(ed_mp4, "edited", f"Edited_{d.name}")
+                self.jobs[d.name] = EditJobStatus(
+                    edit_id=d.name,
+                    status="completed",
+                    progress=100,
+                    message=f"Hoàn tất chỉnh sửa & đã lưu vào thư mục: {saved.name}",
+                    title=f"Edited_{d.name}",
+                    output_url=f"/api/editor/{d.name}/edited.mp4?v={int(ed_mp4.stat().st_mtime)}",
+                    download_url=f"/api/editor/{d.name}/edited.mp4?download=true",
+                    saved_disk_path=str(saved),
+                )
 
     def get_job(self, edit_id: str) -> Optional[EditJobStatus]:
         return self.jobs.get(edit_id)
@@ -368,6 +403,7 @@ class VideoEditorManager:
             title=opts.title or source_video.stem,
         )
         self.jobs[edit_id] = job
+        self._save(job)
         asyncio.create_task(self._run(edit_id, wdir, source_video, opts, logo_path, bgm_path))
         return job
 
@@ -395,10 +431,12 @@ class VideoEditorManager:
             job.status = "completed"
             job.progress = 100
             job.message = f"Hoàn tất chỉnh sửa & đã lưu vào thư mục: {saved_disk.name}"
+            self._save(job)
         except Exception as exc:
             job.status = "failed"
             job.error = str(exc)
             job.message = f"Lỗi: {exc}"
+            self._save(job)
 
 
 editor_manager = VideoEditorManager()

@@ -8,6 +8,7 @@ import shutil
 import subprocess
 import time
 from typing import Literal, Optional
+import urllib.parse
 
 from .config import BASE_DIR, SETTINGS_FILE
 
@@ -94,6 +95,24 @@ def reveal_in_finder(target_path: Optional[str] = None) -> str:
     return str(root)
 
 
+def copy_to_mac_downloads(target_path: str, reveal: bool = True) -> str:
+    """Copy a saved/generated file directly into ~/Downloads on macOS and optionally highlight it in Finder."""
+    src = Path(target_path).expanduser().resolve()
+    if not src.exists() or not src.is_file():
+        raise FileNotFoundError(f"Không tìm thấy tệp để lưu: {target_path}")
+
+    dl_dir = Path.home() / "Downloads"
+    dl_dir.mkdir(parents=True, exist_ok=True)
+    dest = dl_dir / src.name
+    if dest.exists() and dest.resolve() != src.resolve():
+        dest = dl_dir / f"{src.stem}_{time.strftime('%H%M%S')}{src.suffix}"
+    if dest.resolve() != src.resolve():
+        shutil.copy2(src, dest)
+    if reveal:
+        subprocess.Popen(["open", "-R", str(dest)])
+    return str(dest)
+
+
 def sanitize_filename(name: str, max_len: int = 80) -> str:
     cleaned = re.sub(r'[<>:"/\\|?*\x00-\x1f]+', "_", (name or "file").strip())
     cleaned = re.sub(r"\s+", " ", cleaned).strip(" ._")
@@ -146,6 +165,7 @@ def list_vault_files(category: Optional[str] = None, media_type: Optional[str] =
                 continue
             st = f.stat()
             rel_from_root = f.relative_to(root).as_posix()
+            rel_quoted = urllib.parse.quote(rel_from_root, safe="/")
             items.append(
                 {
                     "name": f.name,
@@ -156,8 +176,8 @@ def list_vault_files(category: Optional[str] = None, media_type: Optional[str] =
                     "mtime": st.st_mtime,
                     "abs_path": str(f.resolve()),
                     "rel_path": rel_from_root,
-                    "stream_url": f"/api/storage/stream?rel={rel_from_root}",
-                    "download_url": f"/api/storage/stream?rel={rel_from_root}&download=true",
+                    "stream_url": f"/api/storage/stream?rel={rel_quoted}",
+                    "download_url": f"/api/storage/stream?rel={rel_quoted}&download=true",
                 }
             )
 

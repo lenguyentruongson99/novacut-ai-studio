@@ -138,6 +138,7 @@
         </div>
 
         <div class="tab-panel" id="panelFile">
+          <div id="trSelectedBanner" class="hidden" style="margin-bottom:10px;padding:10px 14px;border-radius:10px;background:rgba(16,185,129,0.16);border:1px solid rgba(16,185,129,0.42);color:#34d399;font-size:13.5px;font-weight:600;"></div>
           <div class="grid-2-gap">
             <div class="dropzone" id="dropzone">
               <input type="file" id="videoFileInput" accept="video/*" hidden />
@@ -238,8 +239,10 @@
             <div class="video-switch"><button type="button" class="switch-btn active" id="viewTranslatedBtn">✨ Bản Đã Dịch</button><button type="button" class="switch-btn" id="viewOriginalBtn">🎞️ Bản Gốc</button></div>
           </div>
           <div class="video-wrapper"><video id="resultVideoPlayer" controls playsinline crossorigin="anonymous"></video></div>
+          <div class="lang-chips" id="liveSubTrackBar" style="margin-top:10px;"></div>
           <div class="download-actions">
             <a class="btn-download-main" id="downloadVideoLink" href="#" download>⬇️ Tải Video (.MP4)</a>
+            <button type="button" class="btn-probe" id="saveTranslatedMacBtn">💾 Lưu Về Downloads Máy Mac</button>
             <button type="button" class="btn-ghost" id="revealTranslatedBtn">📂 Mở trong Finder</button>
             <a class="btn-download-sub" id="downloadBiSrtLink" href="#" download>📄 Sub Song ngữ (.SRT)</a>
           </div>
@@ -409,8 +412,9 @@
         <div class="card hidden" id="edResultBox" style="margin-top:16px;background:rgba(16,185,129,0.08);">
           <div class="history-header">
             <h3 id="edStatusMsg">Đang chỉnh sửa...</h3>
-            <div style="display:flex;gap:8px;">
-              <a class="btn-download-main hidden" id="edDownloadBtn" href="#" download>⬇️ Lưu File Về Máy</a>
+            <div style="display:flex;gap:8px;flex-wrap:wrap;">
+              <a class="btn-download-main hidden" id="edDownloadBtn" href="#" download>⬇️ Tải File</a>
+              <button type="button" class="btn-probe hidden" id="edSaveMacBtn">💾 Lưu Về Downloads Máy Mac</button>
               <button type="button" class="btn-ghost hidden" id="edRevealBtn">📂 Mở trong Finder</button>
             </div>
           </div>
@@ -639,6 +643,7 @@
           <video id="aiResVideo" controls playsinline style="width:100%;max-height:480px;border-radius:12px;background:#000;"></video>
           <div class="download-actions">
             <a class="btn-download-main" id="aiDlMp4" href="#" download>⬇️ Tải Video (.MP4)</a>
+            <button type="button" class="btn-probe" id="aiSaveMacBtn">💾 Lưu Về Downloads Máy Mac</button>
             <a class="btn-download-sub hidden" id="aiDlThumb" href="#" download>🖼️ Tải Ảnh Bìa Thumbnail</a>
             <button type="button" class="btn-ghost" id="aiRevealBtn">📂 Mở Tệp Trong Finder</button>
           </div>

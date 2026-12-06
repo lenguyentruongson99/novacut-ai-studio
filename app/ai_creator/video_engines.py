@@ -3,8 +3,10 @@ from __future__ import annotations
 import asyncio
 import base64
 import io
+import json
 import math
 import subprocess
+import threading
 import time
 import urllib.parse
 from pathlib import Path
@@ -108,6 +110,119 @@ def _compact_flux_prompt(prompt: str) -> str:
     return (t[:285].rsplit(" ", 1)[0] if len(t) > 285 else t) + ", 8k RAW photorealistic DSLR"
 
 
+_PROVIDER_COUNTER = 0
+_PROVIDER_LOCK = threading.Lock()
+_SCHNELL_LOCK = threading.Lock()
+_HYPER_LOCK = threading.Lock()
+_POLLINATIONS_LOCK = threading.Lock()
+
+
+def _try_gradio_flux_schnell(clean_prompt: str, req_w: int, req_h: int, seed: int, headers: dict) -> Optional[Image.Image]:
+    """Official Black Forest Labs FLUX.1-schnell public ZeroGPU Space (serialized per space to prevent concurrent rejection)."""
+    if not _SCHNELL_LOCK.acquire(blocking=False):
+        return None
+    try:
+        base = "https://black-forest-labs-flux-1-schnell.hf.space"
+        safe_seed = max(0, int(seed) % 2147483647)
+        with httpx.Client(timeout=28.0, follow_redirects=True, headers=headers) as c:
+            r = c.post(
+                f"{base}/gradio_api/call/infer",
+                json={"data": [clean_prompt, safe_seed, False, req_w, req_h, 4]},
+            )
+            if r.status_code != 200:
+                return None
+            ev_id = r.json().get("event_id")
+            if not ev_id:
+                return None
+            img_url = ""
+            with c.stream("GET", f"{base}/gradio_api/call/infer/{ev_id}") as s:
+                last_ev = ""
+                for line in s.iter_lines():
+                    if line.startswith("event:"):
+                        last_ev = line.split(":", 1)[1].strip()
+                    elif line.startswith("data:") and last_ev == "complete":
+                        arr = json.loads(line[5:].strip())
+                        if arr and isinstance(arr[0], dict):
+                            img_url = arr[0].get("url") or f"{base}/gradio_api/file={arr[0].get('path', '')}"
+                        break
+                    elif last_ev == "error":
+                        return None
+            if img_url:
+                ir = c.get(img_url)
+                if ir.status_code == 200 and len(ir.content) > 4000:
+                    return Image.open(io.BytesIO(ir.content)).convert("RGB")
+        return None
+    finally:
+        _SCHNELL_LOCK.release()
+
+
+def _try_gradio_hyper_flux(clean_prompt: str, req_w: int, req_h: int, seed: int, headers: dict) -> Optional[Image.Image]:
+    """ByteDance Hyper-FLUX 8-Steps Space (serialized per space)."""
+    if not _HYPER_LOCK.acquire(blocking=False):
+        return None
+    try:
+        base = "https://bytedance-hyper-flux-8steps-lora.hf.space"
+        safe_seed = max(0, int(seed) % 2147483647)
+        with httpx.Client(timeout=28.0, follow_redirects=True, headers=headers) as c:
+            r = c.post(
+                f"{base}/call/process_image",
+                json={"data": [req_h, req_w, 8, 3.5, clean_prompt, safe_seed]},
+            )
+            if r.status_code != 200:
+                return None
+            ev_id = r.json().get("event_id")
+            if not ev_id:
+                return None
+            file_path = ""
+            raw_url = ""
+            with c.stream("GET", f"{base}/call/process_image/{ev_id}") as s:
+                last_ev = ""
+                for line in s.iter_lines():
+                    if line.startswith("event:"):
+                        last_ev = line.split(":", 1)[1].strip()
+                    elif line.startswith("data:") and last_ev == "complete":
+                        arr = json.loads(line[5:].strip())
+                        if arr and isinstance(arr[0], dict):
+                            file_path = arr[0].get("path") or ""
+                            raw_url = arr[0].get("url") or ""
+                        break
+                    elif last_ev == "error":
+                        return None
+            for candidate in ([f"{base}/file={file_path}"] if file_path else []) + ([raw_url] if raw_url else []):
+                if not candidate:
+                    continue
+                ir = c.get(candidate)
+                if ir.status_code == 200 and len(ir.content) > 4000:
+                    return Image.open(io.BytesIO(ir.content)).convert("RGB")
+        return None
+    finally:
+        _HYPER_LOCK.release()
+
+
+def _try_pollinations_flux(clean_prompt: str, req_w: int, req_h: int, seed: int, headers: dict) -> Optional[Image.Image]:
+    import re as _re
+
+    with _POLLINATIONS_LOCK:
+        encoded = urllib.parse.quote(clean_prompt, safe="")
+        with httpx.Client(timeout=22.0, follow_redirects=True, headers=headers) as client:
+            for model_name in ("flux", "turbo"):
+                url = (
+                    f"https://image.pollinations.ai/prompt/{encoded}"
+                    f"?width={req_w}&height={req_h}&seed={seed}&model={model_name}&nologo=true"
+                )
+                resp = client.get(url)
+                if resp.status_code == 200 and len(resp.content) > 4000:
+                    return Image.open(io.BytesIO(resp.content)).convert("RGB")
+                if resp.status_code == 402 and model_name == "turbo":
+                    m = _re.search(r"Retry after (\d+)s", resp.text)
+                    wait_s = min(35, int(m.group(1)) + 1) if m else 12
+                    time.sleep(wait_s)
+                    resp2 = client.get(url)
+                    if resp2.status_code == 200 and len(resp2.content) > 4000:
+                        return Image.open(io.BytesIO(resp2.content)).convert("RGB")
+    return None
+
+
 def fetch_photorealistic_image(
     prompt: str,
     out_path: Path,
@@ -115,9 +230,9 @@ def fetch_photorealistic_image(
     height: int,
     seed: int = 42,
 ) -> Path:
-    """Generate photorealistic Flux image (100% free, no API key required) with fast timeout & automatic fallback."""
+    """Multi-provider 100% free photorealistic FLUX engine (FLUX.1-schnell, Hyper-FLUX & Pollinations Flux/Turbo)."""
+    global _PROVIDER_COUNTER
     clean_prompt = _compact_flux_prompt(prompt)
-    encoded = urllib.parse.quote(clean_prompt, safe="")
     req_w = 1024 if width >= height else 768
     req_h = 576 if width >= height else 1344
 
@@ -128,21 +243,25 @@ def fetch_photorealistic_image(
         )
     }
 
-    for attempt in range(2):
-        url = (
-            f"https://image.pollinations.ai/prompt/{encoded}"
-            f"?width={req_w}&height={req_h}&seed={seed + attempt}&model=flux&nologo=true"
-        )
+    with _PROVIDER_LOCK:
+        idx = _PROVIDER_COUNTER
+        _PROVIDER_COUNTER += 1
+
+    providers = (
+        [_try_gradio_flux_schnell, _try_gradio_hyper_flux, _try_pollinations_flux]
+        if idx % 2 == 0
+        else [_try_gradio_hyper_flux, _try_gradio_flux_schnell, _try_pollinations_flux]
+    )
+
+    for prov in providers:
         try:
-            with httpx.Client(timeout=15.0, follow_redirects=True) as client:
-                resp = client.get(url, headers=headers)
-                if resp.status_code == 200 and len(resp.content) > 4000:
-                    img = Image.open(io.BytesIO(resp.content))
-                    fitted = _fit_cover(img, width, height)
-                    fitted.save(out_path, format="JPEG", quality=93)
-                    return out_path
+            img = prov(clean_prompt, req_w, req_h, seed, headers)
+            if img is not None:
+                fitted = _fit_cover(img, width, height)
+                fitted.save(out_path, format="JPEG", quality=93)
+                return out_path
         except Exception:
-            time.sleep(0.6)
+            continue
 
     return _fallback_cinematic_artwork(out_path, width, height, seed)
 
@@ -180,6 +299,8 @@ def render_cinematic_motion_clip(
         enc,
         "-pix_fmt",
         "yuv420p",
+        "-tag:v",
+        "avc1",
     ]
     if enc == "h264_videotoolbox":
         cmd += ["-q:v", "70"]

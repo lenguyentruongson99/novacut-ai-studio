@@ -13,7 +13,7 @@ import httpx
 import yt_dlp
 
 from .config import ensure_ffmpeg
-from .media_utils import get_media_info
+from .media_utils import ensure_universal_h264_mp4, get_media_info
 from .schemas import CookieBrowserType, DownloadQualityType, ProbeUrlResponse, SegmentItem
 
 URL_PATTERN = re.compile(r"https?://[^\s<>\"'】）\]\)]+")
@@ -293,8 +293,11 @@ def _format_selector_for_quality(quality: DownloadQualityType) -> str:
     if quality in ("mp3_320", "wav_lossless"):
         return "bestaudio/best"
     if quality == "best_4k":
-        # Unlocks 4K 2160p / 2K 1440p / 1080p60 VP9/AV1/H.264 + best audio!
-        return "bestvideo[height<=2160]+bestaudio/best"
+        # Unlocks 4K 2160p / 2K 1440p / 1080p60; any AV1/VP9 stream is automatically GPU-converted to universal H.264 avc1!
+        return (
+            "bestvideo[height<=2160][vcodec^=avc1]+bestaudio[acodec^=mp4a]/"
+            "bestvideo[height<=2160]+bestaudio/best"
+        )
     if quality == "1080p":
         return (
             "bestvideo[height<=1080][vcodec^=avc1]+bestaudio[acodec^=mp4a]/"
@@ -306,7 +309,10 @@ def _format_selector_for_quality(quality: DownloadQualityType) -> str:
             "bestvideo[height<=720]+bestaudio/best[height<=720]/best"
         )
     # 480p
-    return "bestvideo[height<=480]+bestaudio/best[height<=480]/best"
+    return (
+        "bestvideo[height<=480][vcodec^=avc1]+bestaudio[acodec^=mp4a]/"
+        "bestvideo[height<=480]+bestaudio/best[height<=480]/best"
+    )
 
 
 def _download_stream_via_ffmpeg(
@@ -387,69 +393,9 @@ def _finalize_media_container(
         return out_wav
 
     out_mp4 = dest_dir / "media.mp4"
-    # Check audio codec; if Opus/Vorbis (common on 4K/2K YouTube) or non-MP4 container or trimming requested, remux video losslessly (-c:v copy) + AAC 256k audio!
-    probe = subprocess.run(
-        [ffprobe, "-v", "error", "-select_streams", "a:0", "-show_entries", "stream=codec_name", "-of", "default=nw=1:nk=1", str(raw_downloaded)],
-        stdout=subprocess.PIPE,
-        stderr=subprocess.PIPE,
-        text=True,
-    )
-    acodec = (probe.stdout or "").strip().lower()
-    needs_remux = has_trim or raw_downloaded.suffix.lower() != ".mp4" or (acodec and acodec != "aac")
-
-    if not needs_remux and raw_downloaded == out_mp4:
-        return out_mp4
-    if not needs_remux and raw_downloaded != out_mp4:
-        raw_downloaded.rename(out_mp4)
-        return out_mp4
-
-    tmp_mp4 = dest_dir / "media_remuxed.mp4"
-    cmd = [
-        ffmpeg,
-        "-y",
-        *trim_in,
-        "-i",
-        str(raw_downloaded),
-        *trim_out,
-        "-c:v",
-        "copy",
-        "-c:a",
-        "aac",
-        "-b:a",
-        "256k",
-        "-movflags",
-        "+faststart",
-        str(tmp_mp4),
-    ]
-    proc = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
-    if proc.returncode != 0:
-        # Rare codec container incompatibility (e.g. VP8 in MP4) -> fast hardware transcode
-        subprocess.run(
-            [
-                ffmpeg,
-                "-y",
-                *trim_in,
-                "-i",
-                str(raw_downloaded),
-                *trim_out,
-                "-c:v",
-                "h264_videotoolbox",
-                "-q:v",
-                "74",
-                "-c:a",
-                "aac",
-                "-b:a",
-                "256k",
-                "-movflags",
-                "+faststart",
-                str(tmp_mp4),
-            ],
-            check=True,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.PIPE,
-        )
-    raw_downloaded.unlink(missing_ok=True)
-    tmp_mp4.rename(out_mp4)
+    ensure_universal_h264_mp4(raw_downloaded, out_mp4, clip_start=clip_start, clip_end=clip_end)
+    if raw_downloaded.resolve() != out_mp4.resolve():
+        raw_downloaded.unlink(missing_ok=True)
     return out_mp4
 
 
@@ -579,8 +525,10 @@ def download_universal_media(
     if progress_cb:
         progress_cb(93, "Đang chuẩn hoá định dạng phát mượt trên mọi thiết bị...")
 
-    if raw_file.name in ("media.mp4", "media.mp3", "media.wav"):
+    if raw_file.name in ("media.mp3", "media.wav"):
         final_file = raw_file
+    elif raw_file.name == "media.mp4":
+        final_file = ensure_universal_h264_mp4(raw_file, dest_dir / "media.mp4")
     else:
         final_file = _finalize_media_container(
             raw_file,
