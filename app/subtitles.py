@@ -375,6 +375,10 @@ def render_final_video(
     progress_cb: Optional[Callable[[int, str], None]] = None,
 ) -> Path:
     ffmpeg, _ = ensure_ffmpeg()
+    job_dir = job_dir.resolve()
+    source_video = source_video.resolve()
+    if dubbed_wav is not None:
+        dubbed_wav = dubbed_wav.resolve()
     output_mp4 = job_dir / "output.mp4"
 
     use_dub_audio = options.output_mode in ("dub_only", "dub_and_sub") and dubbed_wav is not None
@@ -439,7 +443,7 @@ def render_final_video(
         if use_dub_audio and dubbed_wav is not None:
             cmd += ["-i", str(dubbed_wav)]
         if has_logo_img:
-            cmd += ["-i", str(Path(options.logo_path))]
+            cmd += ["-i", str(Path(options.logo_path).resolve())]
         if use_dub_audio and dubbed_wav is not None:
             cmd += ["-filter_complex", fc, "-map", "[vout]", "-map", "1:a:0"]
         else:
