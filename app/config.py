@@ -217,6 +217,14 @@ WHISPER_MODELS = [
 
 SUBTITLE_THEMES = [
     {
+        "id": "tiktok_yellow",
+        "name": "🟡 Vàng Đậm Viền Đen TikTok / Shorts Nổi Bật",
+        "primary": "&H0026EAFF",
+        "outline": "&H00101010",
+        "back": "&H80000000",
+        "border_style": 1,
+    },
+    {
         "id": "classic_white",
         "name": "⚪ Trắng Viền Đen Cổ Điển (Dễ đọc mọi nền)",
         "primary": "&H00FFFFFF",

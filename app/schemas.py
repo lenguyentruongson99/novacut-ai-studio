@@ -170,7 +170,23 @@ class VideoEditOptions(BaseModel):
     mirror_flip: bool = False
     vertical_flip: bool = False
     aspect_mode: Literal["original", "9:16_blur", "16:9_blur", "1:1_blur"] = "original"
-    color_preset: Literal["none", "vivid", "warm_film", "cool_cinema", "bw_noir", "sharpen_hd"] = "none"
+    color_preset: str = "none"
+
+    # Pro Fine-Grained Color Grading & Cinema FX
+    brightness: float = Field(default=0.0, ge=-0.45, le=0.45)
+    contrast: float = Field(default=1.0, ge=0.45, le=1.90)
+    saturation: float = Field(default=1.0, ge=0.0, le=2.50)  # 0.0 = Pure Black & White!
+    warmth: int = Field(default=0, ge=-50, le=50)             # <0 Cold Blue, >0 Golden Warm
+    sharpness: int = Field(default=0, ge=0, le=100)
+    vignette: bool = False
+    fade_in_out: bool = False
+    loudnorm: bool = False
+
+    # Custom Burned-in Subtitles / SRT inside Editor with Vertical Alignment
+    custom_srt_text: str = ""
+    sub_theme: str = "tiktok_yellow"
+    sub_font_size: int = Field(default=24, ge=14, le=46)
+    sub_position_pct: int = Field(default=12, ge=4, le=48)
 
     # Blur / Mosaic / Watermark removal regions (up to 15 interactive regions!)
     erase_regions: list[EraseRegion] = Field(default_factory=list)

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import json
 from pathlib import Path
 import re
 import subprocess
@@ -14,10 +15,55 @@ from .config import WORKSPACE_DIR, ensure_ffmpeg
 
 LIVE_DIR = WORKSPACE_DIR / "livestreams"
 LIVE_DIR.mkdir(parents=True, exist_ok=True)
+LIVE_ACCOUNTS_FILE = WORKSPACE_DIR / "live_accounts.json"
+
+
+class SavedLiveAccount(BaseModel):
+    account_id: str = ""
+    nickname: str = "Kênh Mới"
+    platform: Literal["youtube", "facebook", "tiktok", "custom"] = "youtube"
+    server_url: str = ""
+    stream_key: str = ""
+    enabled: bool = True
+
+
+def load_live_accounts() -> list[SavedLiveAccount]:
+    if not LIVE_ACCOUNTS_FILE.exists():
+        return []
+    try:
+        raw = json.loads(LIVE_ACCOUNTS_FILE.read_text(encoding="utf-8"))
+        return [SavedLiveAccount.model_validate(x) for x in raw]
+    except Exception:
+        return []
+
+
+def save_live_account(acc: SavedLiveAccount) -> list[SavedLiveAccount]:
+    items = load_live_accounts()
+    if not acc.account_id:
+        acc.account_id = f"nick-{int(time.time() * 1000)}-{uuid.uuid4().hex[:4]}"
+    if not acc.server_url and acc.platform in ("youtube", "facebook"):
+        acc.server_url = "rtmp://a.rtmp.youtube.com/live2" if acc.platform == "youtube" else "rtmps://live-api-s.facebook.com:443/rtmp"
+    replaced = False
+    for idx, it in enumerate(items):
+        if it.account_id == acc.account_id:
+            items[idx] = acc
+            replaced = True
+            break
+    if not replaced:
+        items.append(acc)
+    LIVE_ACCOUNTS_FILE.write_text(json.dumps([x.model_dump() for x in items], ensure_ascii=False, indent=2), encoding="utf-8")
+    return items
+
+
+def delete_live_account(account_id: str) -> list[SavedLiveAccount]:
+    items = [x for x in load_live_accounts() if x.account_id != account_id]
+    LIVE_ACCOUNTS_FILE.write_text(json.dumps([x.model_dump() for x in items], ensure_ascii=False, indent=2), encoding="utf-8")
+    return items
 
 
 class LiveDestination(BaseModel):
-    platform: Literal["youtube", "facebook", "tiktok", "custom"] = "youtube"
+    nickname: str = ""
+    platform: Literal["youtube", "facebook", "tiktok", "custom", "test_local"] = "youtube"
     server_url: str = ""
     stream_key: str = ""
     enabled: bool = True
@@ -59,17 +105,18 @@ DEFAULT_INGEST_URLS = {
 
 
 def resolve_rtmp_target(dest: LiveDestination) -> str:
+    if dest.platform == "test_local":
+        return "udp://127.0.0.1:19999?pkt_size=1316"
     base = (dest.server_url or DEFAULT_INGEST_URLS.get(dest.platform, "")).strip().rstrip("/")
     key = (dest.stream_key or "").strip().lstrip("/")
     if not base and key.startswith(("rtmp://", "rtmps://", "udp://", "tcp://")):
         return key
     if not base:
-        raise ValueError(f"Thiếu RTMP Server URL cho nền tảng {dest.platform}.")
+        raise ValueError(f"Thiếu RTMP Server URL cho nick/nền tảng {dest.nickname or dest.platform} (TikTok cần dán cả Server URL + Stream Key).")
     if not key:
-        # Allow full URL placed directly in server_url for local/custom testing
         if base.startswith(("rtmp://", "rtmps://", "udp://", "tcp://", "flv:")):
             return base
-        raise ValueError(f"Thiếu Stream Key cho nền tảng {dest.platform}.")
+        raise ValueError(f"Thiếu Mã Khoá Luồng (Stream Key) cho nick {dest.nickname or dest.platform}.")
     return f"{base}/{key}"
 
 
@@ -115,7 +162,7 @@ class LiveStreamManager:
         if not enabled_dests:
             raise ValueError("Hãy bật ít nhất 1 nền tảng phát trực tiếp (YouTube, Facebook, TikTok hoặc RTMP).")
 
-        targets = [(d.platform, resolve_rtmp_target(d)) for d in enabled_dests]
+        targets = [((d.nickname or d.platform), resolve_rtmp_target(d)) for d in enabled_dests]
 
         stream_id = f"live-{int(time.time())}-{uuid.uuid4().hex[:4]}"
         sdir = LIVE_DIR / stream_id

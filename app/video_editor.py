@@ -9,9 +9,9 @@ from typing import Callable, Optional
 
 import yt_dlp
 
-from .config import WORKSPACE_DIR, ensure_ffmpeg
+from .config import SUBTITLE_THEMES, SUBTITLE_THEME_MAP, WORKSPACE_DIR, ensure_ffmpeg
 from .downloader import _headers_for_url, _parse_timecode_to_sec, extract_url
-from .media_utils import ffmpeg_has_encoder, get_media_info, run_ffmpeg_with_progress
+from .media_utils import ffmpeg_has_encoder, get_media_info, run_cmd, run_ffmpeg_with_progress
 from .schemas import EditJobStatus, EraseRegion, LogoLayerItem, VideoEditOptions
 from .storage_manager import save_to_output_folder
 
@@ -55,14 +55,23 @@ def _write_editor_overlay_ass(
     brand_text: str,
     top_hook_banner: str,
     bottom_ticker_text: str,
+    custom_srt_text: str = "",
+    sub_theme_id: str = "tiktok_yellow",
+    sub_font_size: int = 24,
+    sub_pos_pct: int = 12,
+    expected_dur: float = 30.0,
 ) -> Optional[Path]:
-    if not any([brand_text.strip(), top_hook_banner.strip(), bottom_ticker_text.strip()]):
+    if not any([brand_text.strip(), top_hook_banner.strip(), bottom_ticker_text.strip(), custom_srt_text.strip()]):
         return None
 
     short_s = min(max(1, out_w), max(1, out_h))
     sc = 720.0 / short_s
     px, py = int(round(out_w * sc)), int(round(out_h * sc))
     font_name = "Arial Unicode MS" if MAC_UNICODE_FONT_FILE.exists() else "Arial"
+    theme = SUBTITLE_THEME_MAP.get(sub_theme_id) or SUBTITLE_THEMES[0]
+    sub_px = int(round(sub_font_size * 1.95))
+    sub_mv = int(py * max(0.04, min(0.48, sub_pos_pct / 100.0)))
+    sub_mlr = int(px * 0.06)
 
     header = f"""[Script Info]
 ScriptType: v4.00+
@@ -75,6 +84,7 @@ Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour,
 Style: BrandTag,{font_name},28,&H18FFFFFF,&H00FFFFFF,&H70000000,&H00000000,-1,0,0,0,100,100,0,0,1,2.0,1.0,9,30,30,28,1
 Style: TopHook,{font_name},40,&H0038EBFF,&H00FFFFFF,&H00121212,&HC8101420,-1,0,0,0,100,100,0,0,3,12.0,0.0,8,35,35,42,1
 Style: BotBanner,{font_name},28,&H00FFFFFF,&H00FFFFFF,&H00101010,&HB4101018,-1,0,0,0,100,100,0,0,3,8.0,0.0,2,25,25,22,1
+Style: CustomSub,{font_name},{sub_px},{theme["primary"]},&H0000FFFF,{theme["outline"]},{theme["back"]},-1,0,0,0,100,100,0,0,{theme["border_style"]},3.2,1.5,2,{sub_mlr},{sub_mlr},{sub_mv},1
 
 [Events]
 Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
@@ -87,8 +97,85 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
     if bottom_ticker_text.strip():
         ev.append(f"Dialogue: 3,0:00:00.00,9:59:59.00,BotBanner,,0,0,0,,  {_escape_ass(bottom_ticker_text.strip())}  ")
 
+    if custom_srt_text.strip():
+        ev.extend(_parse_srt_or_plain_to_ass_events(custom_srt_text.strip(), expected_dur))
+
     ass_path.write_text(header + "\n".join(ev) + "\n", encoding="utf-8")
     return ass_path
+
+
+def _fmt_ass_clock(sec: float) -> str:
+    sec = max(0.0, sec)
+    cs = int(round((sec - int(sec)) * 100))
+    tot = int(sec)
+    if cs >= 100:
+        cs -= 100
+        tot += 1
+    h, rem = divmod(tot, 3600)
+    m, s = divmod(rem, 60)
+    return f"{h}:{m:02d}:{s:02d}.{cs:02d}"
+
+
+def _parse_srt_ts_sec(ts: str) -> float:
+    ts = ts.strip().replace(",", ".")
+    parts = ts.split(":")
+    if len(parts) == 3:
+        return int(parts[0]) * 3600 + int(parts[1]) * 60 + float(parts[2])
+    if len(parts) == 2:
+        return int(parts[0]) * 60 + float(parts[1])
+    return float(parts[0])
+
+
+def _parse_srt_or_plain_to_ass_events(raw_sub: str, total_dur: float) -> list[str]:
+    import re
+
+    events: list[str] = []
+    if "-->" in raw_sub:
+        blocks = re.split(r"\r?\n\s*\r?\n", raw_sub)
+        for blk in blocks:
+            lines = [l.strip() for l in blk.splitlines() if l.strip()]
+            ts_line_idx = next((i for i, l in enumerate(lines) if "-->" in l), -1)
+            if ts_line_idx >= 0 and ts_line_idx + 1 < len(lines):
+                t_parts = lines[ts_line_idx].split("-->")
+                try:
+                    s0 = _parse_srt_ts_sec(t_parts[0])
+                    s1 = _parse_srt_ts_sec(t_parts[1].split()[0])
+                    txt = "\\N".join(_escape_ass(x) for x in lines[ts_line_idx + 1 :])
+                    if s1 > s0 and txt:
+                        events.append(f"Dialogue: 4,{_fmt_ass_clock(s0)},{_fmt_ass_clock(s1)},CustomSub,,0,0,0,,{txt}")
+                except Exception:
+                    continue
+        if events:
+            return events
+
+    # Plain lines -> auto-align evenly across video duration!
+    plain_lines = [l.strip() for l in raw_sub.splitlines() if l.strip()]
+    if not plain_lines:
+        return []
+    slot = max(0.8, total_dur / len(plain_lines))
+    for i, ln in enumerate(plain_lines):
+        s0 = i * slot
+        s1 = min(total_dur, (i + 1) * slot - 0.05)
+        events.append(f"Dialogue: 4,{_fmt_ass_clock(s0)},{_fmt_ass_clock(max(s0 + 0.3, s1))},CustomSub,,0,0,0,,{_escape_ass(ln)}")
+    return events
+
+
+def extract_snapshot_png(video_path: Path, timestamp_sec: float = 1.0) -> Path:
+    ffmpeg, _ = ensure_ffmpeg()
+    tmp_png = EDITS_DIR / f"snap_{int(time.time() * 1000)}.png"
+    run_cmd([ffmpeg, "-y", "-ss", f"{max(0.0, timestamp_sec):.3f}", "-i", str(video_path), "-frames:v", "1", str(tmp_png)])
+    saved = save_to_output_folder(tmp_png, "uploads", f"AnhChup_{video_path.stem}_{int(timestamp_sec)}s")
+    tmp_png.unlink(missing_ok=True)
+    return saved
+
+
+def extract_video_mp3(video_path: Path) -> Path:
+    ffmpeg, _ = ensure_ffmpeg()
+    tmp_mp3 = EDITS_DIR / f"audio_{int(time.time() * 1000)}.mp3"
+    run_cmd([ffmpeg, "-y", "-i", str(video_path), "-vn", "-c:a", "libmp3lame", "-b:a", "320k", str(tmp_mp3)])
+    saved = save_to_output_folder(tmp_mp3, "tts", f"NhacTach_{video_path.stem}")
+    tmp_mp3.unlink(missing_ok=True)
+    return saved
 
 
 def _clamp_box(reg: EraseRegion, frame_w: int, frame_h: int) -> tuple[int, int, int, int]:
@@ -117,10 +204,18 @@ def _has_any_visual_change(opts: VideoEditOptions, has_logos: bool) -> bool:
             opts.vertical_flip,
             opts.aspect_mode != "original",
             opts.color_preset != "none",
+            abs(opts.brightness) > 0.01,
+            abs(opts.contrast - 1.0) > 0.02,
+            abs(opts.saturation - 1.0) > 0.02,
+            opts.warmth != 0,
+            opts.sharpness > 0,
+            opts.vignette,
+            opts.fade_in_out,
             abs(opts.speed - 1.0) > 0.02,
             bool(opts.brand_text.strip()),
             bool(opts.top_hook_banner.strip()),
             bool(opts.bottom_ticker_text.strip()),
+            bool(opts.custom_srt_text.strip()),
         ]
     )
 
@@ -307,7 +402,50 @@ def process_video_edit(
         bgm_ss = ["-ss", f"{opts.bgm_offset_sec:.2f}"] if opts.bgm_offset_sec > 0 else []
         extra_inputs += ["-stream_loop", "-1", *bgm_ss, "-i", str(bgm_audio)]
 
-    # 4. Overlay all draggable Logo Layers in exact visual coordinate space!
+    # 4. Pro Color Presets + Fine-Grained Sliders FIRST so Brand Logos keep their true brand colors!
+    preset_filters = {
+        "bw_classic": "hue=s=0,eq=contrast=1.08:brightness=0.01",
+        "bw_noir": "hue=s=0,eq=contrast=1.32:brightness=-0.03",
+        "sepia_vintage": "colorchannelmixer=.393:.769:.189:0:.349:.686:.168:0:.272:.534:.131",
+        "vivid": "eq=saturation=1.26:contrast=1.08:brightness=0.01",
+        "warm_film": "eq=saturation=1.12:contrast=1.05,colorbalance=rs=0.08:gs=0.02:bs=-0.07",
+        "cool_cinema": "eq=saturation=1.12:contrast=1.08,colorbalance=rs=-0.06:bs=0.09",
+        "pastel_kr": "eq=saturation=0.94:contrast=0.97:brightness=0.04,colorbalance=rh=0.04:bh=0.03",
+        "cyberpunk": "eq=saturation=1.35:contrast=1.14,colorbalance=rm=0.08:bm=0.12:gm=-0.05",
+        "retro_90s": "eq=saturation=0.82:contrast=0.94:gamma=1.08,colorbalance=rs=0.05:gs=0.04:bs=-0.04",
+        "sharpen_hd": "unsharp=5:5:1.0:5:5:0.0",
+        "moody_dark": "eq=saturation=0.88:contrast=1.16:brightness=-0.06",
+    }
+    if opts.color_preset in preset_filters:
+        vn = _next_v()
+        fc.append(f"{v_cur}{preset_filters[opts.color_preset]}{vn}")
+        v_cur = vn
+
+    if abs(opts.brightness) > 0.01 or abs(opts.contrast - 1.0) > 0.02 or abs(opts.saturation - 1.0) > 0.02:
+        vn = _next_v()
+        fc.append(
+            f"{v_cur}eq=brightness={opts.brightness:.3f}:contrast={opts.contrast:.3f}:saturation={opts.saturation:.3f}{vn}"
+        )
+        v_cur = vn
+
+    if opts.warmth != 0:
+        w_val = opts.warmth / 250.0  # [-0.20 .. +0.20]
+        vn = _next_v()
+        fc.append(f"{v_cur}colorbalance=rs={w_val:.3f}:gs={w_val * 0.25:.3f}:bs={-w_val:.3f}{vn}")
+        v_cur = vn
+
+    if opts.sharpness > 0:
+        amt = round(opts.sharpness / 50.0, 2)
+        vn = _next_v()
+        fc.append(f"{v_cur}unsharp=5:5:{amt}:5:5:0.0{vn}")
+        v_cur = vn
+
+    if opts.vignette:
+        vn = _next_v()
+        fc.append(f"{v_cur}vignette=PI/4.5{vn}")
+        v_cur = vn
+
+    # 5. Overlay all draggable Logo Layers in exact visual coordinate space (preserving vibrant logo colors!)
     for inp_idx, lyr in logo_input_indices:
         lw = max(24, int(round(cur_w * lyr.scale_pct / 100.0)))
         px = max(0, min(cur_w - 8, int(round(lyr.x * cur_w))))
@@ -317,11 +455,11 @@ def process_video_edit(
         fc.append(
             f"[{inp_idx}:v]scale={lw}:-1,format=rgba,"
             f"colorchannelmixer=aa={lyr.opacity:.2f}{v_lg};"
-            f"{v_cur}{v_lg}overlay={px}:{py}{vn}"
+            f"{v_cur}{v_lg}overlay={px}:{py}:format=auto,format=yuv420p{vn}"
         )
         v_cur = vn
 
-    # 5. Top / Bottom percentage crop
+    # 6. Top / Bottom percentage crop
     if opts.crop_top_pct > 0 or opts.crop_bottom_pct > 0:
         keep_frac = max(0.40, 1.0 - (opts.crop_top_pct + opts.crop_bottom_pct) / 100.0)
         top_y = int(round(cur_h * opts.crop_top_pct / 100.0))
@@ -331,7 +469,7 @@ def process_video_edit(
         v_cur = vn
         cur_h = new_h
 
-    # 6. Aspect Ratio Reframe with Blurred Background
+    # 7. Aspect Ratio Reframe with Blurred Background
     if opts.aspect_mode != "original":
         if opts.aspect_mode == "9:16_blur":
             tw, th = 720, 1280
@@ -349,29 +487,7 @@ def process_video_edit(
         v_cur = vn
         cur_w, cur_h = tw, th
 
-    # 7. Color Filter & Sharpening
-    if opts.color_preset == "vivid":
-        vn = _next_v()
-        fc.append(f"{v_cur}eq=saturation=1.22:contrast=1.07:brightness=0.01{vn}")
-        v_cur = vn
-    elif opts.color_preset == "warm_film":
-        vn = _next_v()
-        fc.append(f"{v_cur}eq=saturation=1.10:contrast=1.05,colorbalance=rs=0.07:gs=0.02:bs=-0.06{vn}")
-        v_cur = vn
-    elif opts.color_preset == "cool_cinema":
-        vn = _next_v()
-        fc.append(f"{v_cur}eq=saturation=1.12:contrast=1.08,colorbalance=rs=-0.05:bs=0.08{vn}")
-        v_cur = vn
-    elif opts.color_preset == "bw_noir":
-        vn = _next_v()
-        fc.append(f"{v_cur}hue=s=0,eq=contrast=1.15{vn}")
-        v_cur = vn
-    elif opts.color_preset == "sharpen_hd":
-        vn = _next_v()
-        fc.append(f"{v_cur}unsharp=5:5:0.85:5:5:0.0{vn}")
-        v_cur = vn
-
-    # 8. Brand Text, Top Hook Banner & Bottom Ticker via Unicode ASS
+    # 8. Brand Text, Top Hook Banner, Bottom Ticker & Custom Aligned Subtitles via Unicode ASS
     ass_file = _write_editor_overlay_ass(
         work_dir / "edit_overlay.ass",
         cur_w,
@@ -379,6 +495,11 @@ def process_video_edit(
         opts.brand_text,
         opts.top_hook_banner,
         opts.bottom_ticker_text,
+        opts.custom_srt_text,
+        opts.sub_theme,
+        opts.sub_font_size,
+        opts.sub_position_pct,
+        trimmed_dur,
     )
     if ass_file is not None:
         ass_expr = (
@@ -390,21 +511,33 @@ def process_video_edit(
         fc.append(f"{v_cur}{ass_expr}{vn}")
         v_cur = vn
 
-    # 9. Playback Speed
+    # 9. Playback Speed & Optional Smooth Fade-In / Fade-Out
     if abs(opts.speed - 1.0) > 0.02:
         pts = 1.0 / opts.speed
         vn = _next_v()
         fc.append(f"{v_cur}setpts={pts:.5f}*PTS{vn}")
         v_cur = vn
 
+    if opts.fade_in_out and expected_out_dur > 2.0:
+        fd_dur = min(0.8, expected_out_dur * 0.15)
+        fo_st = max(0.2, expected_out_dur - fd_dur)
+        vn = _next_v()
+        fc.append(f"{v_cur}fade=t=in:st=0:d={fd_dur:.2f},fade=t=out:st={fo_st:.2f}:d={fd_dur:.2f}{vn}")
+        v_cur = vn
+
     fc.append(f"{v_cur}scale=trunc(iw/2)*2:trunc(ih/2)*2,format=yuv420p[vfinal]")
 
-    # 10. Audio Mixing / Music Replacement / Mute
+    # 10. Audio Mixing / Music Replacement / Mute / Loudnorm
     has_out_audio = False
+    a_tail = ",loudnorm=I=-16:TP=-1.5:LRA=11" if opts.loudnorm else ""
+    if opts.fade_in_out and expected_out_dur > 2.0:
+        fd_d = min(0.8, expected_out_dur * 0.15)
+        a_tail += f",afade=t=in:st=0:d={fd_d:.2f},afade=t=out:st={max(0.2, expected_out_dur - fd_d):.2f}:d={fd_d:.2f}"
+
     if opts.audio_mode == "mute":
         has_out_audio = False
     elif opts.audio_mode == "replace_music" and bgm_input_idx is not None:
-        fc.append(f"[{bgm_input_idx}:a]volume={opts.bgm_vol:.2f}[afinal]")
+        fc.append(f"[{bgm_input_idx}:a]volume={opts.bgm_vol:.2f}{a_tail}[afinal]")
         has_out_audio = True
     elif opts.audio_mode == "mix_music" and bgm_input_idx is not None and has_orig_audio:
         if abs(opts.speed - 1.0) > 0.02:
@@ -412,16 +545,16 @@ def process_video_edit(
         else:
             fc.append(f"[0:a]volume={opts.orig_audio_vol:.2f}[ao]")
         fc.append(f"[{bgm_input_idx}:a]volume={opts.bgm_vol:.2f}[abgm]")
-        fc.append("[ao][abgm]amix=inputs=2:duration=first:dropout_transition=2[afinal]")
+        fc.append(f"[ao][abgm]amix=inputs=2:duration=first:dropout_transition=2{a_tail}[afinal]")
         has_out_audio = True
     elif bgm_input_idx is not None and not has_orig_audio:
-        fc.append(f"[{bgm_input_idx}:a]volume={opts.bgm_vol:.2f}[afinal]")
+        fc.append(f"[{bgm_input_idx}:a]volume={opts.bgm_vol:.2f}{a_tail}[afinal]")
         has_out_audio = True
     elif has_orig_audio:
         if abs(opts.speed - 1.0) > 0.02:
-            fc.append(f"[0:a]atempo={opts.speed:.4f},volume={opts.orig_audio_vol:.2f}[afinal]")
+            fc.append(f"[0:a]atempo={opts.speed:.4f},volume={opts.orig_audio_vol:.2f}{a_tail}[afinal]")
         else:
-            fc.append(f"[0:a]volume={opts.orig_audio_vol:.2f}[afinal]")
+            fc.append(f"[0:a]volume={opts.orig_audio_vol:.2f}{a_tail}[afinal]")
         has_out_audio = True
 
     encoders = ["h264_videotoolbox", "libx264"] if ffmpeg_has_encoder("h264_videotoolbox") else ["libx264"]

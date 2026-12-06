@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>NovaCut AI Studio — Tải 4K • Dịch Đa Ngữ • Giọng Đọc TTS • Edit Logo & Làm Mờ • Tạo Phim AI</title>
-  <link rel="stylesheet" href="/style.css" />
+  <link rel="stylesheet" href="/style.css?v=6.2" />
 </head>
 <body>
   <div class="bg-glow bg-glow-pink"></div>
@@ -40,8 +40,8 @@
     <nav class="super-nav">
       <button type="button" class="ws-btn active" data-ws="downloader">⬇️ 1. Tải Video 4K/Web</button>
       <button type="button" class="ws-btn" data-ws="translator">🌐 2. Dịch & Gắn Sub</button>
-      <button type="button" class="ws-btn" data-ws="tts">🎙️ 3. Giọng Đọc AI TTS</button>
-      <button type="button" class="ws-btn" data-ws="editor">✂️ 4. Edit • Logo • Làm Mờ</button>
+      <button type="button" class="ws-btn" data-ws="tts">🎙️ 3. Đọc Vào Video & TTS</button>
+      <button type="button" class="ws-btn" data-ws="editor">✂️ 4. Edit • Logo • Mờ • Màu</button>
       <button type="button" class="ws-btn" data-ws="creator">🎬 5. Tạo Phim AI & Nữ Nhảy</button>
       <button type="button" class="ws-btn" data-ws="livepub">📡 6. Live 24/7 & Đăng Kênh</button>
       <button type="button" class="ws-btn" data-ws="vault">📂 7. Kho Tệp Máy Mac</button>
@@ -294,9 +294,156 @@
     </div>
 
     <!-- ======================================================================= -->
-    <!-- PHÒNG 3: PHÒNG THU GIỌNG ĐỌC AI TTS ĐA NGÔN NGỮ (TEXT-TO-SPEECH STUDIO) -->
+    <!-- PHÒNG 3: GỬI NỘI DUNG ĐỌC TRONG VIDEO + HIỆN SUB CĂN KHỚP & PHÒNG TTS    -->
     <!-- ======================================================================= -->
     <div id="ws-tts" class="ws-pane">
+      <div class="input-tabs" style="margin-bottom:14px;">
+        <button type="button" class="tab-btn active" id="ttsTabVideoBtn">🎬 Gửi Nội Dung → AI Tự Đọc Trong Video + Hiện Sub Căn Khớp</button>
+        <button type="button" class="tab-btn" id="ttsTabAudioBtn">🎙️ Phòng Thu Giọng Đọc TTS Thuần (Xuất MP3 / WAV / SRT)</button>
+      </div>
+
+      <!-- TAB 3A: GỬI NỘI DUNG -> ĐỌC LỒNG TRONG VIDEO + HIỆN SUB CĂN KHỚP -->
+      <div id="ttsPanelVideo">
+        <section class="card">
+          <div class="dl-hero-head">
+            <div>
+              <h2>🎬 Gửi Nội Dung Vào Video → AI Tự Đọc Lồng Tiếng + Hiện Sub & Tự Căn Chỉnh Khớp 100%</h2>
+              <p class="field-hint">Chọn bất kỳ video nào (hoặc dán link YouTube/TikTok), gõ nội dung kịch bản của bạn vào ô dưới — hệ thống tự động đọc lồng vào video, chia câu gắn Phụ đề nổi bật và tự co giãn/lặp khung hình khớp khít từng câu đọc!</p>
+            </div>
+          </div>
+
+          <div class="grid-2-gap" style="margin-top:12px;">
+            <div class="form-group">
+              <label class="field-label">1. Chọn Video từ Kho Tệp hoặc Tệp trên máy</label>
+              <select id="narVaultVideoSelect"><option value="">-- Chọn Video có sẵn trong Kho Tệp --</option></select>
+              <div style="display:flex;gap:8px;margin-top:6px;">
+                <input type="file" id="narVideoFileInput" accept="video/*" style="flex:1;" />
+                <button type="button" class="btn-ghost-sm" id="narPickBigFileBtn" style="white-space:nowrap;color:#6ee7b7;border-color:#34d399;">⚡ Tệp 10GB+ Mac</button>
+              </div>
+            </div>
+            <div class="form-group">
+              <label class="field-label">Hoặc dán trực tiếp Link Video (YouTube, TikTok, Bilibili, Web...)</label>
+              <input type="text" id="narVideoUrlInput" placeholder="https://www.youtube.com/watch?v=... (bỏ trống nếu đã chọn tệp bên trái)" />
+              <input type="text" id="narTitleInput" placeholder="Đặt tên Video xuất ra (tuỳ chọn)..." style="margin-top:6px;" />
+            </div>
+          </div>
+
+          <div class="form-group" style="margin-top:10px;">
+            <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:4px;flex-wrap:wrap;gap:6px;">
+              <label class="field-label" style="margin:0;">2. Nhập nội dung bạn muốn AI đọc & hiện Sub ngay trong Video (hỗ trợ `[Nữ]:` / `[Nam]:` hoặc nạp file `.TXT`/`.SRT`):</label>
+              <div style="display:flex;gap:6px;">
+                <button type="button" class="btn-ghost-sm" id="narSampleReviewBtn">✨ Mẫu Review / Thuyết minh</button>
+                <input type="file" id="narTxtFileInput" accept=".txt,.srt" hidden />
+                <button type="button" class="btn-ghost-sm" id="narLoadTxtBtn">📄 Nạp file .TXT/.SRT</button>
+              </div>
+            </div>
+            <textarea id="narScriptInput" rows="5" placeholder="Gõ nội dung thuyết minh, review phim, tóm tắt tin tức hoặc giới thiệu sản phẩm vào đây... Hệ thống sẽ tự đọc bằng giọng AI truyền cảm, tự tách câu hiện Sub đẹp mắt và căn chỉnh khớp thời lượng video!"></textarea>
+          </div>
+
+          <div class="quick-row-4" style="margin-top:12px;">
+            <div class="form-group"><label class="field-label">Ngôn ngữ đọc</label><select id="narLangSelect"></select></div>
+            <div class="form-group"><label class="field-label">Giọng đọc AI</label><select id="narVoiceSelect"></select></div>
+            <div class="form-group">
+              <label class="field-label">🎯 Tự động Căn chỉnh Video & Lời đọc</label>
+              <select id="narFitModeSelect">
+                <option value="auto_fit_video" selected>✨ Tự co giãn / lặp mượt Video vừa khít 100% bài đọc</option>
+                <option value="auto_fit_voice">⏱️ Giữ nguyên độ dài Video — Tự căn nhịp đọc vừa khít</option>
+                <option value="keep_video_at_offset">📍 Giữ nguyên Video & bắt đầu đọc từ đầu</option>
+              </select>
+            </div>
+            <div class="form-group">
+              <label class="field-label">Tốc độ đọc: <strong id="narRateLbl">+5%</strong></label>
+              <input type="range" id="narRateRange" min="-30" max="50" value="5" />
+            </div>
+          </div>
+
+          <div class="quick-row-4" style="margin-top:10px;">
+            <div class="form-group">
+              <label class="field-label">💬 Kiểu Phụ đề hiện trong Video</label>
+              <select id="narSubThemeSelect"></select>
+            </div>
+            <div class="form-group">
+              <label class="field-label">📐 Vị trí & Độ cao Sub (<strong id="narSubMarginLbl">14%</strong>)</label>
+              <div class="clip-range-pair">
+                <select id="narSubPosSelect">
+                  <option value="lower_third" selected>Phần ba dưới (TikTok/Reels)</option>
+                  <option value="bottom">Sát đáy chuẩn Phim</option>
+                  <option value="center">Chính giữa màn hình</option>
+                </select>
+                <input type="range" id="narSubMarginRange" min="5" max="45" value="14" title="Kéo chỉnh độ cao chữ Sub" />
+              </div>
+            </div>
+            <div class="form-group">
+              <label class="field-label">Cỡ chữ Sub: <strong id="narSubSizeLbl">24</strong></label>
+              <input type="range" id="narSubSizeRange" min="16" max="42" value="24" />
+            </div>
+            <div class="form-group">
+              <label class="field-label">🔊 Xử lý Tiếng gốc / Nhạc nền</label>
+              <select id="narAudioModeSelect">
+                <option value="duck" selected>🔉 Hạ nhỏ tiếng gốc làm nền (16%)</option>
+                <option value="mute_orig">🔇 Tắt hẳn tiếng gốc (Chỉ giọng đọc)</option>
+                <option value="bgm_warm">🎹 Thay bằng Nhạc nền Piano ấm</option>
+                <option value="bgm_cinematic">🎬 Thay bằng Nhạc nền Điện ảnh</option>
+                <option value="bgm_upbeat">✨ Thay bằng Nhạc nền Vlog vui tươi</option>
+              </select>
+            </div>
+          </div>
+
+          <div class="grid-2-gap" style="margin-top:10px;">
+            <div class="form-group">
+              <label class="field-label">🎨 Chỉnh Màu Video (Đen trắng, Điện ảnh, Nắng ấm...)</label>
+              <select id="narColorSelect">
+                <option value="none" selected>🎞️ Màu gốc trung thực</option>
+                <option value="bw_classic">🖤 Đen Trắng Cổ Điển (Classic B&W)</option>
+                <option value="bw_noir">🎬 Đen Trắng Tương Phản Cao (Noir B&W)</option>
+                <option value="sepia_vintage">📜 Nâu Hoài Cổ (Sepia Vintage)</option>
+                <option value="vivid">🌈 Rực Rỡ Sống Động (Vivid HDR)</option>
+                <option value="warm_film">🌅 Nắng Vàng Hoàng Hôn (Kodak Warm)</option>
+                <option value="cool_cinema">❄️ Điện Ảnh Lạnh (Cool Cinema)</option>
+                <option value="pastel_kr">🌸 Trong Trẻo Hàn Quốc (Soft Pastel)</option>
+                <option value="cyberpunk">🌃 Cyberpunk Đêm Neon</option>
+                <option value="sharpen_hd">💎 Tăng Nét Sắc Căng HD</option>
+              </select>
+            </div>
+            <div class="form-group">
+              <label class="field-label">📱 Đổi Tỷ lệ Khung hình & Chế độ Sub</label>
+              <div class="clip-range-pair">
+                <select id="narAspectSelect">
+                  <option value="original">Giữ nguyên tỷ lệ gốc</option>
+                  <option value="9:16_blur">Dọc 9:16 TikTok / Shorts</option>
+                  <option value="16:9_blur">Ngang 16:9 YouTube</option>
+                </select>
+                <label class="check-item"><input type="checkbox" id="narBurnSubCheck" checked /><span>Hiện Sub cứng trong Video</span></label>
+              </div>
+            </div>
+          </div>
+
+          <button type="button" class="btn-primary" id="startNarratorBtn" style="margin-top:14px;">
+            🎬 AI Tự Đọc Nội Dung Trong Video + Hiện Sub Căn Chỉnh Khớp & Xuất MP4 Ngay
+          </button>
+        </section>
+
+        <section class="card hidden" id="narResultCard" style="margin-top:18px;">
+          <div class="progress-header">
+            <div><h3 id="narJobTitle">Đang xử lý...</h3><p id="narJobMsg" class="progress-msg"></p></div>
+            <div class="progress-pct" id="narJobPct">0%</div>
+          </div>
+          <div class="progress-bar-track"><div class="progress-bar-fill" id="narJobFill" style="width:0%"></div></div>
+          <div id="narCompletedArea" class="hidden" style="margin-top:14px;">
+            <video id="narResVideo" controls playsinline style="width:100%;max-height:480px;border-radius:12px;background:#000;"></video>
+            <div class="download-actions" style="margin-top:12px;">
+              <a class="btn-download-main" id="narDlMp4" href="#" download>⬇️ Tải Video Đã Đọc + Sub (.MP4)</a>
+              <a class="btn-download-sub" id="narDlSrt" href="#" download>📄 Tải Tệp Phụ Đề (.SRT)</a>
+              <button type="button" class="btn-probe" id="narSaveMacBtn">💾 Lưu Về Downloads Máy Mac</button>
+              <button type="button" class="btn-ghost" id="narRevealBtn">📂 Mở Finder</button>
+              <button type="button" class="btn-send-tr" id="narSendEditBtn">✂️ Đưa Sang Phòng Edit Gắn Thêm Logo / Làm Mờ</button>
+            </div>
+          </div>
+        </section>
+      </div>
+
+      <!-- TAB 3B: PHÒNG THU GIỌNG ĐỌC TTS THUẦN -->
+      <div id="ttsPanelAudio" class="hidden">
       <section class="card">
         <div class="dl-hero-head">
           <div>
@@ -399,6 +546,7 @@
         <div class="history-header"><h3>🕒 Lịch sử thu âm Giọng Đọc TTS</h3><button type="button" class="btn-ghost-sm" id="refreshTtsBtn">Làm mới</button></div>
         <div class="history-list" id="ttsHistoryList"></div>
       </section>
+      </div>
     </div>
 
     <!-- ======================================================================= -->
@@ -461,6 +609,11 @@
               <button type="button" class="btn-ghost-sm" id="edPresetBotSubBtn">+ Dải chữ đáy</button>
               <button type="button" class="btn-ghost-sm" id="edDeleteSelectedBtn" style="color:#fda4af;">🗑️ Xoá mục đang chọn</button>
               <button type="button" class="btn-ghost-sm" id="edClearRegionsBtn" style="color:#fca5a5;">🧹 Xoá hết vùng mờ</button>
+            </div>
+            <div style="display:flex;gap:7px;flex-wrap:wrap;margin-top:8px;">
+              <button type="button" class="btn-probe" id="edSnapFrameBtn" style="padding:6px 11px;font-size:12px;">📸 Chụp Ảnh Khung Hình Hiện Tại (.PNG)</button>
+              <button type="button" class="btn-probe" id="edExtractMp3Btn" style="padding:6px 11px;font-size:12px;">🎵 Tách Riêng Nhạc MP3 320kbps</button>
+              <button type="button" class="btn-send-tr" id="edGoNarrateBtn" style="padding:6px 11px;font-size:12px;">🎬 Gửi Nội Dung Đọc & Hiện Sub Cho Video Này</button>
             </div>
             <div class="small-note" id="edRegionsSummary" style="margin-top:4px;">💡 Mẹo: Kéo chuột trên mặt video để làm mờ chỗ không thích, hoặc bấm vào bất kỳ Logo / Khung mờ nào đã vẽ để kéo sang chỗ khác, chỉnh cỡ hoặc bấm Delete xoá đi!</div>
 
@@ -560,17 +713,68 @@
                   </select>
                 </div>
                 <div class="form-group" style="grid-column:1/-1;">
-                  <label class="field-label">🎨 Bộ Lọc Màu & Tăng Nét HD</label>
+                  <div style="display:flex;justify-content:space-between;align-items:center;">
+                    <label class="field-label">🎨 Bộ Màu Điện Ảnh & Đen Trắng (Xem trước trực tiếp trên Video!)</label>
+                    <button type="button" class="btn-ghost-sm" id="edResetColorBtn">🔄 Về màu gốc</button>
+                  </div>
                   <select id="edColorSelect">
-                    <option value="none">Màu gốc trung thực</option>
-                    <option value="vivid">Rực rỡ Sống động</option>
-                    <option value="warm_film">Phim nhựa Ấm áp</option>
-                    <option value="cool_cinema">Điện ảnh Lạnh</option>
-                    <option value="sharpen_hd">Tăng Nét Sắc Căng HD</option>
-                    <option value="bw_noir">Đen Trắng Nghệ Thuật</option>
+                    <option value="none">🎞️ Màu gốc trung thực</option>
+                    <option value="bw_classic">🖤 Đen Trắng Cổ Điển (Classic B&W)</option>
+                    <option value="bw_noir">🎬 Đen Trắng Tương Phản Cao (Noir Cinema B&W)</option>
+                    <option value="sepia_vintage">📜 Nâu Hoài Cổ (Sepia Vintage 1980s)</option>
+                    <option value="vivid">🌈 Rực Rỡ Sống Động (Vivid HDR)</option>
+                    <option value="warm_film">🌅 Phim Nhựa Nắng Ấm (Kodak Warm)</option>
+                    <option value="cool_cinema">❄️ Điện Ảnh Lạnh (Cool Blue)</option>
+                    <option value="pastel_kr">🌸 Trong Trẻo Hàn Quốc (Soft Pastel)</option>
+                    <option value="cyberpunk">🌃 Cyberpunk Đêm Neon</option>
+                    <option value="retro_90s">📼 Phim Nhựa Retro 90s</option>
+                    <option value="sharpen_hd">💎 Tăng Nét Sắc Căng 4K</option>
+                    <option value="moody_dark">🌙 Đêm Trầm Dịu Mắt (Moody)</option>
                   </select>
                 </div>
+                <div class="form-group">
+                  <label class="field-label">☀️ Độ sáng: <strong id="edBrightLbl">0%</strong></label>
+                  <input type="range" id="edBrightRange" min="-40" max="40" value="0" />
+                </div>
+                <div class="form-group">
+                  <label class="field-label">🌗 Tương phản: <strong id="edContrastLbl">100%</strong></label>
+                  <input type="range" id="edContrastRange" min="50" max="180" value="100" />
+                </div>
+                <div class="form-group">
+                  <label class="field-label">🎨 Độ rực màu (0% = Đen Trắng): <strong id="edSatLbl">100%</strong></label>
+                  <input type="range" id="edSatRange" min="0" max="220" value="100" />
+                </div>
+                <div class="form-group">
+                  <label class="field-label">🌡️ Tông Lạnh ↔ Ấm: <strong id="edWarmthLbl">0</strong></label>
+                  <input type="range" id="edWarmthRange" min="-50" max="50" value="0" />
+                </div>
+                <div class="form-group">
+                  <label class="field-label">🔪 Độ sắc nét HD: <strong id="edSharpLbl">0%</strong></label>
+                  <input type="range" id="edSharpRange" min="0" max="100" value="0" />
+                </div>
+                <div class="form-group checkbox-stack" style="justify-content:center;">
+                  <label class="check-item"><input type="checkbox" id="edVignetteCheck" /><span>🕶️ Viền tối điện ảnh (Vignette)</span></label>
+                  <label class="check-item"><input type="checkbox" id="edFadeCheck" /><span>✨ Mượt đầu & cuối (Fade In/Out)</span></label>
+                  <label class="check-item"><input type="checkbox" id="edLoudnormCheck" /><span>📢 Chuẩn hoá âm lượng đều to rõ</span></label>
+                </div>
               </div>
+
+              <details class="advanced-panel" style="margin-top:10px;">
+                <summary>💬 Gắn thêm Phụ đề tự gõ / tệp .SRT & căn chỉnh độ cao Sub trực tiếp</summary>
+                <div style="margin-top:8px;">
+                  <textarea id="edCustomSrtInput" rows="3" placeholder="Dán nội dung tệp .SRT hoặc gõ từng dòng chữ (mỗi dòng 1 câu, hệ thống sẽ tự chia đều khớp thời lượng video)..."></textarea>
+                  <div class="grid-2-gap" style="margin-top:6px;">
+                    <div class="form-group">
+                      <label class="field-label">Độ cao Sub từ đáy lên: <strong id="edSubPosLbl">12%</strong></label>
+                      <input type="range" id="edSubPosRange" min="4" max="46" value="12" />
+                    </div>
+                    <div class="form-group">
+                      <label class="field-label">Cỡ chữ Sub: <strong id="edSubSizeLbl">24</strong></label>
+                      <input type="range" id="edSubSizeRange" min="15" max="42" value="24" />
+                    </div>
+                  </div>
+                </div>
+              </details>
             </div>
 
             <!-- 3. ĐỔI NHẠC / THAY GIỌNG TTS / TẮT TIẾNG GỐC -->
@@ -880,19 +1084,64 @@
     <div id="ws-livepub" class="ws-pane">
       <div class="editor-layout">
         <section class="card">
-          <h2>🔴 Phát Trực Tiếp Liên Tục 24/7 (YouTube Live • TikTok Live • Facebook Live)</h2>
-          <p class="field-hint" style="margin-bottom:12px;">Chọn 1 hoặc nhiều video trong Kho Tệp để phát lặp vô tận 24/7 đồng thời lên nhiều nền tảng với chế độ tự kết nối lại!</p>
+          <h2>🔴 Phát Trực Tiếp 24/7 Lên Nhiều Nick Cùng Lúc (YouTube • Facebook • TikTok)</h2>
+          <p class="field-hint" style="margin-bottom:10px;">Lưu sẵn nhiều Nick/Kênh khác nhau, tích chọn các Nick muốn lên sóng và phát lặp danh sách video 24/7 liên tục không cần treo trình duyệt!</p>
+
+          <!-- HƯỚNG DẪN CHI TIẾT CÁCH PHÁT TRỰC TIẾP TRÊN CÁC NICK -->
+          <details class="advanced-panel" open style="margin-bottom:12px;border-color:rgba(56,189,248,0.4);">
+            <summary style="color:#38bdf8;font-weight:700;">📖 Hướng dẫn: Làm sao để phát trực tiếp lên các Nick YouTube / Facebook / TikTok? (Bấm xem)</summary>
+            <div style="margin-top:8px;font-size:12.8px;color:#cbd5e1;display:flex;flex-direction:column;gap:8px;">
+              <div>
+                <strong>▶️ 1. Nick / Kênh YouTube:</strong> Bấm mở <a href="https://studio.youtube.com" target="_blank" style="color:#38bdf8;">YouTube Studio ↗</a> → Bấm biểu tượng <strong>Phát trực tiếp (Go Live)</strong> góc trên phải → Copy dòng <strong>Mã sự kiện trực tiếp (Stream Key)</strong> (VD: `abcd-1234-efgh-5678`) dán vào mục thêm Nick bên dưới (Server YouTube tự động điền sẵn).
+              </div>
+              <div>
+                <strong>📘 2. Nick Facebook Cá nhân / Fanpage:</strong> Mở <a href="https://www.facebook.com/live/producer" target="_blank" style="color:#38bdf8;">Facebook Live Producer ↗</a> → Chọn <strong>Phần mềm phát trực tiếp (Streaming software)</strong> → Bật nút <em>"Khoá luồng cố định (Persistent stream key)"</em> để dùng lâu dài 24/7 → Copy <strong>Khoá luồng (Stream Key)</strong> dán vào bên dưới.
+              </div>
+              <div>
+                <strong>🎵 3. Nick TikTok:</strong>
+                <br/>• <em>Cách A (Nick đã mở cổng Live Studio / Producer):</em> Mở <a href="https://livecenter.tiktok.com/producer" target="_blank" style="color:#38bdf8;">TikTok Live Producer ↗</a> hoặc app <em>TikTok Live Studio</em> → copy cả 2 dòng <strong>URL Máy chủ (`rtmp://push-...`)</strong> và <strong>Khoá luồng (Stream Key)</strong> dán vào ô bên dưới.
+                <br/>• <em>Cách B (Nick chưa được TikTok cấp mã RTMP):</em> Mở video đã dựng trong NovaCut toàn màn hình rồi dùng tính năng <em>Ghi màn hình / Cửa sổ (Window Capture)</em> trong TikTok Live Studio hoặc OBS Virtual Camera!
+              </div>
+            </div>
+          </details>
+
           <div class="form-group">
-            <label class="field-label">1. Chọn các Video đưa vào Danh sách phát lặp 24/7 (giữ Cmd/Ctrl để chọn nhiều tệp)</label>
-            <select id="liveVideosSelect" multiple size="5" style="height:125px;"></select>
+            <label class="field-label">1. Chọn các Video đưa vào Danh sách phát lặp 24/7 (giữ Cmd/Ctrl chọn nhiều video)</label>
+            <select id="liveVideosSelect" multiple size="4" style="height:110px;"></select>
           </div>
+
+          <!-- QUẢN LÝ LƯU NHIỀU NICK PHÁT LIVE -->
           <div class="subpanel" style="margin-top:12px;">
-            <h4>2. Bật nền tảng & Nhập Khoá Luồng (Stream Key)</h4>
-            <div class="rtmp-row"><label class="check-item"><input type="checkbox" id="liveYtCheck" checked /><strong>▶️ YouTube Live</strong></label><input type="password" id="liveYtKey" placeholder="Dán YouTube Stream Key (rtmp://a.rtmp.youtube.com/live2)" /></div>
-            <div class="rtmp-row"><label class="check-item"><input type="checkbox" id="liveFbCheck" /><strong>📘 Facebook Live</strong></label><input type="password" id="liveFbKey" placeholder="Dán Facebook Stream Key (rtmps://live-api-s.facebook.com:443/rtmp)" /></div>
-            <div class="rtmp-row"><label class="check-item"><input type="checkbox" id="liveTtCheck" /><strong>🎵 TikTok Live</strong></label><div class="clip-range-pair"><input type="text" id="liveTtServer" placeholder="TikTok Server URL (rtmp://...)" /><input type="password" id="liveTtKey" placeholder="TikTok Stream Key" /></div></div>
-            <div class="rtmp-row"><label class="check-item"><input type="checkbox" id="liveCustomCheck" /><strong>🌐 RTMP Tuỳ chỉnh (Twitch / Bilibili / Restream)</strong></label><div class="clip-range-pair"><input type="text" id="liveCustomServer" placeholder="rtmp://..." /><input type="password" id="liveCustomKey" placeholder="Stream Key" /></div></div>
+            <h4>2. Danh Sách Các Nick / Kênh Phát Live Đã Lưu (Tích chọn 1 hoặc nhiều Nick để phát cùng lúc!)</h4>
+            <div id="savedLiveNicksList" class="layer-list" style="margin-top:8px;"></div>
+
+            <div style="margin-top:10px;padding-top:10px;border-top:1px solid rgba(255,255,255,0.08);">
+              <div class="small-note" style="margin-bottom:6px;color:#7dd3fc;">➕ Thêm & Lưu Nick Mới Vào Danh Sách:</div>
+              <div class="grid-2-gap">
+                <input type="text" id="newNickNameInput" placeholder="Tên gợi nhớ (VD: Nick TikTok Phim #1)" />
+                <select id="newNickPlatSelect">
+                  <option value="youtube">▶️ YouTube Live</option>
+                  <option value="facebook">📘 Facebook Cá nhân / Page</option>
+                  <option value="tiktok">🎵 TikTok Live (RTMP)</option>
+                  <option value="custom">🌐 RTMP Tuỳ chỉnh (Twitch/Bilibili)</option>
+                </select>
+                <input type="text" id="newNickServerInput" placeholder="RTMP Server URL (Bỏ trống với YT/FB)" />
+                <input type="password" id="newNickKeyInput" placeholder="Dán Mã Khoá Luồng (Stream Key)..." />
+              </div>
+              <button type="button" class="btn-probe" id="addLiveNickBtn" style="margin-top:8px;width:100%;">💾 Lưu Thêm Nick Này Vào Danh Sách</button>
+            </div>
           </div>
+
+          <details class="advanced-panel" style="margin-top:10px;">
+            <summary>⚡ Hoặc nhập nhanh Stream Key phát ngay không cần lưu</summary>
+            <div style="margin-top:8px;">
+              <div class="rtmp-row"><label class="check-item"><input type="checkbox" id="liveYtCheck" /><strong>▶️ YouTube Live</strong></label><input type="password" id="liveYtKey" placeholder="Dán YouTube Stream Key" /></div>
+              <div class="rtmp-row"><label class="check-item"><input type="checkbox" id="liveFbCheck" /><strong>📘 Facebook Live</strong></label><input type="password" id="liveFbKey" placeholder="Dán Facebook Stream Key" /></div>
+              <div class="rtmp-row"><label class="check-item"><input type="checkbox" id="liveTtCheck" /><strong>🎵 TikTok Live</strong></label><div class="clip-range-pair"><input type="text" id="liveTtServer" placeholder="TikTok Server URL (rtmp://...)" /><input type="password" id="liveTtKey" placeholder="TikTok Stream Key" /></div></div>
+              <div class="rtmp-row"><label class="check-item"><input type="checkbox" id="liveCustomCheck" /><strong>🌐 RTMP Tuỳ chỉnh</strong></label><div class="clip-range-pair"><input type="text" id="liveCustomServer" placeholder="rtmp://..." /><input type="password" id="liveCustomKey" placeholder="Stream Key" /></div></div>
+            </div>
+          </details>
+
           <div class="grid-2-gap" style="margin-top:12px;">
             <div class="form-group">
               <label class="field-label">Chuẩn Khung Hình Phát Live</label>
@@ -905,11 +1154,14 @@
             </div>
             <div class="form-group"><label class="field-label">Bitrate CBR (kbps)</label><input type="text" id="liveBitrateInput" value="3200" /></div>
           </div>
-          <div style="display:flex;gap:14px;margin-top:10px;">
+          <div style="display:flex;gap:14px;margin-top:10px;flex-wrap:wrap;">
             <label class="check-item"><input type="checkbox" id="liveLoopCheck" checked /><span>🔁 Phát lặp vô tận 24/7</span></label>
             <label class="check-item"><input type="checkbox" id="liveReconnectCheck" checked /><span>🛡️ Tự động nối lại nếu mất mạng</span></label>
           </div>
-          <button type="button" class="btn-primary" id="startLiveBtn" style="background:linear-gradient(135deg,#ef4444,#db2777);">🔴 Bắt Đầu Phát Trực Tiếp Liên Tục 24/7 Ngay</button>
+          <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:12px;">
+            <button type="button" class="btn-primary" id="startLiveBtn" style="flex:2;margin-top:0;background:linear-gradient(135deg,#ef4444,#db2777);">🔴 Bắt Đầu Phát Trực Tiếp Lên Các Nick Đã Chọn</button>
+            <button type="button" class="btn-probe" id="testLocalLiveBtn" title="Kiểm tra bộ phát CBR 30fps ngay trên máy không cần Stream Key">🧪 Test Thử Luồng Live Trên Máy</button>
+          </div>
           <div id="activeStreamsList" style="margin-top:14px;display:flex;flex-direction:column;gap:10px;"></div>
         </section>
 
@@ -991,6 +1243,6 @@
     </div>
   </main>
 
-  <script src="/app.js"></script>
+  <script src="/app.js?v=6.2"></script>
 </body>
 </html>

@@ -10,6 +10,7 @@
     dlPollTimer: null,
     livePollTimer: null,
     ttsPollTimer: null,
+    narPollTimer: null,
     edPollTimer: null,
     activeEditId: null,
     extraSubLangs: new Set(["en", "th", "es"]),
@@ -17,7 +18,9 @@
 
     // Global Unlimited Navigation Back / Forward Stack
     currentWs: "downloader",
+    currentTtsSubTab: "video",
     currentCreatorTab: "c-story",
+    savedLiveNicks: [],
     navBackStack: [],
     navFwdStack: [],
     suppressNavPush: false,
@@ -118,6 +121,7 @@
     return {
       ws: state.currentWs,
       trTab: state.trInputTab,
+      ttsSub: state.currentTtsSubTab,
       cTab: state.currentCreatorTab,
       scrollY: window.scrollY || 0,
     };
@@ -135,7 +139,7 @@
     if (state.suppressNavPush) return;
     const snap = captureNavSnapshot();
     const last = state.navBackStack[state.navBackStack.length - 1];
-    if (last && last.ws === snap.ws && last.trTab === snap.trTab && last.cTab === snap.cTab) return;
+    if (last && last.ws === snap.ws && last.trTab === snap.trTab && last.ttsSub === snap.ttsSub && last.cTab === snap.cTab) return;
     state.navBackStack.push(snap);
     state.navFwdStack = [];
     updateGlobalNavButtons();
@@ -146,6 +150,7 @@
     try {
       switchWorkspace(snap.ws, false);
       if (snap.trTab) switchTranslatorTab(snap.trTab, false);
+      if (snap.ttsSub) switchTtsSubTab(snap.ttsSub, false);
       if (snap.cTab) switchCreatorTab(snap.cTab, false);
       setTimeout(() => window.scrollTo({ top: snap.scrollY || 0, behavior: "smooth" }), 50);
     } finally {
@@ -177,7 +182,7 @@
     document.querySelectorAll(".ws-pane").forEach((p) => {
       p.classList.toggle("active", p.id === `ws-${ws}`);
     });
-    if (ws === "vault" || ws === "editor" || ws === "livepub" || ws === "translator") {
+    if (ws === "vault" || ws === "editor" || ws === "livepub" || ws === "translator" || ws === "tts") {
       refreshVaultData();
     }
     if (ws === "editor") {
@@ -187,6 +192,7 @@
       loadTtsHistory();
     }
     if (ws === "livepub") {
+      loadSavedLiveNicks();
       loadLiveSessions();
       loadPubHistory();
     }
@@ -232,6 +238,7 @@
   // ===========================================================================
   const vaultGrid = document.getElementById("vaultGrid");
   const trVaultVideoSelect = document.getElementById("trVaultVideoSelect");
+  const narVaultVideoSelect = document.getElementById("narVaultVideoSelect");
   const edVaultVideoSelect = document.getElementById("edVaultVideoSelect");
   const edVaultAudioSelect = document.getElementById("edVaultAudioSelect");
   const liveVideosSelect = document.getElementById("liveVideosSelect");
@@ -266,6 +273,7 @@
       };
 
       fillVideoSelect(trVaultVideoSelect, "-- Chọn Video từ Kho Tệp Đã Lưu --");
+      fillVideoSelect(narVaultVideoSelect, "-- Chọn Video có sẵn trong Kho Tệp --");
       fillVideoSelect(edVaultVideoSelect, "-- Chọn Video từ Kho Tệp Đã Lưu --");
       fillVideoSelect(pubVideoSelect, "-- Chọn Video cần Đăng Tự Động --");
 
@@ -316,6 +324,21 @@
     }, 120);
   }
 
+  function sendVideoToNarrator(absPath, label = "") {
+    switchWorkspace("tts", true);
+    switchTtsSubTab("video", false);
+    setTimeout(() => {
+      if (absPath) {
+        ensureOptionInSelect(narVaultVideoSelect, absPath, label || absPath.split("/").pop());
+        document.getElementById("narVideoFileInput").value = "";
+        document.getElementById("narVideoUrlInput").value = "";
+      }
+      const sc = document.getElementById("narScriptInput");
+      sc.focus();
+      document.getElementById("ttsPanelVideo").scrollIntoView({ behavior: "smooth", block: "start" });
+    }, 120);
+  }
+
   function renderVaultGrid() {
     if (!state.vaultFiles.length) {
       vaultGrid.innerHTML = `<p class="empty-text">Chưa có tệp nào trong ngăn này.</p>`;
@@ -346,8 +369,9 @@
           <button type="button" class="btn-save-dl v-mac-dl">💾 Lưu Downloads</button>
           ${
             f.media_type === "video"
-              ? `<button type="button" class="btn-send-tr v-tr">🎙️ Dịch/Sub</button>
-                 <button type="button" class="btn-send-tr v-edit">✂️ Edit/Logo/Mờ</button>
+              ? `<button type="button" class="btn-send-tr v-nar">🎬 Đọc & Sub</button>
+                 <button type="button" class="btn-send-tr v-tr">🌐 Dịch</button>
+                 <button type="button" class="btn-send-tr v-edit">✂️ Edit/Màu/Logo</button>
                  <button type="button" class="btn-send-tr v-live">📡 Phát Live</button>`
               : f.media_type === "audio"
               ? `<button type="button" class="btn-send-tr v-use-bgm">🎬 Ghép Nhạc Này Vào Video</button>`
@@ -359,6 +383,7 @@
       card.querySelector(".v-reveal").addEventListener("click", () => revealPathInFinder(f.abs_path));
       card.querySelector(".v-mac-dl").addEventListener("click", (ev) => saveToMacDownloads(f.abs_path, ev.target));
       if (f.media_type === "video") {
+        card.querySelector(".v-nar").addEventListener("click", () => sendVideoToNarrator(f.abs_path, f.name));
         card.querySelector(".v-tr").addEventListener("click", () => sendVideoToTranslator(f.abs_path, f.name));
         card.querySelector(".v-edit").addEventListener("click", () => sendVideoToEditor(f.abs_path, f.stream_url, f.name));
         card.querySelector(".v-live").addEventListener("click", () => {
@@ -525,8 +550,9 @@
                 <button type="button" class="btn-ghost-sm dl-finder">📂 Finder</button>
                 ${
                   !it.is_audio_only
-                    ? `<button type="button" class="btn-send-tr dl-to-edit">✂️ Edit/Logo/Mờ</button>
-                       <button type="button" class="btn-send-tr dl-to-tr">🎙️ Dịch / Sub</button>`
+                    ? `<button type="button" class="btn-send-tr dl-to-nar">🎬 Đọc & Sub</button>
+                       <button type="button" class="btn-send-tr dl-to-edit">✂️ Edit/Màu/Logo</button>
+                       <button type="button" class="btn-send-tr dl-to-tr">🌐 Dịch / Sub</button>`
                     : ""
                 }
               </div>`
@@ -539,6 +565,10 @@
         card.querySelector(".dl-mac-save").addEventListener("click", (ev) => saveToMacDownloads(it.saved_disk_path, ev.target));
         card.querySelector(".dl-finder").addEventListener("click", () => revealPathInFinder(it.saved_disk_path));
         if (!it.is_audio_only) {
+          card.querySelector(".dl-to-nar").addEventListener("click", async () => {
+            await refreshVaultData();
+            sendVideoToNarrator(it.saved_disk_path, it.title || "Video đã tải");
+          });
           card.querySelector(".dl-to-edit").addEventListener("click", async () => {
             await refreshVaultData();
             sendVideoToEditor(it.saved_disk_path, it.stream_url, it.title);
@@ -1059,8 +1089,200 @@
   document.getElementById("refreshHistoryBtn").addEventListener("click", loadTranslateHistory);
 
   // ===========================================================================
-  // ROOM 3: STANDALONE MULTI-LANGUAGE AI TTS VOICE STUDIO
+  // ROOM 3: VIDEO NARRATOR (SEND CONTENT -> READS IN VIDEO + ALIGNED SUB) & TTS
   // ===========================================================================
+  const ttsTabVideoBtn = document.getElementById("ttsTabVideoBtn");
+  const ttsTabAudioBtn = document.getElementById("ttsTabAudioBtn");
+  const ttsPanelVideo = document.getElementById("ttsPanelVideo");
+  const ttsPanelAudio = document.getElementById("ttsPanelAudio");
+
+  function switchTtsSubTab(sub, recordNav = true) {
+    if (recordNav && sub !== state.currentTtsSubTab) pushNavHistory();
+    state.currentTtsSubTab = sub;
+    const isVid = sub === "video";
+    ttsTabVideoBtn.classList.toggle("active", isVid);
+    ttsTabAudioBtn.classList.toggle("active", !isVid);
+    ttsPanelVideo.classList.toggle("hidden", !isVid);
+    ttsPanelAudio.classList.toggle("hidden", isVid);
+  }
+  ttsTabVideoBtn.addEventListener("click", () => switchTtsSubTab("video", true));
+  ttsTabAudioBtn.addEventListener("click", () => switchTtsSubTab("audio", true));
+
+  const narLangSelect = document.getElementById("narLangSelect");
+  const narVoiceSelect = document.getElementById("narVoiceSelect");
+  const narSubThemeSelect = document.getElementById("narSubThemeSelect");
+  const narScriptInput = document.getElementById("narScriptInput");
+  const narVideoFileInput = document.getElementById("narVideoFileInput");
+  const narVideoUrlInput = document.getElementById("narVideoUrlInput");
+
+  narLangSelect.addEventListener("change", () => populateVoicesInto(narVoiceSelect, narLangSelect.value));
+  document.getElementById("narRateRange").addEventListener("input", (e) => {
+    const v = parseInt(e.target.value, 10);
+    document.getElementById("narRateLbl").textContent = `${v >= 0 ? "+" : ""}${v}%`;
+  });
+  document.getElementById("narSubMarginRange").addEventListener("input", (e) => {
+    document.getElementById("narSubMarginLbl").textContent = `${e.target.value}%`;
+  });
+  document.getElementById("narSubPosSelect").addEventListener("change", (e) => {
+    const p = e.target.value;
+    const defMargin = p === "bottom" ? 7 : p === "center" ? 44 : 14;
+    document.getElementById("narSubMarginRange").value = defMargin;
+    document.getElementById("narSubMarginLbl").textContent = `${defMargin}%`;
+  });
+  document.getElementById("narSubSizeRange").addEventListener("input", (e) => {
+    document.getElementById("narSubSizeLbl").textContent = e.target.value;
+  });
+
+  narVideoFileInput.addEventListener("change", () => {
+    if (narVideoFileInput.files?.[0]) {
+      narVaultVideoSelect.value = "";
+      narVideoUrlInput.value = "";
+    }
+  });
+  narVaultVideoSelect.addEventListener("change", () => {
+    if (narVaultVideoSelect.value) {
+      narVideoFileInput.value = "";
+      narVideoUrlInput.value = "";
+    }
+  });
+
+  document.getElementById("narPickBigFileBtn").addEventListener("click", async (e) => {
+    const btn = e.target;
+    btn.disabled = true;
+    try {
+      const r = await fetch("/api/storage/pick-local-file", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ kind: "video" }),
+      });
+      const d = await r.json();
+      if (d.picked) {
+        narVideoFileInput.value = "";
+        narVideoUrlInput.value = "";
+        ensureOptionInSelect(narVaultVideoSelect, d.abs_path, `[Máy Mac] ${d.name} (${d.size_mb} MB)`, d.stream_url);
+      }
+    } finally {
+      btn.disabled = false;
+    }
+  });
+
+  document.getElementById("narSampleReviewBtn").addEventListener("click", () => {
+    narScriptInput.value =
+      "[Nữ]: Bạn có bao giờ tự hỏi khoảnh khắc ấn tượng nhất trong đoạn video này ẩn chứa điều gì đặc biệt không?\n[Nam]: Hãy nhìn thật kỹ từng khung hình phía trước, vì chỉ trong vài giây tới mọi chi tiết đều sẽ khiến bạn bất ngờ!\n[Nữ]: Nhớ bấm theo dõi kênh để không bỏ lỡ những câu chuyện thú vị tiếp theo nhé!";
+  });
+
+  const narTxtFileInput = document.getElementById("narTxtFileInput");
+  document.getElementById("narLoadTxtBtn").addEventListener("click", () => narTxtFileInput.click());
+  narTxtFileInput.addEventListener("change", async () => {
+    const f = narTxtFileInput.files?.[0];
+    if (!f) return;
+    const raw = await f.text();
+    const cleaned = f.name.toLowerCase().endsWith(".srt")
+      ? raw
+          .split(/\r?\n/)
+          .filter((ln) => ln.trim() && !/^\d+$/.test(ln.trim()) && !ln.includes("-->"))
+          .join("\n")
+      : raw;
+    narScriptInput.value = cleaned.trim();
+    if (!document.getElementById("narTitleInput").value.trim()) {
+      document.getElementById("narTitleInput").value = f.name.replace(/\.[^.]+$/, "");
+    }
+    narTxtFileInput.value = "";
+  });
+
+  document.getElementById("startNarratorBtn").addEventListener("click", async (e) => {
+    const txt = narScriptInput.value.trim();
+    if (!txt) return alert("Hãy nhập nội dung kịch bản bạn muốn AI đọc lồng vào Video!");
+    const upFile = narVideoFileInput.files?.[0];
+    const vPath = narVaultVideoSelect.value;
+    const vUrl = narVideoUrlInput.value.trim();
+    if (!upFile && !vPath && !vUrl) {
+      return alert("Hãy chọn 1 Video từ Kho Tệp, từ máy Mac hoặc dán Link YouTube/TikTok!");
+    }
+
+    const btn = e.target;
+    btn.disabled = true;
+    const hasDialogueTags = /\[?(nữ|nu|nam|female|male)\]?\s*[:\-]/i.test(txt);
+
+    const payload = {
+      title: document.getElementById("narTitleInput").value.trim() || "Video_AI_Thuyet_Minh_Sub",
+      video_url: vUrl,
+      script_text: txt,
+      lang: narLangSelect.value || "vi",
+      voice_id: narVoiceSelect.value || "vi-VN-HoaiMyNeural",
+      dialogue_mode: hasDialogueTags,
+      rate_pct: parseInt(document.getElementById("narRateRange").value, 10),
+      pitch_hz: 0,
+      fit_mode: document.getElementById("narFitModeSelect").value,
+      start_offset_sec: 0.25,
+      burn_subtitles: document.getElementById("narBurnSubCheck").checked,
+      sub_theme: narSubThemeSelect.value || "tiktok_yellow",
+      sub_position: document.getElementById("narSubPosSelect").value,
+      sub_font_size: parseInt(document.getElementById("narSubSizeRange").value, 10),
+      sub_margin_v_pct: parseInt(document.getElementById("narSubMarginRange").value, 10),
+      orig_audio_mode: document.getElementById("narAudioModeSelect").value,
+      orig_duck_vol: 0.16,
+      voice_vol: 1.15,
+      aspect_mode: document.getElementById("narAspectSelect").value,
+      color_preset: document.getElementById("narColorSelect").value,
+    };
+
+    const fd = new FormData();
+    fd.append("request_json", JSON.stringify(payload));
+    if (upFile) fd.append("video_file", upFile);
+    fd.append("vault_video_path", vPath);
+
+    try {
+      const r = await fetch("/api/narrator/run", { method: "POST", body: fd });
+      const d = await r.json();
+      if (!r.ok) throw new Error(parseApiError(d, "Lỗi khởi tạo đọc lồng tiếng vào video."));
+
+      const resCard = document.getElementById("narResultCard");
+      resCard.classList.remove("hidden");
+      document.getElementById("narCompletedArea").classList.add("hidden");
+      document.getElementById("narJobTitle").textContent = d.title;
+      document.getElementById("narJobMsg").textContent = d.message;
+      document.getElementById("narJobPct").textContent = `${d.progress}%`;
+      document.getElementById("narJobFill").style.width = `${d.progress}%`;
+      resCard.scrollIntoView({ behavior: "smooth", block: "center" });
+
+      if (state.narPollTimer) clearInterval(state.narPollTimer);
+      state.narPollTimer = setInterval(async () => {
+        const pr = await fetch(`/api/narrator/${d.nar_id}`);
+        if (!pr.ok) return;
+        const st = await pr.json();
+        document.getElementById("narJobTitle").textContent = st.title;
+        document.getElementById("narJobMsg").textContent = st.message;
+        document.getElementById("narJobPct").textContent = `${st.progress}%`;
+        document.getElementById("narJobFill").style.width = `${st.progress}%`;
+
+        if (st.status === "completed") {
+          clearInterval(state.narPollTimer);
+          btn.disabled = false;
+          document.getElementById("narCompletedArea").classList.remove("hidden");
+          document.getElementById("narResVideo").src = st.output_url;
+          document.getElementById("narDlMp4").href = st.download_url;
+          document.getElementById("narDlSrt").href = st.srt_url;
+          document.getElementById("narSaveMacBtn").onclick = (ev) => saveToMacDownloads(st.saved_disk_path, ev.target);
+          document.getElementById("narRevealBtn").onclick = () => revealPathInFinder(st.saved_disk_path);
+          document.getElementById("narSendEditBtn").onclick = async () => {
+            await refreshVaultData();
+            sendVideoToEditor(st.saved_disk_path, st.output_url, st.title);
+          };
+          refreshVaultData();
+        } else if (st.status === "failed") {
+          clearInterval(state.narPollTimer);
+          btn.disabled = false;
+          document.getElementById("narJobMsg").textContent = `❌ ${st.error || st.message}`;
+        }
+      }, 750);
+    } catch (err) {
+      alert(err.message);
+      btn.disabled = false;
+    }
+  });
+
+  // TAB 3B: PURE TTS VOICE STUDIO
   const ttsLangSelect = document.getElementById("ttsLangSelect");
   const ttsVoiceSelect = document.getElementById("ttsVoiceSelect");
   const ttsTextInput = document.getElementById("ttsTextInput");
@@ -1266,6 +1488,17 @@
         cropBot: document.getElementById("edCropBot").value,
         aspect: document.getElementById("edAspectSelect").value,
         color: document.getElementById("edColorSelect").value,
+        bright: document.getElementById("edBrightRange").value,
+        contrast: document.getElementById("edContrastRange").value,
+        sat: document.getElementById("edSatRange").value,
+        warmth: document.getElementById("edWarmthRange").value,
+        sharp: document.getElementById("edSharpRange").value,
+        vignette: document.getElementById("edVignetteCheck").checked,
+        fade: document.getElementById("edFadeCheck").checked,
+        loudnorm: document.getElementById("edLoudnormCheck").checked,
+        customSrt: document.getElementById("edCustomSrtInput").value,
+        subPos: document.getElementById("edSubPosRange").value,
+        subSize: document.getElementById("edSubSizeRange").value,
         audioMode: document.getElementById("edAudioModeSelect").value,
         brandText: document.getElementById("edBrandTextInput").value,
         topHook: document.getElementById("edTopHookInput").value,
@@ -1303,12 +1536,31 @@
     document.getElementById("edCropBot").value = snap.cropBot || "0";
     document.getElementById("edAspectSelect").value = snap.aspect || "original";
     document.getElementById("edColorSelect").value = snap.color || "none";
+    document.getElementById("edBrightRange").value = snap.bright ?? "0";
+    document.getElementById("edBrightLbl").textContent = `${parseInt(snap.bright ?? "0", 10) >= 0 ? "+" : ""}${snap.bright ?? "0"}%`;
+    document.getElementById("edContrastRange").value = snap.contrast ?? "100";
+    document.getElementById("edContrastLbl").textContent = `${snap.contrast ?? "100"}%`;
+    document.getElementById("edSatRange").value = snap.sat ?? "100";
+    document.getElementById("edSatLbl").textContent = `${snap.sat ?? "100"}%`;
+    document.getElementById("edWarmthRange").value = snap.warmth ?? "0";
+    document.getElementById("edWarmthLbl").textContent = `${snap.warmth ?? "0"}`;
+    document.getElementById("edSharpRange").value = snap.sharp ?? "0";
+    document.getElementById("edSharpLbl").textContent = `${snap.sharp ?? "0"}%`;
+    document.getElementById("edVignetteCheck").checked = !!snap.vignette;
+    document.getElementById("edFadeCheck").checked = !!snap.fade;
+    document.getElementById("edLoudnormCheck").checked = !!snap.loudnorm;
+    document.getElementById("edCustomSrtInput").value = snap.customSrt || "";
+    document.getElementById("edSubPosRange").value = snap.subPos || "12";
+    document.getElementById("edSubPosLbl").textContent = `${snap.subPos || "12"}%`;
+    document.getElementById("edSubSizeRange").value = snap.subSize || "24";
+    document.getElementById("edSubSizeLbl").textContent = `${snap.subSize || "24"}`;
     document.getElementById("edAudioModeSelect").value = snap.audioMode || "keep_orig";
     document.getElementById("edBrandTextInput").value = snap.brandText || "";
     document.getElementById("edTopHookInput").value = snap.topHook || "";
     document.getElementById("edBotBannerInput").value = snap.botBanner || "";
 
     updateFlipPreviewUI();
+    updateLiveVideoFilterPreview();
     updateEditorAudioModeUI();
     syncSelectedInspectorUI();
     renderLayersList();
@@ -1401,8 +1653,23 @@
     document.getElementById("edCropBot").value = "0";
     document.getElementById("edAspectSelect").value = "original";
     document.getElementById("edColorSelect").value = "none";
+    document.getElementById("edBrightRange").value = "0";
+    document.getElementById("edBrightLbl").textContent = "0%";
+    document.getElementById("edContrastRange").value = "100";
+    document.getElementById("edContrastLbl").textContent = "100%";
+    document.getElementById("edSatRange").value = "100";
+    document.getElementById("edSatLbl").textContent = "100%";
+    document.getElementById("edWarmthRange").value = "0";
+    document.getElementById("edWarmthLbl").textContent = "0";
+    document.getElementById("edSharpRange").value = "0";
+    document.getElementById("edSharpLbl").textContent = "0%";
+    document.getElementById("edVignetteCheck").checked = false;
+    document.getElementById("edFadeCheck").checked = false;
+    document.getElementById("edLoudnormCheck").checked = false;
+    document.getElementById("edCustomSrtInput").value = "";
     document.getElementById("edAudioModeSelect").value = "keep_orig";
     updateFlipPreviewUI();
+    updateLiveVideoFilterPreview();
     updateEditorAudioModeUI();
     syncSelectedInspectorUI();
     renderLayersList();
@@ -1483,6 +1750,167 @@
     pushEditorUndo();
     state.edRotate = (state.edRotate + 90) % 360;
     updateFlipPreviewUI();
+  });
+
+  // Live Color Grading & Black-and-White Preview directly on HTML5 Video!
+  function updateLiveVideoFilterPreview() {
+    const preset = document.getElementById("edColorSelect").value;
+    const br = 1 + parseInt(document.getElementById("edBrightRange").value || "0", 10) / 100.0;
+    const ct = parseInt(document.getElementById("edContrastRange").value || "100", 10) / 100.0;
+    const st = parseInt(document.getElementById("edSatRange").value || "100", 10) / 100.0;
+    const wm = parseInt(document.getElementById("edWarmthRange").value || "0", 10);
+
+    const parts = [];
+    if (preset === "bw_classic") parts.push("grayscale(100%) contrast(1.08)");
+    else if (preset === "bw_noir") parts.push("grayscale(100%) contrast(1.36) brightness(0.96)");
+    else if (preset === "sepia_vintage") parts.push("sepia(78%) contrast(1.06)");
+    else if (preset === "vivid") parts.push("saturate(1.32) contrast(1.08)");
+    else if (preset === "warm_film") parts.push("sepia(22%) saturate(1.15) contrast(1.05)");
+    else if (preset === "cool_cinema") parts.push("hue-rotate(-10deg) saturate(1.08) contrast(1.08)");
+    else if (preset === "pastel_kr") parts.push("brightness(1.06) contrast(0.96) saturate(1.06)");
+    else if (preset === "cyberpunk") parts.push("saturate(1.42) contrast(1.16) hue-rotate(-8deg)");
+    else if (preset === "retro_90s") parts.push("sepia(28%) contrast(0.95) brightness(1.03)");
+    else if (preset === "moody_dark") parts.push("brightness(0.90) contrast(1.16) saturate(0.84)");
+
+    if (Math.abs(br - 1) > 0.005) parts.push(`brightness(${br.toFixed(2)})`);
+    if (Math.abs(ct - 1) > 0.005) parts.push(`contrast(${ct.toFixed(2)})`);
+    if (Math.abs(st - 1) > 0.005) parts.push(`saturate(${st.toFixed(2)})`);
+    if (wm > 2) parts.push(`sepia(${Math.min(45, Math.round(wm * 0.65))}%)`);
+    else if (wm < -2) parts.push(`hue-rotate(${Math.max(-22, Math.round(wm * 0.4))}deg)`);
+
+    edPreviewVideo.style.filter = parts.length ? parts.join(" ") : "none";
+    document.getElementById("edStageWrap").style.boxShadow = document.getElementById("edVignetteCheck").checked
+      ? "inset 0 0 65px rgba(0,0,0,0.85)"
+      : "";
+  }
+
+  document.getElementById("edColorSelect").addEventListener("change", () => {
+    pushEditorUndo();
+    updateLiveVideoFilterPreview();
+  });
+  document.getElementById("edResetColorBtn").addEventListener("click", () => {
+    pushEditorUndo();
+    document.getElementById("edColorSelect").value = "none";
+    document.getElementById("edBrightRange").value = "0";
+    document.getElementById("edBrightLbl").textContent = "0%";
+    document.getElementById("edContrastRange").value = "100";
+    document.getElementById("edContrastLbl").textContent = "100%";
+    document.getElementById("edSatRange").value = "100";
+    document.getElementById("edSatLbl").textContent = "100%";
+    document.getElementById("edWarmthRange").value = "0";
+    document.getElementById("edWarmthLbl").textContent = "0";
+    document.getElementById("edSharpRange").value = "0";
+    document.getElementById("edSharpLbl").textContent = "0%";
+    document.getElementById("edVignetteCheck").checked = false;
+    updateLiveVideoFilterPreview();
+  });
+
+  [
+    ["edBrightRange", "edBrightLbl", (v) => `${parseInt(v, 10) >= 0 ? "+" : ""}${v}%`],
+    ["edContrastRange", "edContrastLbl", (v) => `${v}%`],
+    ["edSatRange", "edSatLbl", (v) => `${v}%`],
+    ["edWarmthRange", "edWarmthLbl", (v) => `${parseInt(v, 10) > 0 ? "+" : ""}${v}`],
+    ["edSharpRange", "edSharpLbl", (v) => `${v}%`],
+  ].forEach(([rngId, lblId, fmtFn]) => {
+    const el = document.getElementById(rngId);
+    el.addEventListener("change", pushEditorUndo);
+    el.addEventListener("input", (e) => {
+      document.getElementById(lblId).textContent = fmtFn(e.target.value);
+      updateLiveVideoFilterPreview();
+    });
+  });
+
+  ["edVignetteCheck", "edFadeCheck", "edLoudnormCheck"].forEach((cid) => {
+    document.getElementById(cid).addEventListener("change", () => {
+      pushEditorUndo();
+      updateLiveVideoFilterPreview();
+    });
+  });
+
+  document.getElementById("edCustomSrtInput").addEventListener("focus", pushEditorUndo);
+  document.getElementById("edSubPosRange").addEventListener("change", pushEditorUndo);
+  document.getElementById("edSubPosRange").addEventListener("input", (e) => {
+    document.getElementById("edSubPosLbl").textContent = `${e.target.value}%`;
+  });
+  document.getElementById("edSubSizeRange").addEventListener("change", pushEditorUndo);
+  document.getElementById("edSubSizeRange").addEventListener("input", (e) => {
+    document.getElementById("edSubSizeLbl").textContent = e.target.value;
+  });
+
+  // Quick Tools inside Editor: Snapshot Frame (.PNG), Extract MP3 320kbps & Send to Video Narrator
+  async function ensureEditorServerVideoPath() {
+    if (edVaultVideoSelect.value) return edVaultVideoSelect.value;
+    const f = edVideoFileInput.files?.[0];
+    if (!f) return "";
+    const fd = new FormData();
+    fd.append("files", f);
+    const r = await fetch("/api/storage/upload", { method: "POST", body: fd });
+    const d = await r.json();
+    if (r.ok && d.saved?.[0]?.abs_path) {
+      const sv = d.saved[0];
+      await refreshVaultData();
+      ensureOptionInSelect(edVaultVideoSelect, sv.abs_path, sv.name, sv.stream_url);
+      return sv.abs_path;
+    }
+    return "";
+  }
+
+  document.getElementById("edSnapFrameBtn").addEventListener("click", async (e) => {
+    const btn = e.target;
+    const orig = btn.textContent;
+    btn.disabled = true;
+    try {
+      const vp = await ensureEditorServerVideoPath();
+      if (!vp) throw new Error("Hãy chọn 1 Video trước khi chụp ảnh khung hình!");
+      btn.textContent = "⏳ Đang chụp PNG...";
+      const r = await fetch("/api/editor/snapshot", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ video_path: vp, timestamp_sec: edPreviewVideo.currentTime || 0.5 }),
+      });
+      const d = await r.json();
+      if (!r.ok) throw new Error(parseApiError(d));
+      btn.textContent = `✓ Đã lưu ${d.name}`;
+      refreshVaultData();
+      setTimeout(() => (btn.textContent = orig), 2200);
+    } catch (err) {
+      btn.textContent = orig;
+      alert(err.message);
+    } finally {
+      btn.disabled = false;
+    }
+  });
+
+  document.getElementById("edExtractMp3Btn").addEventListener("click", async (e) => {
+    const btn = e.target;
+    const orig = btn.textContent;
+    btn.disabled = true;
+    try {
+      const vp = await ensureEditorServerVideoPath();
+      if (!vp) throw new Error("Hãy chọn 1 Video trước khi tách nhạc MP3!");
+      btn.textContent = "⏳ Đang tách MP3 320kbps...";
+      const r = await fetch("/api/editor/extract-mp3", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ video_path: vp, timestamp_sec: 0 }),
+      });
+      const d = await r.json();
+      if (!r.ok) throw new Error(parseApiError(d));
+      btn.textContent = `✓ Đã tách ${d.name}`;
+      refreshVaultData();
+      setTimeout(() => (btn.textContent = orig), 2200);
+    } catch (err) {
+      btn.textContent = orig;
+      alert(err.message);
+    } finally {
+      btn.disabled = false;
+    }
+  });
+
+  document.getElementById("edGoNarrateBtn").addEventListener("click", async () => {
+    const vp = await ensureEditorServerVideoPath();
+    if (!vp) return alert("Hãy chọn 1 Video trước để đưa sang phòng Đọc & Hiện Sub!");
+    sendVideoToNarrator(vp, vp.split("/").pop());
   });
 
   // Tool mode switching
@@ -2094,6 +2522,17 @@
       vertical_flip: state.edVertFlip,
       aspect_mode: document.getElementById("edAspectSelect").value,
       color_preset: document.getElementById("edColorSelect").value,
+      brightness: parseInt(document.getElementById("edBrightRange").value || "0", 10) / 100.0,
+      contrast: parseInt(document.getElementById("edContrastRange").value || "100", 10) / 100.0,
+      saturation: parseInt(document.getElementById("edSatRange").value || "100", 10) / 100.0,
+      warmth: parseInt(document.getElementById("edWarmthRange").value || "0", 10),
+      sharpness: parseInt(document.getElementById("edSharpRange").value || "0", 10),
+      vignette: document.getElementById("edVignetteCheck").checked,
+      fade_in_out: document.getElementById("edFadeCheck").checked,
+      loudnorm: document.getElementById("edLoudnormCheck").checked,
+      custom_srt_text: document.getElementById("edCustomSrtInput").value.trim(),
+      sub_position_pct: parseInt(document.getElementById("edSubPosRange").value || "12", 10),
+      sub_font_size: parseInt(document.getElementById("edSubSizeRange").value || "24", 10),
       erase_regions: state.eraseRegions,
       logo_layers: state.logoLayers.map((l) => ({
         id: l.id,
@@ -2573,35 +3012,153 @@
   });
 
   // ===========================================================================
-  // ROOM 6: 24/7 LIVESTREAMING & MULTI-PLATFORM AUTO-PUBLISHER
+  // ROOM 6: MULTI-NICK 24/7 LIVESTREAMING & MULTI-PLATFORM AUTO-PUBLISHER
   // ===========================================================================
+  const savedLiveNicksList = document.getElementById("savedLiveNicksList");
+
+  function renderSavedLiveNicks() {
+    if (!state.savedLiveNicks.length) {
+      savedLiveNicksList.innerHTML = `<p class="empty-text">Chưa lưu Nick nào. Hãy thêm các Nick YouTube / Facebook / TikTok ở khung dưới để tích chọn phát cùng lúc, hoặc bấm "🧪 Test Thử Luồng Live Trên Máy"!</p>`;
+      return;
+    }
+    const platIcons = { youtube: "▶️ YouTube", facebook: "📘 Facebook", tiktok: "🎵 TikTok", custom: "🌐 RTMP" };
+    savedLiveNicksList.innerHTML = "";
+    state.savedLiveNicks.forEach((acc) => {
+      const row = document.createElement("div");
+      row.className = `layer-row ${acc.enabled ? "selected" : ""}`;
+      const tailKey = acc.stream_key ? `••••${acc.stream_key.slice(-4)}` : "Chưa có key";
+      row.innerHTML = `
+        <label class="check-item" style="flex:1;cursor:pointer;">
+          <input type="checkbox" class="nick-enable-chk" ${acc.enabled ? "checked" : ""} />
+          <span><strong>${platIcons[acc.platform] || acc.platform}:</strong> <span class="nick-lbl"></span> <small style="color:#94a3b8;">(${tailKey})</small></span>
+        </label>
+        <button type="button" class="btn-ghost-sm nick-del" style="color:#fda4af;">🗑️ Xoá</button>
+      `;
+      row.querySelector(".nick-lbl").textContent = acc.nickname;
+      row.querySelector(".nick-enable-chk").addEventListener("change", async (ev) => {
+        acc.enabled = ev.target.checked;
+        await fetch("/api/live/accounts", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(acc),
+        });
+        renderSavedLiveNicks();
+      });
+      row.querySelector(".nick-del").addEventListener("click", async () => {
+        const r = await fetch(`/api/live/accounts/${encodeURIComponent(acc.account_id)}`, { method: "DELETE" });
+        if (r.ok) {
+          state.savedLiveNicks = await r.json();
+          renderSavedLiveNicks();
+        }
+      });
+      savedLiveNicksList.appendChild(row);
+    });
+  }
+
+  async function loadSavedLiveNicks() {
+    const r = await fetch("/api/live/accounts");
+    if (!r.ok) return;
+    state.savedLiveNicks = await r.json();
+    renderSavedLiveNicks();
+  }
+
+  document.getElementById("addLiveNickBtn").addEventListener("click", async () => {
+    const nickname = document.getElementById("newNickNameInput").value.trim() || "Nick Mới";
+    const platform = document.getElementById("newNickPlatSelect").value;
+    const server_url = document.getElementById("newNickServerInput").value.trim();
+    const stream_key = document.getElementById("newNickKeyInput").value.trim();
+    if (!stream_key) return alert("Hãy dán Mã Khoá Luồng (Stream Key) của Nick này!");
+    if ((platform === "tiktok" || platform === "custom") && !server_url) {
+      return alert("Với TikTok hoặc RTMP Tuỳ chỉnh, hãy dán thêm cả dòng RTMP Server URL (VD: rtmp://push-...)!");
+    }
+    const r = await fetch("/api/live/accounts", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ nickname, platform, server_url, stream_key, enabled: true }),
+    });
+    const d = await r.json();
+    if (!r.ok) return alert(parseApiError(d));
+    state.savedLiveNicks = d;
+    document.getElementById("newNickNameInput").value = "";
+    document.getElementById("newNickKeyInput").value = "";
+    renderSavedLiveNicks();
+  });
+
+  function getSelectedLiveVideoPaths() {
+    let videoPaths = Array.from(liveVideosSelect.selectedOptions).map((o) => o.value);
+    if (!videoPaths.length && liveVideosSelect.options.length > 0) {
+      liveVideosSelect.options[0].selected = true;
+      videoPaths = [liveVideosSelect.options[0].value];
+    }
+    return videoPaths;
+  }
+
   document.getElementById("startLiveBtn").addEventListener("click", async () => {
-    const videoPaths = Array.from(liveVideosSelect.selectedOptions).map((o) => o.value);
-    if (!videoPaths.length) return alert("Hãy chọn ít nhất 1 video để phát trực tiếp!");
+    const videoPaths = getSelectedLiveVideoPaths();
+    if (!videoPaths.length) return alert("Hãy tải hoặc chọn ít nhất 1 video trong Kho Tệp để phát trực tiếp!");
 
     const dests = [];
+    // 1. Include all checked Saved Nicks
+    state.savedLiveNicks.forEach((acc) => {
+      if (acc.enabled) {
+        dests.push({
+          nickname: acc.nickname,
+          platform: acc.platform,
+          server_url: acc.server_url,
+          stream_key: acc.stream_key,
+          enabled: true,
+        });
+      }
+    });
+    // 2. Also include any quick inline keys checked
     if (document.getElementById("liveYtCheck").checked) {
-      dests.push({ platform: "youtube", server_url: "", stream_key: document.getElementById("liveYtKey").value.trim(), enabled: true });
+      dests.push({ nickname: "YouTube Quick", platform: "youtube", server_url: "", stream_key: document.getElementById("liveYtKey").value.trim(), enabled: true });
     }
     if (document.getElementById("liveFbCheck").checked) {
-      dests.push({ platform: "facebook", server_url: "", stream_key: document.getElementById("liveFbKey").value.trim(), enabled: true });
+      dests.push({ nickname: "Facebook Quick", platform: "facebook", server_url: "", stream_key: document.getElementById("liveFbKey").value.trim(), enabled: true });
     }
     if (document.getElementById("liveTtCheck").checked) {
-      dests.push({ platform: "tiktok", server_url: document.getElementById("liveTtServer").value.trim(), stream_key: document.getElementById("liveTtKey").value.trim(), enabled: true });
+      dests.push({ nickname: "TikTok Quick", platform: "tiktok", server_url: document.getElementById("liveTtServer").value.trim(), stream_key: document.getElementById("liveTtKey").value.trim(), enabled: true });
     }
     if (document.getElementById("liveCustomCheck").checked) {
-      dests.push({ platform: "custom", server_url: document.getElementById("liveCustomServer").value.trim(), stream_key: document.getElementById("liveCustomKey").value.trim(), enabled: true });
+      dests.push({ nickname: "RTMP Quick", platform: "custom", server_url: document.getElementById("liveCustomServer").value.trim(), stream_key: document.getElementById("liveCustomKey").value.trim(), enabled: true });
+    }
+
+    if (!dests.length) {
+      return alert("Chưa có Nick nào được chọn! Hãy lưu & tích chọn ít nhất 1 Nick ở mục (2), hoặc bấm nút '🧪 Test Thử Luồng Live Trên Máy' bên cạnh để kiểm tra ngay!");
     }
 
     const r = await fetch("/api/live/start", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
-        title: `Live 24/7 (${videoPaths.length} video)`,
+        title: `Live 24/7 (${videoPaths.length} video • ${dests.length} nick)`,
         video_paths: videoPaths,
         destinations: dests,
         loop_forever: document.getElementById("liveLoopCheck").checked,
         auto_reconnect: document.getElementById("liveReconnectCheck").checked,
+        resolution: document.getElementById("liveResSelect").value,
+        bitrate_kbps: parseInt(document.getElementById("liveBitrateInput").value || "3200", 10),
+      }),
+    });
+    const d = await r.json();
+    if (!r.ok) return alert(parseApiError(d));
+    loadLiveSessions();
+    if (!state.livePollTimer) state.livePollTimer = setInterval(loadLiveSessions, 2000);
+  });
+
+  document.getElementById("testLocalLiveBtn").addEventListener("click", async () => {
+    const videoPaths = getSelectedLiveVideoPaths();
+    if (!videoPaths.length) return alert("Chưa có video nào trong kho để chạy thử luồng Live!");
+    const r = await fetch("/api/live/start", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        title: `Test Luồng Live Cục Bộ (${videoPaths.length} video)`,
+        video_paths: videoPaths,
+        destinations: [{ nickname: "Máy Cục Bộ (Test CBR 30fps)", platform: "test_local", enabled: true }],
+        loop_forever: document.getElementById("liveLoopCheck").checked,
+        auto_reconnect: true,
         resolution: document.getElementById("liveResSelect").value,
         bitrate_kbps: parseInt(document.getElementById("liveBitrateInput").value || "3200", 10),
       }),
@@ -2747,8 +3304,10 @@
     fillOpts(dlQualitySelect, cfg.download_qualities);
     fillOpts(sourceLangSelect, cfg.source_languages);
     fillOpts(targetLangSelect, cfg.target_languages);
+    fillOpts(narLangSelect, cfg.target_languages);
     fillOpts(ttsLangSelect, cfg.target_languages);
     fillOpts(subThemeSelect, cfg.subtitle_themes);
+    fillOpts(narSubThemeSelect, cfg.subtitle_themes);
     fillOpts(document.getElementById("storyVoiceSelect"), cfg.narration_voices);
     fillOpts(document.getElementById("mcVoiceSelect"), cfg.narration_voices);
     fillOpts(document.getElementById("storyColorGradeSelect"), cfg.color_grades);
@@ -2758,6 +3317,7 @@
     fillOpts(document.getElementById("builtinBeatSelect"), cfg.builtin_beats);
 
     populateVoicesInto(voiceSelect, "vi");
+    populateVoicesInto(narVoiceSelect, "vi");
     populateVoicesInto(ttsVoiceSelect, "vi");
     renderExtraSubChips();
 
@@ -2793,6 +3353,9 @@
     await loadDownloadsList();
     await loadTranslateHistory();
     await loadTtsHistory();
+    await loadSavedLiveNicks();
+    await loadLiveSessions();
+    await loadPubHistory();
     await loadMemoryProfiles();
     await loadLatestBatchReadOnly();
   }

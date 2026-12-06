@@ -10,7 +10,7 @@ from typing import Optional
 import urllib.parse
 import uuid
 
-from fastapi import FastAPI, File, Form, HTTPException, UploadFile
+from fastapi import FastAPI, File, Form, HTTPException, Request, UploadFile
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
@@ -61,7 +61,14 @@ from .config import (
 from .continuity_memory import BatchContinuityRequest, continuity_manager
 from .download_manager import download_manager
 from .downloader import probe_video_url
-from .livestream_engine import StartLiveRequest, livestream_manager
+from .livestream_engine import (
+    SavedLiveAccount,
+    StartLiveRequest,
+    delete_live_account,
+    livestream_manager,
+    load_live_accounts,
+    save_live_account,
+)
 from .media_utils import fast_copy_file
 from .pipeline import job_manager
 from .schemas import (
@@ -85,7 +92,14 @@ from .storage_manager import (
     set_output_root,
 )
 from .tts_studio import TTS_DIR, TTSGenerateRequest, tts_manager
-from .video_editor import EDITS_DIR, LOGO_ASSETS_DIR, editor_manager
+from .video_editor import (
+    EDITS_DIR,
+    LOGO_ASSETS_DIR,
+    editor_manager,
+    extract_snapshot_png,
+    extract_video_mp3,
+)
+from .video_narrator import NARRATOR_DIR, VideoNarrateRequest, narrator_manager
 
 app = FastAPI(
     title="NovaCut AI Studio — Tải 4K • Dịch Lồng Tiếng • Giọng TTS • Edit Logo/Làm Mờ • Tạo Phim AI",
@@ -126,6 +140,15 @@ async def _on_startup() -> None:
     get_output_root()
     _load_ai_jobs()
     publisher_manager.ensure_scheduler()
+
+
+@app.middleware("http")
+async def _disable_static_cache(request: Request, call_next):
+    resp = await call_next(request)
+    p = request.url.path
+    if p in ("/", "/index.html", "/app.js", "/style.css"):
+        resp.headers["Cache-Control"] = "no-store, no-cache, must-revalidate, max-age=0"
+    return resp
 
 
 @app.get("/api/config")
@@ -590,6 +613,84 @@ async def api_cancel_edit(edit_id: str):
     return j
 
 
+class QuickToolRequest(BaseModel):
+    video_path: str
+    timestamp_sec: float = 1.0
+
+
+@app.post("/api/editor/snapshot")
+async def api_editor_snapshot(req: QuickToolRequest):
+    vp = Path(req.video_path).expanduser().resolve()
+    if not vp.exists():
+        raise HTTPException(status_code=404, detail="Hãy chọn 1 video từ Kho Tệp hoặc Máy Mac trước khi chụp khung hình.")
+    saved = await asyncio.to_thread(extract_snapshot_png, vp, req.timestamp_sec)
+    return {"saved_path": str(saved), "name": saved.name}
+
+
+@app.post("/api/editor/extract-mp3")
+async def api_editor_extract_mp3(req: QuickToolRequest):
+    vp = Path(req.video_path).expanduser().resolve()
+    if not vp.exists():
+        raise HTTPException(status_code=404, detail="Hãy chọn 1 video từ Kho Tệp hoặc Máy Mac trước khi tách nhạc MP3.")
+    saved = await asyncio.to_thread(extract_video_mp3, vp)
+    return {"saved_path": str(saved), "name": saved.name}
+
+
+# ==============================================================================
+# 4B. SEND CONTENT -> AI READS IN VIDEO + AUTO-ALIGNED BURNED SUBTITLES
+# ==============================================================================
+@app.post("/api/narrator/run")
+async def api_run_video_narrator(
+    request_json: str = Form(...),
+    video_file: Optional[UploadFile] = File(default=None),
+    vault_video_path: str = Form(default=""),
+):
+    req = VideoNarrateRequest.model_validate_json(request_json)
+    src_video: Optional[Path] = None
+    if video_file and video_file.filename:
+        ext = Path(video_file.filename).suffix.lower() or ".mp4"
+        src_video = NARRATOR_DIR / f"up_{uuid.uuid4().hex[:6]}{ext}"
+        await _stream_upload_to_disk(video_file, src_video)
+        await asyncio.to_thread(save_to_output_folder, src_video, "uploads", Path(video_file.filename).stem)
+    elif vault_video_path.strip():
+        cand = Path(vault_video_path.strip()).expanduser().resolve()
+        if cand.exists():
+            src_video = cand
+
+    try:
+        return narrator_manager.start_job(req, src_video)
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@app.get("/api/narrator/list")
+async def api_narrator_list():
+    return narrator_manager.list_jobs()
+
+
+@app.get("/api/narrator/{nar_id}")
+async def api_narrator_get(nar_id: str):
+    j = narrator_manager.get_job(nar_id)
+    if not j:
+        raise HTTPException(status_code=404, detail="Không tìm thấy tiến trình thuyết minh.")
+    return j
+
+
+@app.get("/api/narrator/{nar_id}/file/{filename}")
+async def api_narrator_file(nar_id: str, filename: str, download: bool = False):
+    if filename not in ("narrated.mp4", "narrated.srt", "narrated_master.wav"):
+        raise HTTPException(status_code=404, detail="Tệp không hợp lệ.")
+    fpath = NARRATOR_DIR / nar_id / filename
+    if not fpath.exists():
+        raise HTTPException(status_code=404, detail="Tệp chưa sẵn sàng.")
+    mime = "video/mp4" if filename.endswith(".mp4") else ("text/plain; charset=utf-8" if filename.endswith(".srt") else "audio/wav")
+    if download:
+        j = narrator_manager.get_job(nar_id)
+        stem = "".join(c if c.isalnum() or c in " -_()" else "_" for c in (j.title if j else nar_id)).strip()[:60] or nar_id
+        return FileResponse(fpath, media_type=mime, filename=f"{stem}{Path(filename).suffix}")
+    return FileResponse(fpath, media_type=mime)
+
+
 @app.get("/api/editor/list")
 async def api_list_edits():
     return editor_manager.list_jobs()
@@ -920,6 +1021,21 @@ async def api_creator_serve_media(job_id: str, filename: str, download: bool = F
 # ==============================================================================
 # 6. 24/7 CONTINUOUS LIVESTREAMING & MULTI-PLATFORM AUTO-PUBLISHER
 # ==============================================================================
+@app.get("/api/live/accounts")
+async def api_get_live_accounts():
+    return load_live_accounts()
+
+
+@app.post("/api/live/accounts")
+async def api_save_live_account(acc: SavedLiveAccount):
+    return save_live_account(acc)
+
+
+@app.delete("/api/live/accounts/{account_id}")
+async def api_delete_live_account(account_id: str):
+    return delete_live_account(account_id)
+
+
 @app.post("/api/live/start")
 async def api_start_live(req: StartLiveRequest):
     try:
