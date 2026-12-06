@@ -62,6 +62,7 @@ class JobOptions(BaseModel):
     api_model: Optional[str] = None
     api_base_url: Optional[str] = None
     translation_style: str = "Tự nhiên, gần gũi, trôi chảy để lồng tiếng và làm phụ đề"
+    custom_glossary: str = ""
 
     # Dubbing, Multi-Speaker & Vocal Isolation options
     voice_id: str = "vi-VN-HoaiMyNeural"

@@ -600,34 +600,69 @@ def _parse_bilibili_json_sub(url: str) -> list[SegmentItem]:
     return segments
 
 
+def _parse_youtube_json3_sub(url: str, referer: str) -> list[SegmentItem]:
+    req = urllib.request.Request(url, headers={"User-Agent": DESKTOP_UA, "Referer": referer})
+    with urllib.request.urlopen(req, timeout=15) as resp:
+        data = json.loads(resp.read().decode("utf-8", errors="replace"))
+    events = data.get("events") or []
+    segments: list[SegmentItem] = []
+    for ev in events:
+        segs = ev.get("segs")
+        if not segs:
+            continue
+        txt = "".join(str(s.get("utf8") or "") for s in segs).replace("\n", " ").strip()
+        txt = re.sub(r"\s+", " ", txt)
+        if not txt or re.fullmatch(r"\[.*\]|\(.*\)|[♪♫♬\s]+", txt):
+            continue
+        start = float(ev.get("tStartMs", 0)) / 1000.0
+        dur = float(ev.get("dDurationMs", 1800)) / 1000.0
+        end = start + max(0.35, min(7.5, dur))
+        if segments and start < segments[-1].end:
+            segments[-1].end = round(max(segments[-1].start + 0.22, start - 0.02), 3)
+        segments.append(SegmentItem(id=len(segments) + 1, start=round(start, 3), end=round(end, 3), orig_text=txt))
+    return segments
+
+
 def download_video_from_url(
     raw_url: str,
     job_dir: Path,
     prefer_cc: bool = True,
     progress_cb: Optional[Callable[[int, str], None]] = None,
 ) -> dict:
-    """Used by the AI Translator pipeline — now supports YouTube, TikTok No-Watermark, Bilibili, Social & Web!"""
+    """Used by the AI Translator pipeline — extracts human-authored CC from Bilibili & YouTube when available!"""
     url = extract_url(raw_url)
     is_bili = any(h in url.lower() for h in ("bilibili.com", "b23.tv", "bilivideo"))
 
     cc_segments: list[SegmentItem] = []
-    if prefer_cc and is_bili:
+    cc_lang: str = "auto"
+    if prefer_cc:
         try:
             with yt_dlp.YoutubeDL(
                 {"quiet": True, "no_warnings": True, "noplaylist": True, "http_headers": _headers_for_url(url)}
             ) as ydl:
                 info = ydl.extract_info(url, download=False)
             if isinstance(info, dict):
+                # Only use `subtitles` (official human-authored captions), NEVER noisy word-by-word `automatic_captions`!
                 subs = info.get("subtitles") or {}
-                for key in ["zh-CN", "zh-Hans", "zh", "ai-zh", "zh-Hant", "en"]:
-                    if key in subs and subs[key]:
-                        for track in subs[key]:
-                            sub_url = track.get("url")
-                            if sub_url and (track.get("ext") in ("json", "bcc") or "json" in sub_url):
-                                cc_segments = _parse_bilibili_json_sub(sub_url)
-                                break
-                    if cc_segments:
+                priority_keys = ["zh-CN", "zh-Hans", "zh", "en", "en-US", "en-GB", "ja", "ko", "vi", "fr", "de", "es", "ru", "th"]
+                ordered_keys = [k for k in priority_keys if k in subs] + [k for k in subs.keys() if k not in priority_keys and k != "live_chat"]
+                for key in ordered_keys:
+                    tracks = subs.get(key) or []
+                    for track in tracks:
+                        sub_url = track.get("url")
+                        ext = str(track.get("ext") or "").lower()
+                        if not sub_url:
+                            continue
+                        if is_bili and (ext in ("json", "bcc") or "json" in sub_url):
+                            cc_segments = _parse_bilibili_json_sub(sub_url)
+                            break
+                        if not is_bili and ext == "json3":
+                            cc_segments = _parse_youtube_json3_sub(sub_url, url)
+                            break
+                    if len(cc_segments) >= 3:
+                        cc_lang = key.split("-")[0].lower() if key else ("zh" if is_bili else "auto")
                         break
+                    cc_segments = []
         except Exception:
             cc_segments = []
 
@@ -647,4 +682,5 @@ def download_video_from_url(
         "title": res["title"],
         "clean_url": url,
         "cc_segments": cc_segments,
+        "cc_lang": cc_lang,
     }

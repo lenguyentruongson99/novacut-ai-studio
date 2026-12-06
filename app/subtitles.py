@@ -44,8 +44,75 @@ def _fmt_ass_time(seconds: float) -> str:
 
 def _seg_times(seg: SegmentItem, use_dub_timing: bool) -> tuple[float, float]:
     if use_dub_timing and seg.dub_start is not None and seg.dub_end is not None:
-        return seg.dub_start, max(seg.dub_start + 0.25, seg.dub_end)
-    return seg.start, max(seg.start + 0.25, seg.end)
+        return seg.dub_start, max(seg.dub_start + 0.32, seg.dub_end)
+    return seg.start, max(seg.start + 0.35, seg.end)
+
+
+def _compute_clean_timings(segments: list[SegmentItem], use_dub_timing: bool) -> list[tuple[float, float]]:
+    """
+    Guarantees zero overlapping subtitle intervals and comfortable reading time (>=0.65s when
+    the gap before the next line permits) so subtitles never collide or jump vertically!
+    """
+    raw = [_seg_times(seg, use_dub_timing) for seg in segments]
+    clean: list[tuple[float, float]] = []
+    n = len(raw)
+    for i, (s, e) in enumerate(raw):
+        s = max(0.0, s)
+        if clean and s < clean[-1][1] + 0.02:
+            s = clean[-1][1] + 0.02
+        min_read = 0.65
+        e = max(s + 0.25, e)
+        if e - s < min_read:
+            e = s + min_read
+        if i + 1 < n:
+            nxt_s = raw[i + 1][0]
+            if e > nxt_s - 0.03:
+                e = max(s + 0.20, nxt_s - 0.03)
+        clean.append((round(s, 3), round(e, 3)))
+    return clean
+
+
+VI_BREAK_WORDS = {
+    "nhưng", "vì", "để", "mà", "khi", "và", "hoặc", "nên",
+    "trong", "với", "của", "trên", "dưới", "tại", "bởi", "nếu", "thì",
+}
+
+
+def _balance_subtitle_lines(text: str, max_line_chars: int = 42) -> str:
+    """
+    Cinema / Netflix balanced 2-line wrapper: prevents 10 words on line 1 + 1 orphan word on line 2,
+    splitting cleanly near the visual midpoint at natural punctuation or Vietnamese conjunctions.
+    """
+    t = " ".join((text or "").replace("\n", " ").split()).strip()
+    if len(t) <= max_line_chars or " " not in t:
+        return t
+
+    words = t.split(" ")
+    if len(words) <= 3:
+        return t
+
+    mid_char = len(t) / 2.0
+    best_idx = len(words) // 2
+    best_score = 1e9
+    cur_len = 0
+    for idx in range(1, len(words)):
+        cur_len += len(words[idx - 1]) + (1 if idx > 1 else 0)
+        dist = abs(cur_len - mid_char)
+        prev_w = words[idx - 1]
+        next_w_low = words[idx].lower().strip(",.;:!?\"'")
+        bonus = 0.0
+        if prev_w.endswith((",", ";", ":", "—", "-")):
+            bonus = -8.5
+        elif next_w_low in VI_BREAK_WORDS:
+            bonus = -4.0
+        score = dist + bonus
+        if score < best_score:
+            best_score = score
+            best_idx = idx
+
+    line1 = " ".join(words[:best_idx]).strip()
+    line2 = " ".join(words[best_idx:]).strip()
+    return f"{line1}\n{line2}"
 
 
 def _write_single_srt_and_vtt(
@@ -54,13 +121,14 @@ def _write_single_srt_and_vtt(
     srt_path: Path,
     vtt_path: Path,
     use_dub_timing: bool,
+    max_line_chars: int = 42,
 ) -> None:
     srt_blocks: list[str] = []
     vtt_blocks: list[str] = ["WEBVTT\n"]
+    timings = _compute_clean_timings(segments, use_dub_timing)
 
-    for idx, (seg, txt) in enumerate(zip(segments, texts), start=1):
-        s, e = _seg_times(seg, use_dub_timing)
-        clean_txt = (txt or seg.orig_text).strip()
+    for idx, ((s, e), seg, txt) in enumerate(zip(timings, segments, texts), start=1):
+        clean_txt = _balance_subtitle_lines((txt or seg.orig_text).strip(), max_line_chars=max_line_chars)
         srt_blocks.append(f"{idx}\n{_fmt_srt_time(s)} --> {_fmt_srt_time(e)}\n{clean_txt}\n")
         vtt_blocks.append(f"{idx}\n{_fmt_vtt_time(s)} --> {_fmt_vtt_time(e)}\n{clean_txt}\n")
 
@@ -89,8 +157,8 @@ def write_all_subtitle_tracks(
         legacy_main_srt.write_text(prim_srt.read_text(encoding="utf-8"), encoding="utf-8")
 
     bi_lines: list[str] = []
-    for idx, seg in enumerate(segments, start=1):
-        s, e = _seg_times(seg, use_dub_timing)
+    timings = _compute_clean_timings(segments, use_dub_timing)
+    for idx, ((s, e), seg) in enumerate(zip(timings, segments), start=1):
         main_txt = (seg.vi_text or seg.orig_text).strip()
         orig_txt = seg.orig_text.strip()
         bi_lines.append(f"{idx}\n{_fmt_srt_time(s)} --> {_fmt_srt_time(e)}\n{main_txt}\n{orig_txt}\n")
@@ -150,11 +218,20 @@ def _escape_ass(text: str) -> str:
 
 
 def effective_output_resolution(options: JobOptions, orig_w: int, orig_h: int) -> tuple[int, int]:
-    if options.target_aspect == "9:16_blur":
-        return 720, 1280
-    if options.target_aspect == "16:9_blur":
-        return 1280, 720
-    return orig_w, orig_h
+    rw, rh = (orig_h, orig_w) if options.rotate_deg in (90, 270) else (orig_w, orig_h)
+    aspect_map = {
+        "9:16_blur": (1080, 1920),
+        "9:16_crop": (1080, 1920),
+        "9:16_stretch": (1080, 1920),
+        "16:9_blur": (1920, 1080),
+        "16:9_yt_inset": (1920, 1080),
+        "1:1_blur": (1080, 1080),
+        "4:5_blur": (1080, 1350),
+        "2:3_blur": (1080, 1620),
+        "4:3_blur": (1440, 1080),
+        "21:9_blur": (1920, 822),
+    }
+    return aspect_map.get(options.target_aspect, (rw, rh))
 
 
 def write_styled_ass(
@@ -167,30 +244,33 @@ def write_styled_ass(
     total_duration: float = 3600.0,
 ) -> Path:
     out_w, out_h = effective_output_resolution(options, video_width, video_height)
+    is_portrait = out_h > out_w
     short_side = min(max(1, out_w), max(1, out_h))
     scale = 720.0 / short_side
     play_x = int(round(out_w * scale))
     play_y = int(round(out_h * scale))
 
-    vi_font_px = int(round(options.sub_font_size * 1.95))
+    vi_font_px = int(round(options.sub_font_size * (1.78 if is_portrait else 1.95)))
     orig_font_px = max(20, int(round(vi_font_px * 0.68)))
 
     if options.target_aspect == "9:16_blur" and video_width > video_height:
-        # Place subtitle cleanly right below the centered 16:9 frame on vertical 9:16 canvas!
-        margin_v = int(play_y * 0.22)
+        margin_v = int(play_y * 0.21)
+    elif is_portrait:
+        margin_v = int(play_y * 0.12) if options.sub_position == "bottom" else int(play_y * 0.18)
     else:
         margin_v = 44 if options.sub_position == "bottom" else int(play_y * 0.16)
 
     margin_lr = int(play_x * 0.06)
+    max_line_chars = 27 if is_portrait else 44
     font_name = "Arial Unicode MS" if MAC_UNICODE_FONT_FILE.exists() else "Arial"
-    theme = SUBTITLE_THEME_MAP.get(options.sub_theme, SUBTITLE_THEME_MAP["classic_white"])
+    theme = SUBTITLE_THEME_MAP.get(options.sub_theme) or SUBTITLE_THEME_MAP["classic_white"]
 
     header = f"""[Script Info]
 ScriptType: v4.00+
 PlayResX: {play_x}
 PlayResY: {play_y}
 ScaledBorderAndShadow: yes
-WrapStyle: 0
+WrapStyle: 2
 
 [V4+ Styles]
 Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding
@@ -208,14 +288,17 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
         events.append(f"Dialogue: 2,0:00:00.00,{_fmt_ass_time(end_wm)},Watermark,,0,0,0,,{_escape_ass(wm)}")
 
     if options.output_mode in ("sub_only", "dub_and_sub"):
-        for seg in segments:
-            s, e = _seg_times(seg, use_dub_timing)
-            main_txt = _escape_ass((seg.vi_text or seg.orig_text).strip())
-            if not main_txt:
+        timings = _compute_clean_timings(segments, use_dub_timing)
+        for (s, e), seg in zip(timings, segments):
+            raw_main = (seg.vi_text or seg.orig_text).strip()
+            if not raw_main:
                 continue
+            wrapped_main = _balance_subtitle_lines(raw_main, max_line_chars=max_line_chars)
+            main_txt = _escape_ass(wrapped_main)
 
             if options.bilingual_sub and seg.orig_text.strip():
-                orig_txt = _escape_ass(seg.orig_text.strip())
+                orig_wrapped = _balance_subtitle_lines(seg.orig_text.strip(), max_line_chars=max_line_chars + 8)
+                orig_txt = _escape_ass(orig_wrapped)
                 line_text = f"{main_txt}\\N{{\\fs{orig_font_px}\\b0\\c&H00D8E2EC&}}{orig_txt}"
             else:
                 line_text = main_txt

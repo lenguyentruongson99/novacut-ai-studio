@@ -10,9 +10,10 @@ Tổ hợp sản xuất, tải, phiên dịch lồng tiếng, đọc kịch bả
 - Tải video **YouTube (`4K 2160p / 2K / 1080p60`)**, **TikTok & Douyin Full HD không logo**, **Bilibili**, **Facebook, Instagram, X/Twitter** và tự bắt luồng `.m3u8` / `.mp4` trên mọi trang Web.
 - Tự động chuẩn hoá sang định dạng quốc dân **`H.264 (avc1) + AAC + faststart`** xem mượt trên mọi thiết bị, hỗ trợ cắt đoạn nhanh theo giây, xuất riêng `.MP3 320kbps` / `.WAV Lossless` và mượn Cookie trình duyệt.
 
-### 2. 🌐 Phiên Dịch, Lồng Tiếng Đa Giọng & Xuất Phụ Đề Đa Ngôn Ngữ (`15 → 12 Ngôn Ngữ`)
-- Nhận diện giọng nói **Faster-Whisper + Silero VAD + Bộ lọc chống ảo giác & Khôi phục dải giọng hát/nhạc nền 2 lớp**, hỗ trợ cửa sổ luồng cho phim dài **10GB–50GB+**.
-- Dịch & lồng tiếng tự động sang **12 ngôn ngữ** (Tiếng Việt, Anh, Thái, Tây Ban Nha, Trung, Nhật, Hàn, Pháp, Đức, Nga, Indonesia, Bồ Đào Nha) kèm xuất trọn gói `.SRT` đa ngôn ngữ cùng lúc.
+### 2. 🌐 Phiên Dịch Ngữ Cảnh Điện Ảnh, Lồng Tiếng Đa Giọng & Phụ Đề Căn Khớp Môi (`15 → 12 Ngôn Ngữ`)
+- **AI Nghe Khớp Từng Chữ (`±40ms` Word-Level Lip-Sync)**: **Faster-Whisper (`Small` / `Medium` / `🔥 Large-v3 Turbo` `beam_size=5`) + Silero VAD + Bộ lọc chống ảo giác & Khôi phục dải giọng hát/nhạc nền 2 lớp**, tự động bám sát từng từ phát âm thật (loại bỏ trễ/hiện sớm phụ đề) và hỗ trợ cửa sổ luồng cho phim dài **10GB–50GB+**, kèm ưu tiên lấy Sub CC gốc chính chủ trên Bilibili & YouTube.
+- **Dịch Ngữ Cảnh Đa Câu & Từ Điển Xưng Hô Bắt Buộc (`A=B`)**: Tích hợp **Microsoft Bing Neural + Google GTX Đa Câu Ngữ Cảnh (Miễn phí, dịch gộp 14 câu liên tiếp kèm khoá cứng thuật ngữ `⟪G⟫` giữ mạch xưng hô `0%` lệch dòng)** cùng **Gemini 2.5 Flash/Pro** & **OpenAI GPT-4o / DeepSeek API** (bộ nhớ ngữ cảnh cuốn chiếu + ép chuẩn Từ điển thuật ngữ/xưng hô do người dùng đặt).
+- **Phụ Đề Điện Ảnh Chống Đè Nhịp & Cân Dòng Đôi (`WrapStyle: 2`)**: Tự động cân đối ngắt 2 dòng theo dấu câu/liên từ chuẩn Netflix (`27` ký tự/dòng cho video dọc `9:16` TikTok/Reels, `44` ký tự/dòng cho `16:9`), triệt tiêu `100%` lỗi đè thời gian và căn chuẩn cỡ chữ `PlayRes` cho toàn bộ 11 tỷ lệ khung hình & video xoay `90°/270°`.
 - Tự nhận diện giọng **Nam / Nữ** theo tần số âm gốc (`F0`), tách lọc giọng giữ nhạc nền (`Vocal Isolation`) và chỉnh sửa lời dịch kèm **Undo / Redo không giới hạn**.
 
 ### 3. 🎙️ Gửi Nội Dung → AI Tự Đọc Trong Video + Hiện Sub Căn Khớp & Phòng Thu TTS

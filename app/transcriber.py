@@ -46,6 +46,18 @@ HALLUCINATION_PATTERNS = [
 ]
 
 SPLIT_PUNCT = set("，。！？；,.!?;:")
+NOISE_TAG_RE = re.compile(
+    r"(\[(?:music|applause|laughter|âm nhạc|vỗ tay|cười|nhạc)\]"
+    r"|\((?:music|applause|laughter|음악|박수)\)"
+    r"|[♪♫♬]+)",
+    re.IGNORECASE,
+)
+
+
+def _clean_spoken_text(raw: str) -> str:
+    txt = NOISE_TAG_RE.sub(" ", raw or "")
+    txt = re.sub(r"\s+", " ", txt).strip()
+    return txt
 
 
 def get_whisper_model(model_name: str) -> WhisperModel:
@@ -113,9 +125,9 @@ def _split_words_into_chunks(words: list, max_dur: float = 6.8, max_chars: int =
     def flush() -> None:
         if not cur_words:
             return
-        text = "".join(w.word for w in cur_words).strip()
-        start = float(cur_words[0].start)
-        end = float(cur_words[-1].end)
+        text = _clean_spoken_text("".join(w.word for w in cur_words))
+        start = max(0.0, float(cur_words[0].start) - 0.04)
+        end = float(cur_words[-1].end) + 0.08
         if text and not _is_hallucination(text) and end > start:
             chunks.append({"start": round(start, 3), "end": round(end, 3), "text": text})
         cur_words.clear()
@@ -147,21 +159,33 @@ def _collect_segments(
     progress_cb: Optional[Callable[[int, str], None]],
 ) -> list[dict]:
     is_cjk = detected_lang in ("zh", "ja", "ko")
-    max_chars = 36 if is_cjk else 85
+    max_chars = 32 if is_cjk else 76
     raw_chunks: list[dict] = []
 
     for seg in segments_gen:
-        text = (seg.text or "").strip()
+        text = _clean_spoken_text(seg.text or "")
         if _is_hallucination(text):
             continue
         no_speech = float(getattr(seg, "no_speech_prob", 0.0) or 0.0)
         avg_lp = float(getattr(seg, "avg_logprob", -0.3) or -0.3)
         comp_ratio = float(getattr(seg, "compression_ratio", 1.0) or 1.0)
-        if comp_ratio > 2.65 or (no_speech > 0.78 and avg_lp < -0.95):
+        if comp_ratio > 2.60 or (no_speech > 0.76 and avg_lp < -0.92):
             continue
 
-        if seg.words and ((seg.end - seg.start) > 6.8 or len(text) > max_chars):
-            raw_chunks.extend(_split_words_into_chunks(list(seg.words), max_dur=6.5, max_chars=max_chars))
+        words_list = [w for w in (seg.words or []) if getattr(w, "word", "").strip()]
+        if words_list and ((seg.end - seg.start) > 5.4 or len(text) > max_chars):
+            raw_chunks.extend(_split_words_into_chunks(words_list, max_dur=5.2, max_chars=max_chars))
+        elif words_list:
+            # Snap start/end directly to actual spoken word timestamps (±40ms lip-sync!)
+            w_start = max(float(seg.start), float(words_list[0].start) - 0.05)
+            w_end = min(float(seg.end) + 0.15, float(words_list[-1].end) + 0.10)
+            raw_chunks.append(
+                {
+                    "start": round(max(0.0, w_start), 3),
+                    "end": round(max(w_start + 0.28, w_end), 3),
+                    "text": text,
+                }
+            )
         else:
             raw_chunks.append(
                 {
@@ -213,7 +237,9 @@ def transcribe_audio(
                 seg_gen_w, info_w = model.transcribe(
                     block,
                     language=lang_arg,
-                    beam_size=2,
+                    beam_size=5,
+                    best_of=5,
+                    temperature=(0.0, 0.2, 0.4),
                     vad_filter=True,
                     vad_parameters={
                         "threshold": 0.28,
@@ -242,11 +268,13 @@ def transcribe_audio(
         if audio_waveform.ndim > 1:
             audio_waveform = np.mean(audio_waveform, axis=1, dtype=np.float32)
 
-        # Pass 1: Fast beam_size=2 + Tuned Silero VAD (~2.4x faster!)
+        # Pass 1: High-accuracy beam_size=5 + Tuned Silero VAD + Word-level Lip-Sync Timestamps
         segments_gen, info = model.transcribe(
             audio_waveform,
             language=lang_arg,
-            beam_size=2,
+            beam_size=5,
+            best_of=5,
+            temperature=(0.0, 0.2, 0.4),
             vad_filter=True,
             vad_parameters={
                 "threshold": 0.30,
@@ -273,7 +301,9 @@ def transcribe_audio(
             seg_gen2, info2 = model.transcribe(
                 vocal_wave,
                 language=lang_arg,
-                beam_size=2,
+                beam_size=5,
+                best_of=5,
+                temperature=(0.0, 0.2, 0.4),
                 vad_filter=True,
                 vad_parameters={
                     "threshold": 0.16,
@@ -331,6 +361,11 @@ def transcribe_audio(
             merged[-1]["text"] = f"{merged[-1]['text']}{sep}{ch['text']}".strip()
         else:
             merged.append(ch)
+
+    # Strictly enforce non-overlapping timestamps so two subtitles never stack or jump
+    for idx in range(len(merged) - 1):
+        if merged[idx]["end"] > merged[idx + 1]["start"] - 0.025:
+            merged[idx]["end"] = round(max(merged[idx]["start"] + 0.20, merged[idx + 1]["start"] - 0.025), 3)
 
     items = [
         SegmentItem(

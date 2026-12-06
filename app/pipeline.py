@@ -163,6 +163,7 @@ class JobManager:
                     job_id=job_id,
                     source_mp4=source_mp4,
                     pre_segments=dl_res.get("cc_segments") or [],
+                    pre_lang=dl_res.get("cc_lang") or "auto",
                 )
             except Exception as exc:
                 self._update(
@@ -189,7 +190,7 @@ class JobManager:
                 job.orig_video_url = f"/api/jobs/{job_id}/media/source.mp4"
                 self._save_state(job)
 
-                await self._process_downloaded_video(job_id=job_id, source_mp4=source_mp4, pre_segments=[])
+                await self._process_downloaded_video(job_id=job_id, source_mp4=source_mp4, pre_segments=[], pre_lang="auto")
             except Exception as exc:
                 self._update(
                     job_id,
@@ -204,6 +205,7 @@ class JobManager:
         job_id: str,
         source_mp4: Path,
         pre_segments: list[SegmentItem],
+        pre_lang: str = "auto",
     ) -> None:
         job = self.jobs[job_id]
         job_dir = self._job_dir(job_id)
@@ -214,8 +216,8 @@ class JobManager:
 
         if pre_segments:
             segments = pre_segments
-            job.detected_language = "zh"
-            self._update(job_id, step="transcribe", progress=52, message=f"Đã trích xuất {len(segments)} câu phụ đề gốc từ Bilibili!")
+            job.detected_language = pre_lang if pre_lang and pre_lang != "auto" else (job.options.source_lang or "auto")
+            self._update(job_id, step="transcribe", progress=52, message=f"Đã trích xuất {len(segments)} câu phụ đề gốc chuẩn xác!")
         else:
             if not media_info["has_audio"]:
                 raise RuntimeError("Video này không có luồng âm thanh để nhận diện giọng nói.")

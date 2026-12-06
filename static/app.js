@@ -949,8 +949,26 @@
   });
 
   document.getElementById("translationEngineSelect").addEventListener("change", (e) => {
-    document.getElementById("apiConfigBox").classList.toggle("hidden", e.target.value === "free");
-    document.getElementById("apiBaseUrlGroup").classList.toggle("hidden", e.target.value !== "openai");
+    const v = e.target.value;
+    document.getElementById("apiConfigBox").classList.toggle("hidden", v === "free");
+    document.getElementById("apiBaseUrlGroup").classList.toggle("hidden", v !== "openai");
+    const modelInp = document.getElementById("apiModelInput");
+    if (v === "gemini" && (modelInp.value === "gpt-4o-mini" || !modelInp.value.trim())) {
+      modelInp.value = "gemini-2.5-flash";
+    } else if (v === "openai" && (modelInp.value.startsWith("gemini") || !modelInp.value.trim())) {
+      modelInp.value = "gpt-4o-mini";
+    }
+  });
+
+  document.querySelectorAll(".tr-glossary-preset").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const inp = document.getElementById("trGlossaryInput");
+      const add = (btn.dataset.gloss || "").trim();
+      if (!add) return;
+      const cur = inp.value.trim();
+      inp.value = cur ? (cur.includes(add) ? cur : `${cur}, ${add}`) : add;
+      showAppToast("✓ Đã nạp mẫu Từ điển xưng hô / thuật ngữ!");
+    });
   });
 
   const trLogoFileInput = document.getElementById("trLogoFileInput");
@@ -996,6 +1014,7 @@
       api_key: document.getElementById("apiKeyInput").value.trim() || null,
       api_model: document.getElementById("apiModelInput").value.trim() || null,
       api_base_url: document.getElementById("apiBaseUrlInput").value.trim() || null,
+      custom_glossary: document.getElementById("trGlossaryInput").value.trim(),
       voice_id: voiceSelect.value,
       voice_mode: document.getElementById("voiceModeSelect").value,
       vocal_isolation: document.getElementById("vocalIsolationCheck").checked,
@@ -5769,6 +5788,9 @@
     };
 
     fillOpts(dlQualitySelect, cfg.download_qualities);
+    if (cfg.whisper_models && cfg.whisper_models.length) {
+      fillOpts(document.getElementById("whisperModelSelect"), cfg.whisper_models);
+    }
     fillOpts(sourceLangSelect, cfg.source_languages);
     fillOpts(targetLangSelect, cfg.target_languages);
     fillOpts(narLangSelect, cfg.target_languages);

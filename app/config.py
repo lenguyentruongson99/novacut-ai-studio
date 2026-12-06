@@ -202,16 +202,20 @@ SUPPORTED_VOICES = [
 
 WHISPER_MODELS = [
     {
-        "id": "base",
-        "name": "Base (~145MB) — Siêu nhanh, phù hợp video thoại rõ",
+        "id": "small",
+        "name": "⚡ Small (~465MB) — Nhanh & Chính xác cao (Khuyên dùng hàng ngày)",
     },
     {
-        "id": "small",
-        "name": "Small (~465MB) — Cân bằng tốc độ & độ chính xác (Khuyên dùng)",
+        "id": "large-v3-turbo",
+        "name": "🔥 Large-v3 Turbo (~800MB) — Chuẩn Studio Quốc Tế, bắt từ cực chuẩn & nhanh!",
     },
     {
         "id": "medium",
-        "name": "Medium (~1.5GB) — Độ chính xác cao cho video ồn/nhiều thuật ngữ",
+        "name": "💎 Medium (~1.5GB) — Chi tiết cao cho video ồn / nhiều thuật ngữ",
+    },
+    {
+        "id": "base",
+        "name": "🚀 Base (~145MB) — Siêu tốc cho phim dài hàng giờ thoại rõ",
     },
 ]
 

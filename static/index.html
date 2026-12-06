@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>NovaCut AI Studio — Tải 4K • Dịch Đa Ngữ • Giọng Đọc TTS • Edit Logo & Làm Mờ • Tạo Phim AI</title>
-  <link rel="stylesheet" href="/style.css?v=7.2" />
+  <link rel="stylesheet" href="/style.css?v=7.3" />
 </head>
 <body>
   <div class="bg-glow bg-glow-pink"></div>
@@ -262,25 +262,65 @@
           </div>
         </div>
 
-        <details class="advanced-panel">
-          <summary>⚙️ Chữ Watermark, Phụ đề Song ngữ, Whisper & AI API Key...</summary>
-          <div class="advanced-grid">
-            <div class="form-group"><label class="field-label">🏷️ Chữ Watermark góc phải</label><input type="text" id="watermarkInput" placeholder="@TenKenhCuaBan" /></div>
-            <div class="form-group checkbox-stack">
-              <label class="check-item"><input type="checkbox" id="colorBoostCheck" /><span>✨ Tăng tươi màu</span></label>
-              <label class="check-item"><input type="checkbox" id="bilingualCheck" /><span>📖 Phụ đề Song ngữ</span></label>
-              <label class="check-item"><input type="checkbox" id="preferCcCheck" checked /><span>⚡ Ưu tiên lấy Sub CC gốc</span></label>
+        <!-- BẢNG CHUẨN HOÁ AI NGHE TỪNG CHỮ, DỊCH NGỮ CẢNH & TỪ ĐIỂN XƯNG HÔ -->
+        <div class="subpanel" style="margin-top:10px;margin-bottom:10px;border-color:rgba(16,185,129,0.45);background:linear-gradient(180deg,rgba(16,185,129,0.08),rgba(15,23,42,0.55));">
+          <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;">
+            <h4>🎯 Chuẩn Hoá AI Nghe Khớp Môi (±40ms) • Dịch Ngữ Cảnh Đa Câu • Từ Điển Xưng Hô</h4>
+            <div style="display:flex;gap:6px;flex-wrap:wrap;">
+              <button type="button" class="btn-ghost-sm tr-glossary-preset" data-gloss="I=mình, you=các bạn, we=chúng mình">👤 Xưng hô Review (mình/các bạn)</button>
+              <button type="button" class="btn-ghost-sm tr-glossary-preset" data-gloss="师父=Sư phụ, 师兄=Sư huynh, 宗门=Tông môn, 修炼=Tu luyện">⚔️ Tiên hiệp / Cổ trang</button>
+              <button type="button" class="btn-ghost-sm tr-glossary-preset" data-gloss="Solar System=Hệ Mặt Trời, Milky Way=Dải Ngân Hà, Black Hole=Hố Đen, AI=Trí tuệ nhân tạo">🔬 Khoa học / Công nghệ</button>
             </div>
-            <div class="form-group"><label class="field-label">Mô hình Whisper</label><select id="whisperModelSelect"><option value="base">Base (Siêu nhanh cho video dài)</option><option value="small" selected>Small (Nhanh & Chuẩn)</option><option value="medium">Medium (Chi tiết cao)</option></select></div>
-            <div class="form-group"><label class="field-label">Bộ dịch</label><select id="translationEngineSelect"><option value="free" selected>Miễn phí đa luồng</option><option value="gemini">Gemini API</option><option value="openai">OpenAI / DeepSeek API</option></select></div>
-            <div class="api-box hidden" id="apiConfigBox">
-              <div class="form-group"><label class="field-label">API Key</label><input type="password" id="apiKeyInput" /></div>
-              <div class="form-group"><label class="field-label">Model</label><input type="text" id="apiModelInput" value="gemini-2.5-flash" /></div>
+          </div>
+          <div class="quick-row-4" style="margin-top:10px;">
+            <div class="form-group">
+              <label class="field-label">🧠 Mô hình AI Nghe (Whisper)</label>
+              <select id="whisperModelSelect">
+                <option value="small" selected>Small (Nhanh & Chuẩn - Khuyên dùng)</option>
+                <option value="large-v3-turbo">🔥 Large-v3 Turbo (Siêu chuẩn rạp phim ~800MB)</option>
+                <option value="medium">Medium (Độ chi tiết cao - đa ngôn ngữ khó)</option>
+                <option value="base">Base (Siêu tốc cho video dài 1 - 3 tiếng)</option>
+              </select>
+            </div>
+            <div class="form-group">
+              <label class="field-label">🌐 Bộ Dịch AI Ngữ Cảnh</label>
+              <select id="translationEngineSelect">
+                <option value="free" selected>Neural AI Đa Câu Ngữ Cảnh (Bing + Google GTX Miễn phí)</option>
+                <option value="gemini">Gemini 2.5 Flash / Pro API (Chuẩn biên dịch viên)</option>
+                <option value="openai">OpenAI GPT-4o / DeepSeek API</option>
+              </select>
+            </div>
+            <div class="form-group" style="grid-column: span 2;">
+              <label class="field-label">📖 Từ điển Thuật ngữ & Xưng hô cố định (Cú pháp: Từ gốc=Từ dịch, cách nhau dấu phẩy)</label>
+              <input type="text" id="trGlossaryInput" placeholder="VD: Solar System=Hệ Mặt Trời, I=mình, you=các bạn, Elon Musk=Elon Musk..." />
+            </div>
+          </div>
+          <div class="api-box hidden" id="apiConfigBox" style="margin-top:10px;">
+            <div class="quick-row-3">
+              <div class="form-group"><label class="field-label">🔑 API Key (Gemini / OpenAI / DeepSeek)</label><input type="password" id="apiKeyInput" placeholder="Dán API Key vào đây..." /></div>
+              <div class="form-group"><label class="field-label">Model AI</label><input type="text" id="apiModelInput" value="gemini-2.5-flash" /></div>
               <div class="form-group hidden" id="apiBaseUrlGroup"><label class="field-label">Base URL</label><input type="text" id="apiBaseUrlInput" value="https://api.openai.com/v1" /></div>
             </div>
-            <div class="form-group"><label class="field-label">Âm lượng nền: <strong id="duckVolLabel">14%</strong></label><input type="range" id="duckVolRange" min="0" max="60" value="14" /></div>
-            <div class="form-group"><label class="field-label">Tốc độ giọng: <strong id="speechRateLabel">+5%</strong></label><input type="range" id="speechRateRange" min="-20" max="35" value="5" /></div>
-            <div class="form-group"><label class="field-label">Cỡ chữ Sub: <strong id="fontSizeLabel">22</strong></label><input type="range" id="fontSizeRange" min="15" max="36" value="22" /></div>
+          </div>
+          <div style="display:flex;gap:14px;align-items:center;flex-wrap:wrap;margin-top:10px;">
+            <label class="check-pill"><input type="checkbox" id="bilingualCheck" /><span>📖 Bật Phụ đề Song ngữ (Dòng dịch + Dòng gốc)</span></label>
+            <label class="check-pill"><input type="checkbox" id="preferCcCheck" checked /><span>⚡ Ưu tiên lấy Sub CC gốc chính chủ (Bilibili / YouTube)</span></label>
+            <div style="display:flex;align-items:center;gap:8px;margin-left:auto;">
+              <span class="field-label" style="margin:0;">📏 Cỡ chữ Sub (<strong id="fontSizeLabel">22</strong>):</span>
+              <input type="range" id="fontSizeRange" min="15" max="36" value="22" style="width:120px;" />
+            </div>
+          </div>
+        </div>
+
+        <details class="advanced-panel">
+          <summary>⚙️ Tuỳ chỉnh Chữ Watermark, Tăng tươi màu, Âm lượng nền & Tốc độ giọng đọc...</summary>
+          <div class="advanced-grid">
+            <div class="form-group"><label class="field-label">🏷️ Chữ Watermark góc phải</label><input type="text" id="watermarkInput" placeholder="@TenKenhCuaBan" /></div>
+            <div class="form-group checkbox-stack" style="justify-content:center;">
+              <label class="check-item"><input type="checkbox" id="colorBoostCheck" /><span>✨ Tăng tươi màu rực rỡ</span></label>
+            </div>
+            <div class="form-group"><label class="field-label">Âm lượng nhạc nền khi lồng tiếng: <strong id="duckVolLabel">14%</strong></label><input type="range" id="duckVolRange" min="0" max="60" value="14" /></div>
+            <div class="form-group"><label class="field-label">Tốc độ giọng đọc AI: <strong id="speechRateLabel">+5%</strong></label><input type="range" id="speechRateRange" min="-20" max="35" value="5" /></div>
           </div>
         </details>
 
@@ -2124,6 +2164,6 @@
     </div>
   </div>
 
-  <script src="/app.js?v=7.2"></script>
+  <script src="/app.js?v=7.3"></script>
 </body>
 </html>
