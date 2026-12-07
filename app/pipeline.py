@@ -20,7 +20,7 @@ from .media_utils import extract_audio_wav, fast_copy_file, get_media_info, norm
 from .schemas import JobOptions, JobStatusResponse, SegmentItem, SocialPostPack
 from .storage_manager import save_to_output_folder
 from .subtitles import render_final_video, write_all_subtitle_tracks, write_styled_ass
-from .transcriber import transcribe_audio
+from .transcriber import prepare_clean_asr_audio_16k, transcribe_audio
 from .translator import _translate_single_free, translate_segments
 
 
@@ -232,9 +232,14 @@ class JobManager:
             if not media_info["has_audio"]:
                 raise RuntimeError("Video này không có luồng âm thanh để nhận diện giọng nói.")
 
-            self._update(job_id, step="transcribe", progress=24, message="Đang trích xuất âm thanh chuẩn 16kHz cho AI nhận diện...")
+            self._update(job_id, step="transcribe", progress=24, message="🎧 Đang tách lọc giọng nói/hát sạch khỏi nhạc nền cho AI Nghe chuẩn...")
             wav_16k = job_dir / "speech_16k.wav"
-            await asyncio.to_thread(extract_audio_wav, source_mp4, wav_16k, 16000, 1)
+            await asyncio.to_thread(
+                prepare_clean_asr_audio_16k,
+                source_mp4,
+                wav_16k,
+                job_dir / "orig_44k.wav",
+            )
 
             def _stt_prog(pct: int, msg: str) -> None:
                 self._update(job_id, step="transcribe", progress=26 + int(pct * 0.21), message=msg)

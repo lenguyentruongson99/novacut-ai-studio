@@ -228,6 +228,13 @@ def _polish_subtitle_text(
     if target_lang in ("zh", "zh-TW", "yue", "ja"):
         t = re.sub(r"\s*([，。！？；：、])\s*", r"\1", t)
 
+    # Apply Vietnamese contextual spelling & homophone fixes on translated Vietnamese text too
+    if target_lang == "vi" and t:
+        from .hardsub_ocr import VI_COLLOCATION_FIXES
+
+        for pat, repl in VI_COLLOCATION_FIXES:
+            t = pat.sub(repl, t)
+
     # Capitalize first alphabetic character for Latin/Cyrillic subtitle scripts
     if target_lang in ("vi", "en", "es", "fr", "de", "ru", "id", "ms", "fil", "it", "pt", "tr", "nl", "pl", "sv") and t:
         for i, ch in enumerate(t):
@@ -254,21 +261,26 @@ LANG_REGISTER_NOTES: dict[str, str] = {
 }
 
 
-def _build_system_prompt(target_lang: str, custom_glossary: str = "") -> str:
+def _build_system_prompt(target_lang: str, custom_glossary: str = "", singing_lyrics: bool = False) -> str:
     t_info = TARGET_LANG_MAP.get(target_lang, TARGET_LANG_MAP["vi"])
     lang_label = t_info["native_name"]
     reg_note = LANG_REGISTER_NOTES.get(target_lang, f"Use natural, native spoken {lang_label} phrasing.")
+    singing_note = (
+        "\nSinging / Song Lyric Mode: Translate into poetic, smooth, singable lyrics with syllable count closely matching each original phrase so the AI Singer fits the melody!"
+        if singing_lyrics
+        else ""
+    )
     glossary_note = (
         f"\nMandatory glossary / pronoun rules from user: {custom_glossary.strip()}"
         if (custom_glossary or "").strip()
         else ""
     )
-    return f"""You are a master cinema subtitle translator and voiceover localization director.
-Translate all subtitle lines with 100% contextual accuracy into natural, idiomatic {lang_label} (code: {target_lang}).
+    return f"""You are a master cinema subtitle translator, lyricist, and voiceover localization director.
+Translate all subtitle lines with 100% contextual accuracy and ZERO spelling typos into natural, idiomatic {lang_label} (code: {target_lang}).
 Mandatory rules:
 1. Translate the MEANING in full context across consecutive lines — NEVER translate stiffly word-by-word.
 2. {reg_note}
-3. Keep each line concise and rhythmic so AI voiceover dubbing matches the speaker's timing naturally.
+3. Keep each line concise and rhythmic so AI voiceover/singing matches the speaker's timing naturally.{singing_note}
 4. Accurately localize idioms, technical/science terms, anime/gaming/film nuances.{glossary_note}
 5. Preserve exact item count and `id` values. Return ONLY valid JSON: [{{"id": 1, "tr": "..."}}, ...]"""
 

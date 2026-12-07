@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>NovaCut AI Studio — Tải 4K • Dịch Đa Ngữ • Giọng Đọc TTS • Edit Logo & Làm Mờ • Tạo Phim AI</title>
-  <link rel="stylesheet" href="/style.css?v=7.5" />
+  <link rel="stylesheet" href="/style.css?v=7.6" />
 </head>
 <body>
   <div class="bg-glow bg-glow-pink"></div>
@@ -319,7 +319,15 @@
               </select>
             </div>
           </div>
-          <div class="quick-row-3" style="margin-top:10px;">
+          <div class="quick-row-4" style="margin-top:10px;">
+            <div class="form-group">
+              <label class="field-label">🎤 Chế độ Video Hát / Ca Nhạc</label>
+              <select id="singingModeSelect">
+                <option value="auto" selected>🎤 Tự động Hát theo giai điệu khi gặp Bài hát / MV</option>
+                <option value="always_sing">🎵 Ép chế độ Ca Sĩ AI Hát Cover toàn bộ video</option>
+                <option value="speech_only">🗣️ Chỉ đọc lồng tiếng thoại thông thường</option>
+              </select>
+            </div>
             <div class="form-group">
               <label class="field-label">🌐 Bộ Dịch AI Ngữ Cảnh</label>
               <select id="translationEngineSelect">
@@ -2351,6 +2359,6 @@
     </div>
   </div>
 
-  <script src="/app.js?v=7.5"></script>
+  <script src="/app.js?v=7.6"></script>
 </body>
 </html>

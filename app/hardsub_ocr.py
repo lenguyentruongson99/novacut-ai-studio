@@ -497,15 +497,20 @@ def _strip_accents_ascii(text: str) -> str:
 def _phonetic_skeleton_match(ocr_txt: str, whisper_txt: str) -> float:
     """
     Checks whether the burned-in text on screen at timestamp `t` corresponds to what the speaker
-    is actually saying (`whisper_txt`), rejecting unrelated title cards / credits / watermarks!
+    is actually saying (`whisper_txt`), rejecting unrelated title cards / 1-word graphics / watermarks!
     """
     a = _strip_accents_ascii(ocr_txt)
     b = _strip_accents_ascii(whisper_txt)
     if not a or not b:
         return 0.0
+    # Prevent a short 1-word graphic (e.g. "MILKY") from replacing a full spoken sentence!
+    len_ratio = len(a) / float(max(1, len(b)))
+    if len_ratio < 0.52 or len_ratio > 2.2:
+        return 0.0
     if a in b or b in a:
         short_l = min(len(a), len(b))
-        if short_l >= 5:
+        long_l = max(len(a), len(b))
+        if short_l >= 8 and (short_l / float(long_l)) >= 0.58:
             return 0.85
     return SequenceMatcher(None, a, b).ratio()
 

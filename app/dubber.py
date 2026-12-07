@@ -15,9 +15,10 @@ from .ai_hub import resolve_active_llm_credentials
 from .config import SUPPORTED_VOICES, default_voice_for_lang, ensure_ffmpeg
 from .media_utils import extract_audio_wav, run_cmd
 from .schemas import JobOptions, SegmentItem
+from .singing_engine import detect_is_singing_phrase, synthesize_singing_vocal_from_tts
 
 try:
-    from pedalboard import Compressor, Gain, HighpassFilter, Limiter, PeakFilter, Pedalboard
+    from pedalboard import Compressor, Gain, HighpassFilter, Limiter, PeakFilter, Pedalboard, time_stretch as pb_time_stretch
 
     _VOICE_MASTER_BOARD: Optional[Pedalboard] = Pedalboard(
         [
@@ -32,6 +33,7 @@ try:
     )
 except Exception:
     _VOICE_MASTER_BOARD = None
+    pb_time_stretch = None  # type: ignore[assignment]
 
 SAMPLE_RATE = 44100
 LATIN_LANGS = {"vi", "en", "es", "fr", "de", "id", "ms", "fil", "it", "pt", "tr", "nl", "pl", "sv"}
@@ -481,8 +483,26 @@ async def _synthesize_one_tts(
 
 
 def _time_stretch_wav(in_wav: Path, out_wav: Path, speed: float) -> np.ndarray:
+    clamped = max(0.55, min(1.95, speed))
+    if pb_time_stretch is not None:
+        try:
+            raw, _ = sf.read(str(in_wav), dtype="float32")
+            stretched = pb_time_stretch(
+                raw.reshape(-1).astype(np.float32),
+                SAMPLE_RATE,
+                stretch_factor=float(clamped),
+                pitch_shift_in_semitones=0.0,
+                high_quality=True,
+                transient_mode="smooth",
+                retain_phase_continuity=True,
+                preserve_formants=True,
+            ).reshape(-1)
+            sf.write(str(out_wav), stretched, SAMPLE_RATE, subtype="PCM_16")
+            return stretched
+        except Exception:
+            pass
+
     ffmpeg, _ = ensure_ffmpeg()
-    clamped = max(0.5, min(2.0, speed))
     run_cmd(
         [
             ffmpeg,
@@ -533,19 +553,21 @@ async def build_dubbed_audio(
     openai_key = oa_creds["api_key"] if oa_creds else ""
     openai_base = oa_creds["base_url"] if oa_creds else "https://api.openai.com/v1"
 
-    def _analyze_speakers_and_energy() -> tuple[dict[int, str], dict[int, str], dict[int, float]]:
+    def _analyze_speakers_and_energy() -> tuple[dict[int, str], dict[int, str], dict[int, float], dict[int, bool]]:
         voices_out: dict[int, str] = {}
         genders_out: dict[int, str] = {}
         rms_map: dict[int, float] = {}
+        singing_flags: dict[int, bool] = {}
         has_wav = has_orig_audio and orig_wav.exists()
         f_pitch = sf.SoundFile(str(orig_wav), "r") if has_wav else None
         try:
             for idx, seg in enumerate(segments):
                 chosen_gender: Optional[str] = seg.speaker_gender
                 seg_rms = 0.05
+                is_sung = False
                 if f_pitch is not None:
                     s0 = max(0, min(len(f_pitch), int(seg.start * SAMPLE_RATE)))
-                    s1 = max(s0, min(len(f_pitch), int(min(seg.end, seg.start + 3.2) * SAMPLE_RATE)))
+                    s1 = max(s0, min(len(f_pitch), int(min(seg.end, seg.start + 4.5) * SAMPLE_RATE)))
                     if s1 - s0 > int(0.15 * SAMPLE_RATE):
                         f_pitch.seek(s0)
                         sl = f_pitch.read(s1 - s0, dtype="float32", always_2d=True)
@@ -555,6 +577,13 @@ async def build_dubbed_audio(
                             chosen_gender = detect_segment_speaker_gender(
                                 mono_sl, SAMPLE_RATE, 0.0, (s1 - s0) / SAMPLE_RATE
                             )
+                        if options.singing_mode == "always_sing":
+                            is_sung = True
+                        elif options.singing_mode == "auto" and (s1 - s0) >= int(0.65 * SAMPLE_RATE):
+                            is_sung = detect_is_singing_phrase(sl, SAMPLE_RATE)
+                elif options.singing_mode == "always_sing":
+                    is_sung = True
+
                 if chosen_gender not in ("female", "male"):
                     if options.voice_mode == "alternating":
                         chosen_gender = "female" if idx % 2 == 0 else "male"
@@ -564,6 +593,7 @@ async def build_dubbed_audio(
                 seg.speaker_gender = chosen_gender  # type: ignore[assignment]
                 genders_out[seg.id] = chosen_gender
                 rms_map[seg.id] = seg_rms
+                singing_flags[seg.id] = is_sung
                 voice_for_seg = (
                     _resolve_voice_for_target(base_voice, options.target_lang, chosen_gender)
                     if options.voice_mode in ("auto_gender", "alternating")
@@ -574,12 +604,23 @@ async def build_dubbed_audio(
             if f_pitch is not None:
                 f_pitch.close()
 
+        # If >= 36% of phrases in the video are sung, treat it as a Song / MV and enable singing across musical lines!
+        if options.singing_mode == "auto" and singing_flags:
+            sung_ratio = sum(1 for v in singing_flags.values() if v) / max(1, len(singing_flags))
+            if sung_ratio >= 0.36:
+                for k in singing_flags:
+                    singing_flags[k] = True
+            elif sung_ratio < 0.16:
+                for k in singing_flags:
+                    singing_flags[k] = False
+
         med_rms = float(np.median(list(rms_map.values()))) if rms_map else 0.05
         med_rms = max(1e-4, med_rms)
         energy_ratios = {sid: float(r / med_rms) for sid, r in rms_map.items()}
-        return voices_out, genders_out, energy_ratios
+        return voices_out, genders_out, energy_ratios, singing_flags
 
-    seg_voices, seg_genders, seg_energies = await asyncio.to_thread(_analyze_speakers_and_energy)
+    seg_voices, seg_genders, seg_energies, seg_singing = await asyncio.to_thread(_analyze_speakers_and_energy)
+    any_singing = any(seg_singing.values())
     wav_map: dict[int, Optional[Path]] = {}
 
     async def _wrapped(idx: int, seg: SegmentItem) -> None:
@@ -610,63 +651,91 @@ async def build_dubbed_audio(
     await asyncio.gather(*(_wrapped(i, s) for i, s in enumerate(segments)))
 
     if progress_cb:
-        msg = (
-            "Đang tách lọc giọng gốc giữ nhạc nền & trộn luồng âm thanh ấm phòng thu..."
-            if options.vocal_isolation
-            else "Đang căn nhịp thở tự nhiên & trộn âm thanh nền (Studio Streaming Mixer)..."
-        )
+        if any_singing:
+            msg = "🎵 Đang uốn giọng AI Hát theo đúng nốt nhạc & giai điệu bài hát gốc (Melody Pitch-Sync + Reverb)..."
+        elif options.vocal_isolation:
+            msg = "Đang tách lọc giọng gốc giữ nhạc nền & trộn luồng âm thanh ấm phòng thu..."
+        else:
+            msg = "Đang căn nhịp thở tự nhiên & trộn âm thanh nền (Studio Streaming Mixer)..."
         progress_cb(85, msg)
 
     def _mix_streaming() -> Path:
         placed_meta: list[tuple[int, int, Path]] = []
         cursor_sec = 0.0
         n_segs = len(segments)
+        orig_sf_for_melody = sf.SoundFile(str(orig_wav), "r") if (any_singing and has_orig_audio and orig_wav.exists()) else None
 
-        for i, seg in enumerate(segments):
-            wpath = wav_map.get(seg.id)
-            if not wpath or not wpath.exists():
-                seg.dub_start = seg.start
-                seg.dub_end = seg.end
-                seg.speed_factor = 1.0
-                continue
+        try:
+            for i, seg in enumerate(segments):
+                wpath = wav_map.get(seg.id)
+                if not wpath or not wpath.exists():
+                    seg.dub_start = seg.start
+                    seg.dub_end = seg.end
+                    seg.speed_factor = 1.0
+                    continue
 
-            w_info = sf.info(str(wpath))
-            tts_dur = w_info.frames / float(SAMPLE_RATE)
-            if tts_dur <= 0.02:
-                continue
+                target_start = max(seg.start, cursor_sec)
+                orig_dur = max(0.40, seg.end - seg.start)
 
-            target_start = max(seg.start, cursor_sec)
-            orig_dur = max(0.35, seg.end - seg.start)
+                if seg_singing.get(seg.id) and orig_sf_for_melody is not None:
+                    # Singing Mode: lock onto the original singer's musical bar & melody contour!
+                    s0 = max(0, min(len(orig_sf_for_melody), int(seg.start * SAMPLE_RATE)))
+                    s1 = max(s0, min(len(orig_sf_for_melody), int(seg.end * SAMPLE_RATE)))
+                    if s1 - s0 >= 1024:
+                        orig_sf_for_melody.seek(s0)
+                        orig_sl = orig_sf_for_melody.read(s1 - s0, dtype="float32", always_2d=True)
+                        tts_arr, _ = sf.read(str(wpath), dtype="float32")
+                        max_bar_dur = (
+                            max(0.45, min(segments[i + 1].start - 0.03 - target_start, orig_dur + 0.65))
+                            if i + 1 < n_segs
+                            else orig_dur + 0.65
+                        )
+                        sung_arr = synthesize_singing_vocal_from_tts(
+                            tts_mono=tts_arr,
+                            orig_stereo_slice=orig_sl,
+                            target_phrase_dur=min(orig_dur, max_bar_dur),
+                            gender=seg_genders.get(seg.id, "female"),
+                            sr=SAMPLE_RATE,
+                        )
+                        sung_path = tts_dir / f"seg_{seg.id:04d}_sung.wav"
+                        sf.write(str(sung_path), sung_arr, SAMPLE_RATE, subtype="PCM_16")
+                        wpath = sung_path
 
-            # Borrow silent gap before next sentence generously so speech stays un-rushed & emotional!
-            if i + 1 < n_segs:
-                next_boundary = max(target_start + 0.40, segments[i + 1].start - 0.05)
-                allowed_dur = min(next_boundary - target_start, orig_dur + 1.85)
-            else:
-                end_bound = max(video_duration, seg.end + 1.50)
-                allowed_dur = min(max(0.5, end_bound - target_start), orig_dur + 1.85)
+                w_info = sf.info(str(wpath))
+                tts_dur = w_info.frames / float(SAMPLE_RATE)
+                if tts_dur <= 0.02:
+                    continue
 
-            allowed_dur = max(0.35, allowed_dur)
-            final_clip_path = wpath
-            speed = 1.0
-            if tts_dur > allowed_dur * 1.04:
-                speed = min(options.max_auto_speed, tts_dur / allowed_dur)
-                if speed > 1.04:
-                    stretched_path = tts_dir / f"seg_{seg.id:04d}_stretch.wav"
-                    _time_stretch_wav(wpath, stretched_path, speed)
-                    final_clip_path = stretched_path
+                if i + 1 < n_segs:
+                    next_boundary = max(target_start + 0.40, segments[i + 1].start - 0.05)
+                    allowed_dur = min(next_boundary - target_start, orig_dur + 1.85)
+                else:
+                    end_bound = max(video_duration, seg.end + 1.50)
+                    allowed_dur = min(max(0.5, end_bound - target_start), orig_dur + 1.85)
 
-            final_frames = sf.info(str(final_clip_path)).frames
-            actual_dur = final_frames / float(SAMPLE_RATE)
-            s_idx = int(round(target_start * SAMPLE_RATE))
-            e_idx = s_idx + final_frames
+                allowed_dur = max(0.35, allowed_dur)
+                final_clip_path = wpath
+                speed = 1.0
+                if tts_dur > allowed_dur * 1.04:
+                    speed = min(options.max_auto_speed, tts_dur / allowed_dur)
+                    if speed > 1.04:
+                        stretched_path = tts_dir / f"seg_{seg.id:04d}_stretch.wav"
+                        _time_stretch_wav(wpath, stretched_path, speed)
+                        final_clip_path = stretched_path
 
-            seg.dub_start = round(target_start, 3)
-            seg.dub_end = round(target_start + actual_dur, 3)
-            seg.speed_factor = round(speed, 2)
-            # Leave a natural 55ms breath gap between consecutive spoken sentences
-            cursor_sec = target_start + actual_dur + 0.055
-            placed_meta.append((s_idx, e_idx, final_clip_path))
+                final_frames = sf.info(str(final_clip_path)).frames
+                actual_dur = final_frames / float(SAMPLE_RATE)
+                s_idx = int(round(target_start * SAMPLE_RATE))
+                e_idx = s_idx + final_frames
+
+                seg.dub_start = round(target_start, 3)
+                seg.dub_end = round(target_start + actual_dur, 3)
+                seg.speed_factor = round(speed, 2)
+                cursor_sec = target_start + actual_dur + (0.025 if seg_singing.get(seg.id) else 0.055)
+                placed_meta.append((s_idx, e_idx, final_clip_path))
+        finally:
+            if orig_sf_for_melody is not None:
+                orig_sf_for_melody.close()
 
         orig_total_frames = (
             sf.info(str(orig_wav)).frames
@@ -689,9 +758,16 @@ async def build_dubbed_audio(
             else:
                 merged_intervals.append([ds, de])
 
+        # Automatically engage Vocal Isolation & Karaoke Instrumental Loudness when singing!
+        eff_vocal_iso = bool(options.vocal_isolation or any_singing)
         idle_vol = float(options.orig_idle_volume)
-        duck_vol = max(float(options.orig_duck_volume), 0.36) if options.vocal_isolation else float(options.orig_duck_volume)
-        vi_gain = float(options.dub_volume)
+        if any_singing:
+            duck_vol = max(float(options.orig_duck_volume), 0.72)  # Keep musical accompaniment lush & full!
+        elif eff_vocal_iso:
+            duck_vol = max(float(options.orig_duck_volume), 0.36)
+        else:
+            duck_vol = float(options.orig_duck_volume)
+        vi_gain = float(options.dub_volume) * (1.06 if any_singing else 1.0)
 
         out_wav = job_dir / "mixed_dub.wav"
         block_frames = 60 * SAMPLE_RATE
@@ -713,7 +789,7 @@ async def build_dubbed_audio(
                             raw_b = raw_b[:, :2]
                         if raw_b.shape[0] < cur_len:
                             raw_b = np.vstack([raw_b, np.zeros((cur_len - raw_b.shape[0], 2), dtype=np.float32)])
-                        if options.vocal_isolation:
+                        if eff_vocal_iso:
                             raw_b = suppress_center_vocals_stereo(raw_b, SAMPLE_RATE)
                     else:
                         raw_b = np.zeros((cur_len, 2), dtype=np.float32)

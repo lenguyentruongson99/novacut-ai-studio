@@ -1035,6 +1035,7 @@
       api_base_url: document.getElementById("apiBaseUrlInput").value.trim() || null,
       custom_glossary: document.getElementById("trGlossaryInput").value.trim(),
       tts_engine: document.getElementById("ttsEngineSelect").value,
+      singing_mode: document.getElementById("singingModeSelect").value,
       emotion_style: document.getElementById("emotionStyleSelect").value,
       voice_id: voiceSelect.value,
       voice_mode: document.getElementById("voiceModeSelect").value,

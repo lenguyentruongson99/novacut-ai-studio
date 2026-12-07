@@ -11,10 +11,11 @@ Tổ hợp sản xuất, tải, phiên dịch lồng tiếng, đọc kịch bả
 - Tự động chuẩn hoá sang định dạng quốc dân **`H.264 (avc1) + AAC + faststart`** xem mượt trên mọi thiết bị, hỗ trợ cắt đoạn nhanh theo giây, xuất riêng `.MP3 320kbps` / `.WAV Lossless` và mượn Cookie trình duyệt.
 
 ### 2. 🌐 Phiên Dịch Ngữ Cảnh Điện Ảnh, Bắt Chữ Sub Gốc Trên Hình & Giọng Đọc Cảm Xúc Nhấn Nhá (`27 → 26 Ngôn Ngữ`)
-- **Chống Sai Chính Tả 4 Lớp (`hardsub_ocr.py` + `Large-v3 Turbo`)**:
-  1. **Quét Chữ Phụ Đề In Sẵn Trên Màn Hình (`Apple Vision Neural Engine`)**: Tự động đối chiếu lời nói với chữ phụ đề cứng in sẵn trên video (MV ca nhạc, Rap Việt, Bilibili, Douyin, TikTok...) để lấy chuẩn **99.9% chính tả & dấu câu** ngay cả khi nhạc nền lớn lấn át giọng hát/rap.
-  2. **Tự Bóc Tách Sub Mềm Gốc (`.MP4/.MKV` Softsub + Sub CC Bilibili/YouTube)** & nâng mặc định **Faster-Whisper `🔥 Large-v3 Turbo`** (`±40ms` Word-Sync) kèm bộ soát lỗi đồng âm ngữ cảnh tiếng Việt & AI Proofreader.
-- **Giọng Đọc AI Tự Nhiên, Có Cảm Xúc & Nhấn Nhá (`dubber.py`)**:
+- **Chống Sai Chính Tả 4 Lớp Cho Cả Video Không Có Chữ Lẫn Video Có Sub Cứng (`transcriber.py` + `hardsub_ocr.py`)**:
+  1. **Tách Giọng Nói/Hát Sạch Trước Khi Đưa Vào AI Nghe (`prepare_clean_asr_audio_16k`)**: Với các video nước ngoài thuần giọng nói không có chữ trên màn hình, hệ thống tự tách dải giọng trung tâm khỏi nhạc nền/tiếng ồn stereo + khử nhiễu phổ `noisereduce` (giữ trọn âm gió phụ âm `85Hz–7600Hz`) rồi đưa vào **Faster-Whisper `🔥 Large-v3 Turbo`** (`condition_on_previous_text=True` nhớ mạch từ vựng xuyên suốt + chống lặp từ).
+  2. **Quét Chữ Phụ Đề In Sẵn Trên Màn Hình (`Apple Vision Neural Engine`)**: Khi video có chữ in cứng, tự đối chiếu để khoá chuẩn **99.9% chính tả & dấu câu**, kết hợp bộ soát lỗi đồng âm ngữ cảnh & AI Proofreader.
+- **🎤 AI Hát Theo Giai Điệu Nhạc Gốc (`singing_engine.py`) & Giọng Đọc Cảm Xúc Nhấn Nhá (`dubber.py`)**:
+  - **Video Hát Thì Hát Theo Luôn (`Melody Pitch-Tracking + Vibrato + Plate Reverb`)**: Tự động phát hiện bài hát / MV ca nhạc, bóc tách giai điệu từng nốt nhạc (`12-TET Semitone + Vibrato`) của ca sĩ gốc, tự tách sạch nền nhạc beat Karaoke stereo và dùng động cơ **RubberBand Formant-Preserving (`pedalboard.time_stretch`)** uốn giọng AI **hát đúng cao độ, ngân dài nguyên âm và phủ Chorus + Reverb phòng thu** theo giai điệu bài hát gốc!
   - **Tự Bắt Cảm Xúc Theo Người Nói Gốc**: Đo cường độ âm lượng (`RMS`), ngữ điệu câu hỏi/cảm thán/tâm sự (`?`, `!`, `…`), giữ nhịp thở tự nhiên giữa các vế câu và chọn **5 phong cách diễn cảm** (*Tự động theo người nói, Kể chuyện sâu lắng, Review năng lượng cao, Điện ảnh kịch tính, Tài liệu điềm đạm*).
   - **Master Âm Ấm Phòng Thu (`Pedalboard`) + Tích Hợp Giọng Diễn Thật `Gemini 2.5 Acting Voice` & `OpenAI GPT-4o-mini-TTS`** cùng hơn 60 giọng Neural Nam/Nữ cho **26 ngôn ngữ quốc tế & Đông Nam Á**.
 - **Trung Tâm Kết Nối AI (`Google Gemini • OpenAI ChatGPT • DeepSeek/Groq`) + Từ Điển Xưng Hô (`A=B`)**: Lưu API Key cố định 1 lần cho toàn bộ công cụ (kèm nút kiểm tra độ trễ `ms` & trợ lý viết kịch bản/chuẩn hoá sub trực tiếp), tự động kết hợp **Microsoft Bing Neural + Google GTX Đa Câu Ngữ Cảnh (`14` câu/cụm, `0%` lệch dòng)** khi dùng chế độ miễn phí.
@@ -85,6 +86,7 @@ novacut-ai-studio/
 │   ├── ai_hub.py              # Trung tâm kết nối Google Gemini, OpenAI ChatGPT, DeepSeek & Trợ lý kịch bản
 │   ├── capcut_bridge.py       # Cầu nối 2 chiều với CapCut Desktop (Xuất dự án Sub rời + Tách ngược .SRT)
 │   ├── hardsub_ocr.py         # Quét chữ phụ đề in sẵn trên màn hình bằng Apple Vision Neural Engine & soát chính tả
+│   ├── singing_engine.py      # Động cơ AI Hát theo nốt nhạc & giai điệu bài hát gốc (RubberBand Formant + Reverb)
 │   ├── telegram_hub.py        # Liên kết Telegram 2 chiều (Đăng kênh, Nén <48MB, Điều khiển từ điện thoại)
 │   ├── video_splicer.py       # Bàn cắt ghép đa đoạn, khoét đoạn giữa, chuyển cảnh xfade & chia nhỏ tập
 │   ├── creator_extras.py      # Ghép đôi màn hình Split-Screen/PiP, Thumbnail Viral, GIF, Tua ngược & Nén nhẹ

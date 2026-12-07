@@ -65,8 +65,9 @@ class JobOptions(BaseModel):
     translation_style: str = "Tự nhiên, truyền cảm, đúng ngữ cảnh người nói để lồng tiếng và làm phụ đề"
     custom_glossary: str = ""
 
-    # Dubbing, Expressive Prosody, Multi-Speaker & Vocal Isolation options
+    # Dubbing, Expressive Prosody, Singing Mode, Multi-Speaker & Vocal Isolation options
     tts_engine: Literal["expressive_neural", "gemini_tts", "openai_tts"] = "expressive_neural"
+    singing_mode: Literal["auto", "always_sing", "speech_only"] = "auto"
     emotion_style: Literal[
         "auto_expressive",
         "storytelling_warm",
