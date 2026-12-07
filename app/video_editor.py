@@ -26,6 +26,7 @@ from .subtitles import (
     hex_to_ass_bgr,
 )
 from .vocal_separator import _stft_separate_block
+from .yt_reup_studio import build_yt_anti_content_id_vfilter, generate_unique_cinema_bgm_wav
 
 EDITS_DIR = WORKSPACE_DIR / "edits"
 EDITS_DIR.mkdir(parents=True, exist_ok=True)
@@ -453,6 +454,8 @@ def _has_any_visual_change(opts: VideoEditOptions, has_logos: bool, has_bg_img: 
             opts.corner_radius > 0,
             opts.strip_orig_vocals,
             opts.anti_copyright_shield,
+            opts.yt_reup_mode != "off",
+            opts.blur_corner_logo != "none",
             opts.viral_progress_bar,
             opts.viral_frame_preset != "none",
             bool(opts.frame_top_text.strip()),
@@ -723,8 +726,29 @@ def process_video_edit(
         fc.append(f"{v_cur}scale={zw}:{zh}:flags=lanczos,rotate={rad:.5f}:ow={cur_w}:oh={cur_h}:c=black@1:bilinear=1{vn}")
         v_cur = vn
 
-    # 1B. Multi-Layer Visual Anti-Copyright Shield (4% perimeter DCT hash shift + hue/luma micro-texture)
-    if opts.anti_copyright_shield:
+    # 1B. Optional Studio / Network Corner Logo Blur + Multi-Layer Visual Anti-Copyright Shield
+    if opts.blur_corner_logo in ("top_right", "both_top"):
+        va_c, vb_c, vbl_c, vn = _next_v(), _next_v(), _next_v(), _next_v()
+        fc.append(
+            f"{v_cur}split{va_c}{vb_c};"
+            f"{vb_c}crop=trunc(iw*0.21/2)*2:trunc(ih*0.12/2)*2:trunc(iw*0.77):trunc(ih*0.02),boxblur=16:3{vbl_c};"
+            f"{va_c}{vbl_c}overlay=trunc(W*0.77):trunc(H*0.02){vn}"
+        )
+        v_cur = vn
+    if opts.blur_corner_logo in ("top_left", "both_top"):
+        va_c, vb_c, vbl_c, vn = _next_v(), _next_v(), _next_v(), _next_v()
+        fc.append(
+            f"{v_cur}split{va_c}{vb_c};"
+            f"{vb_c}crop=trunc(iw*0.21/2)*2:trunc(ih*0.12/2)*2:trunc(iw*0.02):trunc(ih*0.02),boxblur=16:3{vbl_c};"
+            f"{va_c}{vbl_c}overlay=trunc(W*0.02):trunc(H*0.02){vn}"
+        )
+        v_cur = vn
+
+    if opts.yt_reup_mode in ("shield_keep_sync", "full_fair_use_review"):
+        vn = _next_v()
+        fc.append(build_yt_anti_content_id_vfilter(v_cur, vn))
+        v_cur = vn
+    elif opts.anti_copyright_shield:
         cw_s = max(64, int(cur_w * 0.96) // 2 * 2)
         ch_s = max(64, int(cur_h * 0.96) // 2 * 2)
         cx_s = max(0, (cur_w - cw_s) // 2)
@@ -776,6 +800,16 @@ def process_video_edit(
         logo_input_indices.append((next_input_idx, lyr))
         next_input_idx += 1
         extra_inputs += ["-i", lyr.logo_path]
+
+    if bgm_audio is None and opts.yt_reup_mode in ("shield_keep_sync", "full_fair_use_review") and opts.audio_mode == "keep_orig" and protected_audio_file is None:
+        if opts.yt_bgm_mood == "mute_bgm":
+            opts.audio_mode = "mute"
+        else:
+            ai_ed_bgm = work_dir / f"ed_unique_bgm_{opts.yt_bgm_mood}.wav"
+            generate_unique_cinema_bgm_wav(ai_ed_bgm, max(3.0, trimmed_dur + 1.0), mood=opts.yt_bgm_mood, seed_hint=work_dir.name)
+            bgm_audio = ai_ed_bgm
+            opts.audio_mode = "replace_music"
+            opts.bgm_vol = 0.55
 
     bgm_input_idx: Optional[int] = None
     if bgm_audio and bgm_audio.exists() and opts.audio_mode in ("replace_music", "mix_music"):

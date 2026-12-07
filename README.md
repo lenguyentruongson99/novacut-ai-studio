@@ -29,6 +29,10 @@ Tổ hợp sản xuất, tải, phiên dịch lồng tiếng, đọc kịch bả
   - **🎬 YouTube Review Phim 2 Màu Chữ (`16:9`)**: Viền đen điện ảnh Trên & Dưới kèm chữ 2 màu Trắng – Vàng nổi bật (gõ `[từ khoá]` để tô màu nhấn hoặc tự động nhận diện từ khoá).
   - **😂 Facebook Reels Khung Màu Meme Doodle + Chữ Chạy Hồng Từng Từ (`9:16`)**: Khung màu Đỏ/Tuỳ chọn hoạ tiết meme trên-dưới, tiêu đề in hoa viền đen dày, thẻ `#HASHTAG` mờ và **Phụ đề chữ chạy nhảy màu Hồng/Vàng từng từ theo đúng nhịp giọng đọc (`karaoke_word_pop`)** + băng chữ chạy ngang.
   - **📱 3 Mẫu TikTok Tin Tức & Xu Hướng (`9:16`)**: *TikTok 60giay Nền Mờ + Nhãn Ngày Đăng Nghiêng*, *TikTok Bản Tin 2 Màu + Logo Chữ Xếp Tầng*, và *TikTok Khung Viền Cam Phát Sáng (`EyePlus Glow`)*.
+- **🛡️ Động Cơ Luật YouTube Reup / Review Phim & Né Content-ID / Bật Kiếm Tiền YPP (`yt_reup_studio.py`)**:
+  - **Xoá `100%` Âm Gốc / Nhạc OST Phim → Tự Tổng Hợp Nhạc Nền Điện Ảnh AI Độc Bản (`-26dB`)**: Triệt tiêu hoàn toàn nguy cơ dính bản quyền âm nhạc Content-ID (vốn chiếm `90%` gậy/tắt tiếng trên YouTube), với 4 màu nhạc (*Kịch tính, Cảm động, Bí ẩn, Hài hước*) có sóng âm ngẫu nhiên độc nhất cho từng video.
+  - **Nhịp Đổi Góc Máy Vi Mô `3.8 Giây` (`108% ↔ 114%` Dynamic Pan/Zoom + Film Grain + Che Mờ Logo Góc Đài/Hãng Phim)**: Phá chuỗi khớp chuyển động hình ảnh liên tục (`Optical Flow / Center-ROI`) mà vẫn giữ khớp `100%` mốc thời gian giọng đọc AI.
+  - **AI Chuyển Thể Thoại Gốc → Lời Bình Review Ngôi Thứ 3 Chuẩn Fair-Use + Rút Gọn Phim Dài (`3.6s/cảnh`) + Chấm Điểm An Toàn Bản Quyền `0–100`**: Giúp video đạt chuẩn giá trị bình luận sáng tạo để bật kiếm tiền YouTube Partner Program (`YPP`) thay vì bị đánh lỗi *Nội dung sử dụng lại (Reused Content)*.
 - **🛡️ Khiên Chống Bản Quyền Đa Tầng (YouTube Content-ID • TikTok • Facebook) & 🔒 Khoá Bảo Vệ Phụ Đề Khi Xoay / Lật Video**:
   - **Chống Bản Quyền Hình & Tiếng**: Biến đổi lưới mã băm `pHash/DCT` viền `4%`, xoay pha màu vi mô `2.2°`, tách giọng gốc + lệch cao độ `+0.35 semitones` & pha Haas `0.9ms` riêng trên nền nhạc (giữ giọng đọc AI trong trẻo tự nhiên `100%`) và xoá sạch `100%` Metadata/Chapters gốc.
   - **Khoá Phụ Đề Không Bao Giờ Bị Ngược Khi Xoay / Lật**: Tự động lưu cặp tệp `.SRT` rời + liên kết luồng hình sạch (`sub_locks/registry.json`). Dù bạn **Xoay `90°/180°/270°` hay Lật Ngang / Lật Dọc** ở Phòng Dịch hay Phòng Edit Pro, chỉ có hình ảnh video xoay/lật còn **chữ Phụ đề và chữ Khung viền luôn đứng thẳng 100%**.
@@ -95,6 +99,7 @@ Sau khi chạy `./run.sh`, trình duyệt sẽ tự động mở tại: **http:/
 novacut-ai-studio/
 ├── app/
 │   ├── main.py                # FastAPI Server & 108 REST API Endpoints
+│   ├── yt_reup_studio.py      # Động cơ né Content-ID YouTube (Nhạc AI độc bản, Đổi góc 3.8s, Lời bình Fair-Use, Chấm điểm 0-100 & Rút gọn phim)
 │   ├── ai_hub.py              # Trung tâm kết nối Google Gemini, OpenAI ChatGPT, DeepSeek & Trợ lý kịch bản
 │   ├── capcut_bridge.py       # Cầu nối 2 chiều chuẩn gốc CapCut Desktop v9.9 (Hiện ngay trên màn hình chính CapCut)
 │   ├── hardsub_ocr.py         # Quét chữ phụ đề in sẵn trên màn hình bằng Apple Vision Neural Engine & khử lặp câu

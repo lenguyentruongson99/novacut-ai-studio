@@ -1186,6 +1186,90 @@
     applyRoom2ViralFramePreset(ev.target.value || "none");
   });
 
+  function renderYtAuditHtml(data, showRules = false) {
+    const sc = data.score ?? 100;
+    const scCol = sc >= 82 ? "#34d399" : sc >= 55 ? "#fbbf24" : "#f87171";
+    let html = `<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:8px;">
+      <div style="font-size:14px;font-weight:800;color:${scCol};">🛡️ Điểm An Toàn Bản Quyền YouTube: ${sc}/100</div>
+      <div style="font-size:12px;color:#e2e8f0;font-weight:600;">${escapeHtml(data.verdict || "")}</div>
+    </div>`;
+    (data.checks || []).forEach((c) => {
+      const ico = c.status === "pass" ? "🟢" : c.status === "warn" ? "🟡" : "🔴";
+      const col = c.status === "pass" ? "#a7f3d0" : c.status === "warn" ? "#fde68a" : "#fecaca";
+      html += `<div style="margin-bottom:6px;padding:6px 8px;border-radius:7px;background:rgba(30,41,59,0.65);">
+        <div style="font-weight:700;color:${col};">${ico} ${escapeHtml(c.title)}</div>
+        <div style="color:#cbd5e1;font-size:11.8px;margin-top:2px;">${escapeHtml(c.detail)}</div>
+      </div>`;
+    });
+    if (showRules && data.rules_guide) {
+      html += `<div style="margin-top:8px;padding-top:8px;border-top:1px dashed rgba(148,163,184,0.35);">
+        <div style="font-weight:700;color:#93c5fd;margin-bottom:5px;">📜 4 Nguyên Tắc Vàng Luật Bản Quyền Phim YouTube (Content-ID & Bật Kiếm Tiền YPP):</div>
+        <div style="color:#cbd5e1;font-size:11.8px;margin-bottom:6px;">${escapeHtml(data.rules_guide.summary || "")}</div>`;
+      (data.rules_guide.pillars || []).forEach((p) => {
+        html += `<div style="margin-bottom:6px;padding:6px 8px;border-radius:7px;background:rgba(15,23,42,0.8);border-left:3px solid #38bdf8;">
+          <div style="font-weight:700;color:#fde68a;">${escapeHtml(p.title)}</div>
+          <div style="color:#cbd5e1;font-size:11.5px;">• <b>Luật YT:</b> ${escapeHtml(p.rule)}</div>
+          <div style="color:#6ee7b7;font-size:11.5px;">• <b>Giải pháp NovaCut:</b> ${escapeHtml(p.novacut_fix)}</div>
+        </div>`;
+      });
+      html += `</div>`;
+    }
+    return html;
+  }
+
+  document.getElementById("trOneClickSafeYtBtn").addEventListener("click", () => {
+    applyRoom2ViralFramePreset("yt_review_2color");
+    document.getElementById("trYtReupModeSelect").value = "full_fair_use_review";
+    document.getElementById("trYtBgmMoodSelect").value = "suspense_thriller";
+    document.getElementById("trBlurCornerSelect").value = "both_top";
+    document.getElementById("blurOrigSubCheck").checked = true;
+    document.getElementById("trAntiCopyrightCheck").checked = true;
+    const dubAndSubRadio = document.querySelector("input[name='outputMode'][value='dub_and_sub']");
+    if (dubAndSubRadio) dubAndSubRadio.checked = true;
+    showAppToast("🛡️ Đã bật trọn bộ Cấu hình Chuẩn YouTube Review Fair-Use: Xoá 100% OST + Nhạc AI Độc Bản + Đổi góc 3.8s + Lời bình ngôi thứ 3 + Khung Review 2 màu!");
+  });
+
+  document.getElementById("trAuditYtSafetyBtn").addEventListener("click", async () => {
+    const drawer = document.getElementById("trYtAuditDrawer");
+    drawer.classList.remove("hidden");
+    drawer.innerHTML = "⏳ Đang kiểm tra cấu hình & phân tích rủi ro Content-ID / YPP...";
+    try {
+      const r = await fetch("/api/yt-reup/audit", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          job_id: state.activeJob?.job_id || "",
+          video_path: trVaultVideoSelect.value || "",
+          options_preview: collectTranslateOptions(),
+        }),
+      });
+      const d = await r.json();
+      drawer.innerHTML = renderYtAuditHtml(d, false);
+    } catch (err) {
+      drawer.textContent = `Lỗi kiểm tra: ${err.message}`;
+    }
+  });
+
+  document.getElementById("trShowYtRulesBtn").addEventListener("click", async () => {
+    const drawer = document.getElementById("trYtAuditDrawer");
+    drawer.classList.remove("hidden");
+    drawer.innerHTML = "⏳ Đang tải Cẩm nang Luật YouTube & Công thức Né Bản Quyền...";
+    try {
+      const r = await fetch("/api/yt-reup/audit", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          job_id: state.activeJob?.job_id || "",
+          options_preview: collectTranslateOptions(),
+        }),
+      });
+      const d = await r.json();
+      drawer.innerHTML = renderYtAuditHtml(d, true);
+    } catch (err) {
+      drawer.textContent = `Lỗi: ${err.message}`;
+    }
+  });
+
   function collectTranslateOptions() {
     const checkedMode = document.querySelector("input[name='outputMode']:checked");
     const tgt = targetLangSelect.value || "vi";
@@ -1228,6 +1312,9 @@
       frame_accent_color: document.getElementById("trFrameAccentColorInput").value || "#F5D033",
       scrolling_ticker_text: document.getElementById("trScrollingTickerInput").value.trim(),
       anti_copyright_shield: document.getElementById("trAntiCopyrightCheck").checked,
+      yt_reup_mode: document.getElementById("trYtReupModeSelect").value || "off",
+      yt_bgm_mood: document.getElementById("trYtBgmMoodSelect").value || "suspense_thriller",
+      blur_corner_logo: document.getElementById("trBlurCornerSelect").value || "none",
       watermark_text: document.getElementById("watermarkInput").value.trim(),
       mirror_flip: document.getElementById("mirrorFlipCheck").checked,
       vertical_flip: document.getElementById("trVertFlipCheck").checked,
@@ -1728,6 +1815,42 @@
     }
   });
 
+  document.getElementById("rewriteSubFairUseBtn").addEventListener("click", async (e) => {
+    if (!state.activeJob) return;
+    const btn = e.currentTarget;
+    btn.disabled = true;
+    const oldTxt = btn.textContent;
+    btn.textContent = "⏳ Đang viết lại lời Bình Fair-Use...";
+    try {
+      const r = await fetch(`/api/yt-reup/rewrite-job/${state.activeJob.job_id}`, { method: "POST" });
+      const d = await r.json();
+      if (!r.ok) throw new Error(parseApiError(d, "Không thể chuyển thể lời bình."));
+      document.getElementById("trYtReupModeSelect").value = "full_fair_use_review";
+      document.getElementById("trAntiCopyrightCheck").checked = true;
+      renderCompletedTranslateJob(d);
+      showAppToast("🎬 Đã chuyển thể lời thoại sang văn phong Bình luận Review Phim ngôi thứ 3! Bấm '🎙️ Lồng Tiếng Bản Này Theo Sub' để thu giọng mới + xoá 100% OST gốc.");
+    } catch (err) {
+      showAppToast(err.message, true);
+    } finally {
+      btn.disabled = false;
+      btn.textContent = oldTxt;
+    }
+  });
+
+  document.getElementById("auditActiveJobYtBtn").addEventListener("click", async () => {
+    if (!state.activeJob) return;
+    const drawer = document.getElementById("trYtAuditDrawer");
+    drawer.classList.remove("hidden");
+    const r = await fetch("/api/yt-reup/audit", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ job_id: state.activeJob.job_id }),
+    });
+    const d = await r.json();
+    drawer.innerHTML = renderYtAuditHtml(d, true);
+    drawer.scrollIntoView({ behavior: "smooth", block: "center" });
+  });
+
   document.getElementById("rerenderBtn").addEventListener("click", async (e) => {
     if (!state.activeJob) return;
     e.target.disabled = true;
@@ -2105,6 +2228,7 @@
     }
   });
 
+
   // TAB 3B: PURE TTS VOICE STUDIO
   const ttsLangSelect = document.getElementById("ttsLangSelect");
   const ttsVoiceSelect = document.getElementById("ttsVoiceSelect");
@@ -2266,6 +2390,7 @@
       btn.disabled = false;
     }
   });
+
 
   async function loadTtsHistory() {
     const r = await fetch("/api/tts/list");
@@ -4238,6 +4363,9 @@
       loudnorm: document.getElementById("edLoudnormCheck").checked,
       strip_orig_vocals: document.getElementById("edStripVocalsCheck").checked,
       anti_copyright_shield: document.getElementById("edAntiCopyrightCheck").checked,
+      yt_reup_mode: document.getElementById("edYtReupModeSelect").value || "off",
+      yt_bgm_mood: document.getElementById("edYtBgmMoodSelect").value || "suspense_thriller",
+      blur_corner_logo: document.getElementById("edBlurCornerSelect").value || "none",
       preserve_subtitles_on_transform: document.getElementById("edPreserveSubCheck").checked,
       viral_progress_bar: document.getElementById("edViralBarCheck").checked,
       custom_srt_text: document.getElementById("edCustomSrtInput").value.trim(),
@@ -4346,6 +4474,76 @@
     } catch (err) {
       alert(err.message);
       btn.disabled = false;
+    }
+  });
+
+  document.getElementById("edAuditVideoYtBtn").addEventListener("click", async () => {
+    const box = document.getElementById("edYtAuditBox");
+    box.classList.remove("hidden");
+    box.innerHTML = "⏳ Đang kiểm tra điểm an toàn Content-ID & Fair-Use YouTube...";
+    try {
+      const vp = (await ensureEditorServerVideoPath().catch(() => "")) || edVaultVideoSelect.value || "";
+      const ytMode = document.getElementById("edYtReupModeSelect").value || "off";
+      const r = await fetch("/api/yt-reup/audit", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          video_path: vp,
+          options_preview: {
+            yt_reup_mode: ytMode,
+            anti_copyright_shield: document.getElementById("edAntiCopyrightCheck").checked || ytMode !== "off",
+            viral_frame_preset: document.getElementById("edViralFrameSelect").value || "none",
+            output_mode: "dub_and_sub",
+          },
+        }),
+      });
+      const d = await r.json();
+      box.innerHTML = renderYtAuditHtml(d, true);
+    } catch (err) {
+      box.textContent = `Lỗi kiểm tra: ${err.message}`;
+    }
+  });
+
+  document.getElementById("edRunCondenseRecapBtn").addEventListener("click", async (e) => {
+    const btn = e.currentTarget;
+    const box = document.getElementById("edYtAuditBox");
+    btn.disabled = true;
+    const oldLbl = btn.textContent;
+    btn.textContent = "⏳ Đang cắt nhịp 3.6s/cảnh & tạo Nhạc AI Độc Bản...";
+    box.classList.remove("hidden");
+    box.innerHTML = "🎬 Đang rút gọn phim dài thành bản Tóm tắt Highlight Fair-Use (bỏ Intro/Credit hãng phim, cắt 3.6s/cảnh, xoá 100% OST gốc, đóng khung Review 2 màu)...";
+    try {
+      const vp = await ensureEditorServerVideoPath();
+      const targetMin = parseFloat(document.getElementById("edRecapMinutesSelect").value || "4");
+      const topTxt = document.getElementById("edFrameTopTextInput").value.trim() || "Tóm Tắt & Phân Tích Phim [Chọn Lọc] Không Thể Rời Mắt";
+      const botTxt = document.getElementById("edFrameBotTextInput").value.trim() || "Review Phim: [Bản Bình Luận Fair-Use] (HD)";
+      const r = await fetch("/api/yt-reup/condense-recap", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          video_path: vp,
+          target_minutes: targetMin,
+          clip_len_sec: 3.6,
+          bgm_mood: document.getElementById("edYtBgmMoodSelect").value || "suspense_thriller",
+          frame_top_text: topTxt,
+          frame_bottom_text: botTxt,
+          blur_bottom_hardsub: true,
+        }),
+      });
+      const d = await r.json();
+      if (!r.ok) throw new Error(parseApiError(d, "Không thể rút gọn video."));
+      ensureOptionInSelect(edVaultVideoSelect, d.saved_path, d.name, d.stream_url);
+      loadEditorPreviewFromStream(d.stream_url, d.saved_path, d.name);
+      refreshVaultData();
+      box.innerHTML = `<div style="color:#6ee7b7;font-weight:700;">✅ Đã xuất xong Bản Tóm Tắt Fair-Use: ${escapeHtml(d.name)}</div>
+        <div style="color:#cbd5e1;margin-top:4px;">• Đã rút gọn từ <b>${Math.round(d.orig_duration_sec / 60)} phút</b> xuống <b>${d.recap_duration_sec}s</b> (${d.clip_count} cảnh × ${d.clip_len_sec}s/cảnh, loại bỏ ${d.compression_pct}% cảnh thừa + xoá 100% OST gốc + Nhạc nền AI Độc Bản). Bạn có thể bấm <b>🎬 Lồng Giọng Mới & Sub Mới</b> để thu lời bình!</div>`;
+      showAppToast(`✅ Đã tạo bản Tóm tắt Fair-Use (${d.clip_count} cảnh × 3.6s, 0% OST gốc)!`);
+    } catch (err) {
+      box.innerHTML = `<span style="color:#fca5a5;">❌ ${escapeHtml(err.message)}</span>`;
+      showAppToast(err.message, true);
+    } finally {
+      btn.disabled = false;
+      btn.textContent = oldLbl;
     }
   });
 
@@ -6362,6 +6560,7 @@
       btn.disabled = false;
     }
   });
+
 
   // Batch Episode Splitter (Chia nhỏ 1 video dài thành nhiều tập đều nhau)
   const spSplitModeSelect = document.getElementById("spSplitModeSelect");

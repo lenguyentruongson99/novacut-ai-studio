@@ -167,6 +167,12 @@ from .video_splicer import (
 )
 from .viral_advisor import ViralBlueprintRequest, generate_viral_blueprint
 from .vocal_separator import separate_media_vocals
+from .yt_reup_studio import (
+    YOUTUBE_COPYRIGHT_RULES_GUIDE,
+    audit_youtube_copyright_safety,
+    condense_movie_to_fair_use_recap,
+    transform_segments_to_fair_use_review,
+)
 
 app = FastAPI(
     title="NovaCut AI Studio — Tải 4K • Dịch Lồng Tiếng • Giọng TTS • Edit Logo/Làm Mờ • Tạo Phim AI",
@@ -899,6 +905,88 @@ async def api_powertools_studio_audio(req: QuickToolRequest):
         raise HTTPException(status_code=404, detail="Hãy chọn 1 video trước khi lọc ồn & nâng cấp âm thanh.")
     try:
         return await asyncio.to_thread(run_spotify_pedalboard_mastering, vp, True)
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+class YtAuditRequest(BaseModel):
+    job_id: str = ""
+    video_path: str = ""
+    options_preview: Optional[dict] = None
+
+
+class YtCondenseRecapRequest(BaseModel):
+    video_path: str
+    target_minutes: float = 4.0
+    clip_len_sec: float = 3.6
+    bgm_mood: str = "suspense_thriller"
+    frame_top_text: str = "Tóm Tắt & Phân Tích Phim [Chọn Lọc] Không Thể Rời Mắt"
+    frame_bottom_text: str = "Review Phim: [Bản Bình Luận Fair-Use] (HD)"
+    blur_bottom_hardsub: bool = True
+
+
+@app.get("/api/yt-reup/rules")
+async def api_yt_reup_rules():
+    return YOUTUBE_COPYRIGHT_RULES_GUIDE
+
+
+@app.post("/api/yt-reup/audit")
+async def api_yt_reup_audit(req: YtAuditRequest):
+    j_data: Optional[dict] = None
+    vp: Optional[Path] = None
+    if req.job_id.strip():
+        job = job_manager.get_job(req.job_id.strip())
+        if job:
+            j_data = job.model_dump()
+            cand = Path(job.saved_disk_path or "") if job.saved_disk_path else (JOBS_DIR / job.job_id / "output.mp4")
+            if cand.is_file():
+                vp = cand
+    if req.options_preview:
+        j_data = j_data or {"duration": 0.0, "options": req.options_preview}
+        j_data["options"] = req.options_preview
+    if req.video_path.strip() and vp is None:
+        cand_v = Path(req.video_path.strip()).expanduser().resolve()
+        if cand_v.is_file():
+            vp = cand_v
+    return await asyncio.to_thread(audit_youtube_copyright_safety, vp, j_data)
+
+
+@app.post("/api/yt-reup/rewrite-job/{job_id}")
+async def api_yt_rewrite_job_fair_use(job_id: str):
+    job = job_manager.get_job(job_id)
+    if not job or not job.segments:
+        raise HTTPException(status_code=404, detail="Chưa có danh sách lời thoại để chuyển thể Review.")
+    tgt = job.options.target_lang or "vi"
+    rewritten = await asyncio.to_thread(
+        transform_segments_to_fair_use_review,
+        job.segments,
+        job.title,
+        tgt,
+        None,
+    )
+    job.segments = rewritten
+    job.options.yt_reup_mode = "full_fair_use_review"
+    job_manager._save_state(job)
+    return job
+
+
+@app.post("/api/yt-reup/condense-recap")
+async def api_yt_condense_recap(req: YtCondenseRecapRequest):
+    vp = Path(req.video_path.strip()).expanduser().resolve()
+    if not vp.is_file():
+        raise HTTPException(status_code=404, detail="Hãy chọn 1 video phim từ Kho Tệp trước khi rút gọn tóm tắt.")
+    try:
+        return await asyncio.to_thread(
+            condense_movie_to_fair_use_recap,
+            vp,
+            req.target_minutes,
+            req.clip_len_sec,
+            req.bgm_mood,
+            req.frame_top_text,
+            req.frame_bottom_text,
+            req.blur_bottom_hardsub,
+            None,
+        )
     except Exception as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 

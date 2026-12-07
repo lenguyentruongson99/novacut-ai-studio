@@ -355,6 +355,48 @@
               <input type="text" id="trScrollingTickerInput" placeholder="Gõ dòng chữ muốn cho chạy ngang liên tục dưới màn hình (bỏ trống nếu không dùng)..." />
             </div>
           </div>
+
+          <!-- BỘ NÉ BẢN QUYỀN YOUTUBE REUP / REVIEW PHIM CHUẨN LUẬT CONTENT-ID & YPP FAIR-USE -->
+          <div style="margin-top:10px;padding:11px 12px;border-radius:10px;background:rgba(16,185,129,0.11);border:1.5px solid rgba(52,211,153,0.48);">
+            <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:8px;">
+              <strong style="font-size:13px;color:#6ee7b7;">🛡️ Bộ Né Bản Quyền Phim YouTube (Content-ID Âm Thanh OST • Đổi Góc Máy 3.8s • Fair-Use Bật Kiếm Tiền YPP)</strong>
+              <div style="display:flex;gap:6px;flex-wrap:wrap;">
+                <button type="button" class="btn-probe" id="trOneClickSafeYtBtn" style="padding:5px 10px;font-size:11.5px;border-color:#34d399;color:#a7f3d0;">⚡ 1 Chạm Cấu Hình Chuẩn YouTube Review</button>
+                <button type="button" class="btn-ghost-sm" id="trAuditYtSafetyBtn" style="color:#fde68a;border-color:#facc15;">🔍 Chấm Điểm An Toàn (0–100)</button>
+                <button type="button" class="btn-ghost-sm" id="trShowYtRulesBtn">📜 Luật YT & Công Thức Né Gậy</button>
+              </div>
+            </div>
+            <div class="quick-row-3" style="gap:8px;">
+              <div class="form-group">
+                <label class="field-label">🎬 Chế Độ Xử Lý Bản Quyền Phim YouTube</label>
+                <select id="trYtReupModeSelect">
+                  <option value="off" selected>🔊 Giữ nhạc nền phim gốc (chỉ dùng cho clip không có nhạc OST bản quyền)</option>
+                  <option value="shield_keep_sync">🛡️ Né Content-ID Tuyệt Đối (Xoá 100% OST Phim → Nhạc AI Độc Bản + Đổi Góc Nhịp 3.8s)</option>
+                  <option value="full_fair_use_review">🏆 Review Phim Fair-Use Chuẩn YPP (Viết Lời Bình Ngôi Thứ 3 + Xoá OST + Đổi Góc 3.8s)</option>
+                </select>
+              </div>
+              <div class="form-group">
+                <label class="field-label">🎵 Nhạc Nền Điện Ảnh AI Độc Bản (0% Trùng Content-ID)</label>
+                <select id="trYtBgmMoodSelect">
+                  <option value="suspense_thriller" selected>🎻 Kịch tính / Hành động / Trinh thám (-26dB)</option>
+                  <option value="emotional_drama">🎹 Cảm động / Cổ trang / Tâm lý (-26dB)</option>
+                  <option value="mystery_scifi">🌌 Bí ẩn / Xuyên không / Khoa học (-26dB)</option>
+                  <option value="light_comedy">☀️ Hài hước / Đời thường tươi sáng (-26dB)</option>
+                  <option value="mute_bgm">🎙️ Tắt hẳn nhạc nền (100% chỉ giữ Giọng đọc AI)</option>
+                </select>
+              </div>
+              <div class="form-group">
+                <label class="field-label">🧽 Tự Che Mờ Logo Đài / Hãng Phim Góc Trên</label>
+                <select id="trBlurCornerSelect">
+                  <option value="none" selected>🚫 Không che góc</option>
+                  <option value="top_right">↗️ Che mờ Logo góc Trên Phải (iQIYI / Tencent / Đài)</option>
+                  <option value="top_left">↖️ Che mờ Logo góc Trên Trái (CCTV / Netflix)</option>
+                  <option value="both_top">↔️ Che mờ cả 2 góc Trên Trái & Phải</option>
+                </select>
+              </div>
+            </div>
+            <div id="trYtAuditDrawer" class="hidden" style="margin-top:9px;padding:10px 12px;border-radius:9px;background:rgba(15,23,42,0.92);border:1px solid rgba(148,163,184,0.35);font-size:12.5px;line-height:1.55;"></div>
+          </div>
         </div>
 
         <!-- BẢNG CHUẨN HOÁ AI QUÉT SUB TRÊN HÌNH, GIỌNG ĐỌC CẢM XÚC NHẤN NHÁ & TỪ ĐIỂN -->
@@ -539,6 +581,8 @@
                 <label class="check-pill"><input type="checkbox" id="resDubVocalIsoCheck" /><span>🎵 Tách giọng gốc giữ nhạc nền</span></label>
               </div>
               <div style="display:flex;gap:6px;flex-wrap:wrap;">
+                <button type="button" class="btn-ghost-sm" id="rewriteSubFairUseBtn" style="border-color:#facc15;color:#fef08a;" title="Chuyển lời thoại gốc của nhân vật thành văn phong Kể chuyện & Bình luận Phim ngôi thứ 3 chuẩn Fair-Use để bật kiếm tiền YPP!">🎬 Đổi Sub → Lời Bình Review Fair-Use</button>
+                <button type="button" class="btn-ghost-sm" id="auditActiveJobYtBtn" style="border-color:#38bdf8;color:#bae6fd;">🔍 Chấm Điểm Bản Quyền YT</button>
                 <button type="button" class="btn-probe" id="dubAllSubLangsBtn" style="padding:8px 12px;font-size:12.5px;">🌍 Lồng Tiếng Tất Cả Các Bản</button>
                 <button type="button" class="btn-primary" id="dubFromCurrentSubBtn" style="width:auto;margin:0;padding:9px 15px;font-size:13px;">🎙️ Lồng Tiếng Bản Này Theo Sub</button>
               </div>
@@ -1573,13 +1617,56 @@
               </details>
             </div>
 
-            <!-- 3. TÁCH XOÁ GIỌNG GỐC, KHIÊN CHỐNG BẢN QUYỀN & ĐỔI NHẠC / GHÉP GIỌNG MỚI -->
+            <!-- 3. TÁCH XOÁ GIỌNG GỐC, KHIÊN CHỐNG BẢN QUYỀN YOUTUBE & ĐỔI NHẠC / GHÉP GIỌNG MỚI -->
             <div class="subpanel" style="margin-top:12px;border-color:rgba(52,211,153,0.4);">
-              <h4>🛡️ Tách Xoá Giọng Nói Gốc • Khiên Lách Bản Quyền • Ghép Giọng Mới & Đẩy Xu Hướng</h4>
+              <h4>🛡️ Luật YouTube Reup / Review Phim • Xoá 100% OST • Đổi Góc Máy 3.8s • Rút Gọn Tóm Tắt Fair-Use</h4>
               <div class="checkbox-stack" style="margin-top:8px;padding:8px 10px;border-radius:9px;background:rgba(16,185,129,0.09);border:1px solid rgba(52,211,153,0.28);">
                 <label class="check-item"><input type="checkbox" id="edStripVocalsCheck" /><span>🔇 <strong>Xoá bỏ Giọng nói gốc</strong> — Giữ lại Nhạc nền / Tiếng động hiện trường (để ghép Giọng mới / Sub mới không trùng giọng cũ!)</span></label>
                 <label class="check-item"><input type="checkbox" id="edAntiCopyrightCheck" /><span>🛡️ <strong>Bật Khiên Lách Bản Quyền Kép</strong> (Đổi nhịp vi mô 1.04x + Lệch tần âm chống Content ID + Xoá sạch Metadata gốc)</span></label>
                 <label class="check-item"><input type="checkbox" id="edViralBarCheck" /><span>⚡ <strong>Thanh Tiến Trình Vàng Chạy Ngang Đáy</strong> (Giữ chân khán giả xem hết 100% video — tăng mạnh điểm đề xuất FYP/Reels!)</span></label>
+              </div>
+
+              <div class="grid-2-gap" style="margin-top:8px;">
+                <div class="form-group">
+                  <label class="field-label">🎬 Chế Độ Né Content-ID Phim YouTube</label>
+                  <select id="edYtReupModeSelect">
+                    <option value="off" selected>🔊 Thường (Theo cài đặt âm thanh bên dưới)</option>
+                    <option value="shield_keep_sync">🛡️ Né Content-ID Tuyệt Đối (Xoá 100% OST → Nhạc AI Độc Bản + Zoom Pan Nhịp 3.8s)</option>
+                  </select>
+                </div>
+                <div class="form-group">
+                  <label class="field-label">🎵 Nhạc Nền Điện Ảnh AI Độc Bản & Che Logo Đài</label>
+                  <div class="clip-range-pair">
+                    <select id="edYtBgmMoodSelect">
+                      <option value="suspense_thriller" selected>🎻 Kịch tính</option>
+                      <option value="emotional_drama">🎹 Cảm động</option>
+                      <option value="mystery_scifi">🌌 Bí ẩn</option>
+                      <option value="light_comedy">☀️ Hài hước</option>
+                      <option value="mute_bgm">🔇 Không nhạc</option>
+                    </select>
+                    <select id="edBlurCornerSelect">
+                      <option value="none" selected>🚫 K.Che góc</option>
+                      <option value="top_right">↗️ Che góc Phải</option>
+                      <option value="top_left">↖️ Che góc Trái</option>
+                      <option value="both_top">↔️ Che 2 góc</option>
+                    </select>
+                  </div>
+                </div>
+              </div>
+
+              <div style="margin-top:8px;padding:9px 10px;border-radius:9px;background:rgba(245,158,11,0.10);border:1px solid rgba(250,204,92,0.40);">
+                <div style="font-size:12px;color:#fde68a;font-weight:700;margin-bottom:6px;">✂️ Rút Gọn Phim Dài (30–120 phút) → Video Tóm Tắt Highlight Fair-Use (Cắt nhịp 3.6s/cảnh + Bỏ Intro/Credit + Xoá 100% OST + Nhạc AI Độc Bản):</div>
+                <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;">
+                  <select id="edRecapMinutesSelect" style="width:auto;min-width:155px;">
+                    <option value="2">⏱️ Tóm tắt 2 phút (Shorts/Reels)</option>
+                    <option value="4" selected>⏱️ Tóm tắt 4 phút (Chuẩn Review)</option>
+                    <option value="8">⏱️ Tóm tắt 8 phút (Bật quảng cáo giữa)</option>
+                    <option value="12">⏱️ Tóm tắt 12 phút (Phim dài)</option>
+                  </select>
+                  <button type="button" class="btn-probe" id="edRunCondenseRecapBtn" style="padding:7px 12px;font-size:12px;border-color:#facc15;color:#fef08a;">✂️ Xuất Video Tóm Tắt Phim Fair-Use Ngay</button>
+                  <button type="button" class="btn-ghost-sm" id="edAuditVideoYtBtn" style="color:#6ee7b7;border-color:#34d399;">🔍 Kiểm Tra Điểm An Toàn YT</button>
+                </div>
+                <div id="edYtAuditBox" class="hidden" style="margin-top:8px;padding:9px 10px;border-radius:8px;background:rgba(15,23,42,0.92);font-size:12px;line-height:1.5;"></div>
               </div>
               <div class="form-group" style="margin-top:8px;">
                 <label class="field-label">Chế độ âm thanh đầu ra</label>
@@ -2530,6 +2617,6 @@
     </div>
   </div>
 
-  <script src="/app.js?v=8.2"></script>
+  <script src="/app.js?v=8.3"></script>
 </body>
 </html>

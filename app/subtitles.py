@@ -8,6 +8,7 @@ from .config import SUBTITLE_THEME_MAP, TARGET_LANG_MAP, ensure_ffmpeg
 from .frame_designer import FrameLayoutPlan, build_frame_layout_and_assets
 from .media_utils import ffmpeg_has_encoder, get_media_info, run_ffmpeg_with_progress
 from .schemas import JobOptions, SegmentItem, SubtitleTrackInfo
+from .yt_reup_studio import build_yt_anti_content_id_vfilter, generate_unique_cinema_bgm_wav
 
 MAC_UNICODE_FONT_DIR = Path("/System/Library/Fonts/Supplemental")
 MAC_UNICODE_FONT_FILE = MAC_UNICODE_FONT_DIR / "Arial Bold.ttf"
@@ -628,6 +629,8 @@ def _needs_video_filter(options: JobOptions) -> bool:
             bool((options.frame_bottom_text or "").strip()),
             bool((options.scrolling_ticker_text or "").strip()),
             options.anti_copyright_shield,
+            options.yt_reup_mode != "off",
+            options.blur_corner_logo != "none",
             bool((options.watermark_text or "").strip()),
             options.mirror_flip,
             options.vertical_flip,
@@ -669,8 +672,27 @@ def _build_video_filter_complex(
         chain.append(f"{cur}vflip[vvflip]")
         cur = "[vvflip]"
 
-    # 2. Multi-Layer Visual Anti-Copyright Shield (pHash / DCT / Color-Histogram Content-ID Breaker)
-    if options.anti_copyright_shield:
+    # 1B. Optional Studio / Network Corner Logo Blur (e.g. Netflix / iQIYI / Tencent / CCTV corner bugs)
+    if options.blur_corner_logo in ("top_right", "both_top"):
+        chain.append(
+            f"{cur}split[vcr_m][vcr_s];"
+            f"[vcr_s]crop=trunc(iw*0.21/2)*2:trunc(ih*0.12/2)*2:trunc(iw*0.77):trunc(ih*0.02),boxblur=16:3[vcr_b];"
+            f"[vcr_m][vcr_b]overlay=trunc(W*0.77):trunc(H*0.02)[vc_tr]"
+        )
+        cur = "[vc_tr]"
+    if options.blur_corner_logo in ("top_left", "both_top"):
+        chain.append(
+            f"{cur}split[vcl_m][vcl_s];"
+            f"[vcl_s]crop=trunc(iw*0.21/2)*2:trunc(ih*0.12/2)*2:trunc(iw*0.02):trunc(ih*0.02),boxblur=16:3[vcl_b];"
+            f"[vcl_m][vcl_b]overlay=trunc(W*0.02):trunc(H*0.02)[vc_tl]"
+        )
+        cur = "[vc_tl]"
+
+    # 2. Multi-Layer Visual Anti-Copyright Shield / 3.8s Rhythmic Camera Pan Content-ID Breaker
+    if options.yt_reup_mode in ("shield_keep_sync", "full_fair_use_review"):
+        chain.append(build_yt_anti_content_id_vfilter(cur, "[vshield]"))
+        cur = "[vshield]"
+    elif options.anti_copyright_shield:
         chain.append(
             f"{cur}crop=trunc(iw*0.96/2)*2:trunc(ih*0.96/2)*2:trunc(iw*0.02):trunc(ih*0.02),"
             f"eq=brightness=0.008:contrast=1.038:saturation=1.065,"
@@ -829,6 +851,15 @@ def render_final_video(
     output_mp4 = job_dir / output_filename
 
     use_dub_audio = options.output_mode in ("dub_only", "dub_and_sub") and dubbed_wav is not None
+    # In sub_only mode with YouTube Reup / Fair-Use mode active, replace copyrighted movie OST with Unique AI Cinema BGM!
+    if not use_dub_audio and options.yt_reup_mode in ("shield_keep_sync", "full_fair_use_review"):
+        if options.yt_bgm_mood != "mute_bgm":
+            sub_bgm_wav = job_dir / f"unique_subonly_bgm_{options.yt_bgm_mood}.wav"
+            eff_d = max(3.0, total_duration or float(get_media_info(source_video).get("duration") or 10.0))
+            if not sub_bgm_wav.exists():
+                generate_unique_cinema_bgm_wav(sub_bgm_wav, eff_d + 1.0, mood=options.yt_bgm_mood, seed_hint=job_dir.name)
+            dubbed_wav = sub_bgm_wav.resolve()
+            use_dub_audio = True
     needs_vf = _needs_video_filter(options)
 
     if use_dub_audio and not needs_vf:

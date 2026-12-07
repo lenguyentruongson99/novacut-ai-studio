@@ -37,6 +37,27 @@ SubAnimationModeType = Literal[
     "karaoke_sweep",
 ]
 
+YtReupModeType = Literal[
+    "off",
+    "shield_keep_sync",
+    "full_fair_use_review",
+]
+
+YtBgmMoodType = Literal[
+    "suspense_thriller",
+    "emotional_drama",
+    "mystery_scifi",
+    "light_comedy",
+    "mute_bgm",
+]
+
+CornerLogoBlurType = Literal[
+    "none",
+    "top_right",
+    "top_left",
+    "both_top",
+]
+
 
 class SegmentItem(BaseModel):
     id: int
@@ -134,6 +155,9 @@ class JobOptions(BaseModel):
     frame_accent_color: str = "#F5D033"
     scrolling_ticker_text: str = ""
     anti_copyright_shield: bool = False
+    yt_reup_mode: YtReupModeType = "off"
+    yt_bgm_mood: YtBgmMoodType = "suspense_thriller"
+    blur_corner_logo: CornerLogoBlurType = "none"
     watermark_text: str = ""
     mirror_flip: bool = False
     vertical_flip: bool = False
@@ -308,6 +332,9 @@ class VideoEditOptions(BaseModel):
     # Anti-Copyright Shield, Subtitle Orientation Lock, Vocal Removal & Viral Retention Boosters
     strip_orig_vocals: bool = False
     anti_copyright_shield: bool = False
+    yt_reup_mode: YtReupModeType = "off"
+    yt_bgm_mood: YtBgmMoodType = "suspense_thriller"
+    blur_corner_logo: CornerLogoBlurType = "none"
     preserve_subtitles_on_transform: bool = True
     viral_progress_bar: bool = False
 

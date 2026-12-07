@@ -18,6 +18,7 @@ from .ai_hub import resolve_active_llm_credentials
 from .config import SUPPORTED_VOICES, WORKSPACE_DIR, default_voice_for_lang, ensure_ffmpeg
 from .media_utils import extract_audio_wav, run_cmd
 from .schemas import JobOptions, SegmentItem
+from .yt_reup_studio import generate_unique_cinema_bgm_wav
 
 TTS_CACHE_DIR = WORKSPACE_DIR / "tts_cache"
 TTS_CACHE_DIR.mkdir(parents=True, exist_ok=True)
@@ -839,24 +840,46 @@ async def build_dubbed_audio(
             except Exception:
                 pass
 
-        anti_cid = bool(options.anti_copyright_shield)
+        zero_orig_ost = options.yt_reup_mode in ("shield_keep_sync", "full_fair_use_review")
+        anti_cid = bool(options.anti_copyright_shield or zero_orig_ost)
         eff_vocal_iso = bool(options.vocal_isolation or anti_cid)
-        idle_vol = min(float(options.orig_idle_volume), 0.52) if anti_cid else float(options.orig_idle_volume)
-        # Adaptive anti-masking: scale duck_vol down on super-loud mastered MVs/YouTube tracks (rms > 0.14)
-        loudness_scale = min(1.0, 0.12 / max(0.06, orig_global_rms))
-        if anti_cid:
-            duck_vol = min(0.14, float(options.orig_duck_volume) * loudness_scale)
-        elif eff_vocal_iso:
-            duck_vol = min(0.28, max(float(options.orig_duck_volume), 0.22) * loudness_scale)
+        if zero_orig_ost:
+            idle_vol = 0.0 if options.yt_bgm_mood == "mute_bgm" else 0.24
+            duck_vol = 0.0 if options.yt_bgm_mood == "mute_bgm" else 0.10
         else:
-            duck_vol = float(options.orig_duck_volume) * loudness_scale
-        vi_gain = float(options.dub_volume) * 1.12
+            idle_vol = min(float(options.orig_idle_volume), 0.52) if anti_cid else float(options.orig_idle_volume)
+            # Adaptive anti-masking: scale duck_vol down on super-loud mastered MVs/YouTube tracks (rms > 0.14)
+            loudness_scale = min(1.0, 0.12 / max(0.06, orig_global_rms))
+            if anti_cid:
+                duck_vol = min(0.14, float(options.orig_duck_volume) * loudness_scale)
+            elif eff_vocal_iso:
+                duck_vol = min(0.28, max(float(options.orig_duck_volume), 0.22) * loudness_scale)
+            else:
+                duck_vol = float(options.orig_duck_volume) * loudness_scale
+        vi_gain = float(options.dub_volume) * (1.16 if zero_orig_ost else 1.12)
 
         out_wav = job_dir / out_wav_name
         block_frames = 60 * SAMPLE_RATE
         fade_ramp = int(0.12 * SAMPLE_RATE)
 
-        in_sf = sf.SoundFile(str(orig_wav), "r") if (has_orig_audio and orig_wav.exists()) else None
+        bg_source_wav: Optional[Path] = None
+        if zero_orig_ost:
+            if options.yt_bgm_mood != "mute_bgm":
+                ai_bgm_wav = job_dir / f"unique_ai_bgm_{options.yt_bgm_mood}.wav"
+                req_dur = max_end_sample / float(SAMPLE_RATE) + 1.0
+                if not ai_bgm_wav.exists() or sf.info(str(ai_bgm_wav)).frames < max_end_sample - SAMPLE_RATE:
+                    generate_unique_cinema_bgm_wav(
+                        ai_bgm_wav,
+                        duration_sec=req_dur,
+                        mood=options.yt_bgm_mood,
+                        seed_hint=f"{job_dir.name}_{options.target_lang}",
+                    )
+                bg_source_wav = ai_bgm_wav
+        elif has_orig_audio and orig_wav.exists():
+            bg_source_wav = orig_wav
+
+        bg_total_frames = sf.info(str(bg_source_wav)).frames if (bg_source_wav and bg_source_wav.exists()) else 0
+        in_sf = sf.SoundFile(str(bg_source_wav), "r") if (bg_source_wav and bg_source_wav.exists()) else None
         clip_cursor_idx = 0
         n_placed = len(placed_meta)
         total_min_est = max(1, int(round(max_end_sample / float(60 * SAMPLE_RATE))))
@@ -869,8 +892,8 @@ async def build_dubbed_audio(
                     cur_len = min(block_frames, max_end_sample - pos)
                     b_end = pos + cur_len
 
-                    if in_sf is not None and pos < orig_total_frames:
-                        raw_b = in_sf.read(min(cur_len, orig_total_frames - pos), dtype="float32", always_2d=True)
+                    if in_sf is not None and pos < bg_total_frames:
+                        raw_b = in_sf.read(min(cur_len, bg_total_frames - pos), dtype="float32", always_2d=True)
                         if raw_b.shape[1] == 1:
                             raw_b = np.repeat(raw_b, 2, axis=1)
                         elif raw_b.shape[1] > 2:
@@ -898,8 +921,10 @@ async def build_dubbed_audio(
                             gain_b[le - fade_ramp : le] = np.linspace(duck_vol, idle_vol, fade_ramp, dtype=np.float32)
                             speech_carve_mask[le - fade_ramp : le] = np.linspace(1.0, 0.0, fade_ramp, dtype=np.float32)
 
-                    # Carve original speaker's center vocal band (200Hz-4000Hz) whenever AI voice speaks (or full-time if vocal_isolation=True)
-                    if eff_vocal_iso and np.any(raw_b):
+                    if zero_orig_ost:
+                        # `raw_b` is ALREADY 100% pure unique AI-synthesized cinema BGM (0% original vocals/OST)!
+                        bg_b = raw_b * gain_b[:, None]
+                    elif eff_vocal_iso and np.any(raw_b):
                         bg_b = suppress_center_vocals_stereo(raw_b, SAMPLE_RATE) * gain_b[:, None]
                     elif has_speech_in_block and np.any(raw_b):
                         carved_b = suppress_center_vocals_stereo(raw_b, SAMPLE_RATE)
@@ -909,8 +934,8 @@ async def build_dubbed_audio(
                     else:
                         bg_b = raw_b * gain_b[:, None]
 
-                    # Audio Content-ID Shield on residual BGM/SFX stem ONLY (AI voice stays 100% pure & natural!)
-                    if anti_cid and np.any(bg_b):
+                    # Audio Content-ID Shield on residual original BGM/SFX stem ONLY (skip when already using pure AI BGM!)
+                    if anti_cid and not zero_orig_ost and np.any(bg_b):
                         if pb_time_stretch is not None and cur_len >= 2048:
                             try:
                                 shifted = pb_time_stretch(

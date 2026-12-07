@@ -26,6 +26,7 @@ from .subtitles import render_final_video, write_all_subtitle_tracks, write_styl
 from .transcriber import prepare_clean_asr_audio_16k, transcribe_audio
 from .translator import _translate_single_free, translate_segments
 from .video_editor import register_protected_subtitle_bundle
+from .yt_reup_studio import transform_segments_to_fair_use_review
 
 
 def build_social_post_pack(title: str, segments: list[SegmentItem], target_lang: str) -> SocialPostPack:
@@ -447,6 +448,24 @@ class JobManager:
                 job.detected_language,
                 _tr_prog,
             )
+
+        # Optional Fair-Use Movie Critic / 3rd-Person Review Commentary Transformation (satisfies YPP Reused Content rules!)
+        if job.options.yt_reup_mode == "full_fair_use_review":
+            self._update(job_id, step="translate", progress=68, message="🎬 Đang chuyển thể lời thoại phim sang kịch bản Review & Bình luận ngôi thứ 3 chuẩn Fair-Use...")
+            job.segments = await asyncio.to_thread(
+                transform_segments_to_fair_use_review,
+                job.segments,
+                job.title,
+                job.options.target_lang,
+                None,
+            )
+            if job.options.viral_frame_preset == "none" and job.options.target_aspect == "original":
+                job.options.viral_frame_preset = "yt_review_2color"
+                if not job.options.frame_top_text.strip():
+                    job.options.frame_top_text = job.title[:68]
+                if not job.options.frame_bottom_text.strip():
+                    job.options.frame_bottom_text = f"Review & Phân Tích Phim: [{job.title[:36]}] (Fair-Use)"
+
         self._save_state(job)
 
         await self._synthesize_and_render(job_id, source_mp4, media_info)
