@@ -252,7 +252,7 @@ class JobManager:
                     download_video_from_url,
                     raw_url,
                     job_dir,
-                    job.options.prefer_bilibili_cc,
+                    job.options.prefer_bilibili_cc and job.options.output_mode != "frame_only",
                     _dl_prog,
                 )
                 source_mp4 = normalize_video_to_mp4(dl_res["video_path"], job_dir / "source.mp4")
@@ -317,6 +317,36 @@ class JobManager:
         self._save_state(job)
 
         custom_srt_raw = (job.options.custom_srt_text or "").strip()
+
+        # Standalone Anytime Frame / 2-Color Text / Anti-Copyright Mode (Zero Whisper, Zero Translation, Zero TTS!)
+        if job.options.output_mode == "frame_only":
+            if custom_srt_raw:
+                parsed_custom = _parse_srt_content(custom_srt_raw)
+                if parsed_custom:
+                    tgt_f = job.options.target_lang or "vi"
+                    for seg in parsed_custom:
+                        seg.vi_text = seg.orig_text
+                        seg.extra_translations[tgt_f] = seg.orig_text
+                    job.segments = parsed_custom
+                    det_lg = _detect_srt_text_lang(parsed_custom)
+                    job.detected_language = det_lg if det_lg != "auto" else "orig"
+                else:
+                    job.segments = []
+                    job.detected_language = "orig"
+            else:
+                job.segments = []
+                job.detected_language = "orig"
+
+            self._update(
+                job_id,
+                step="render",
+                progress=38,
+                message="🖼️ Chế độ Độc Lập: Không cần Dịch / Lồng tiếng — Đang đóng Khung viền, Ghi chữ 2 màu & Chống bản quyền trên GPU...",
+            )
+            self._save_state(job)
+            await self._synthesize_and_render(job_id, source_mp4, media_info)
+            return
+
         used_custom_srt = False
         if custom_srt_raw:
             parsed_custom = _parse_srt_content(custom_srt_raw)
@@ -479,8 +509,27 @@ class JobManager:
                 raise RuntimeError("Không còn tệp video gốc để xuất lại.")
 
             try:
-                prev_target = job.options.target_lang
+                prev_options = job.options.model_copy(deep=True)
+                prev_segments = [s.model_copy(deep=True) for s in job.segments]
+                prev_variants = dict(job.dubbed_variants)
+                prev_target = prev_options.target_lang
                 tgt = updated_options.target_lang or "vi"
+
+                if updated_options.output_mode == "frame_only" or not updated_segments:
+                    job.segments = updated_segments
+                    job.options = updated_options
+                    job.error = None
+                    self._update(
+                        job_id,
+                        status="running",
+                        step="render",
+                        progress=70,
+                        message="🖼️ Đang cập nhật Khung viền, Chữ khung & Khiên chống bản quyền siêu tốc...",
+                    )
+                    media_info = await asyncio.to_thread(get_media_info, source_mp4)
+                    await self._synthesize_and_render(job_id, source_mp4, media_info)
+                    return
+
                 # Keep all previously translated/dubbed languages visible in extra_sub_langs chips!
                 known_langs = list(
                     dict.fromkeys(
@@ -549,15 +598,74 @@ class JobManager:
                                 if idx_s < len(vals) and vals[idx_s]:
                                     seg.extra_translations[k_lg] = vals[idx_s]
 
-                self._update(job_id, status="running", step="dub", progress=70, message="Đang lồng tiếng AI bám chuẩn 100% theo bản Sub...")
-
                 if updated_options.output_mode == "sub_only":
                     for seg in job.segments:
                         seg.dub_start = None
                         seg.dub_end = None
 
+                # Smart Instant Audio Reuse: if existing mixed_dub_{lg}.wav is on disk and only visual options
+                # (frames, 2-color text, badge, scrolling ticker, karaoke sub style, flip/rotate, anti-copyright) changed,
+                # skip TTS synthesis & mixing completely (0.01s) and jump straight to GPU video rendering!
+                can_reuse_dub_langs: set[str] = set()
+                if updated_options.output_mode in ("dub_only", "dub_and_sub"):
+                    same_bgm_bed = (prev_options.yt_reup_mode != "off") == (updated_options.yt_reup_mode != "off") and (
+                        updated_options.yt_reup_mode == "off" or prev_options.yt_bgm_mood == updated_options.yt_bgm_mood
+                    )
+                    same_voice_cfg = (
+                        prev_options.voice_mode == updated_options.voice_mode
+                        and prev_options.tts_engine == updated_options.tts_engine
+                        and prev_options.emotion_style == updated_options.emotion_style
+                        and prev_options.base_speech_rate == updated_options.base_speech_rate
+                        and prev_options.vocal_isolation == updated_options.vocal_isolation
+                        and abs(float(prev_options.orig_duck_volume) - float(updated_options.orig_duck_volume)) < 0.005
+                    )
+                    cand_langs = [tgt] + (
+                        [lg for lg in updated_options.extra_sub_langs if lg in TARGET_LANG_MAP and lg != tgt]
+                        if updated_options.multi_dub_all_langs
+                        else []
+                    )
+                    for c_lg in cand_langs:
+                        cand_wav = job_dir / f"mixed_dub_{c_lg}.wav"
+                        if not (cand_wav.is_file() and cand_wav.stat().st_size > 1024 and same_bgm_bed):
+                            continue
+                        if updated_options.reuse_existing_audio_only_visual:
+                            can_reuse_dub_langs.add(c_lg)
+                            continue
+                        prev_v_id = prev_variants[c_lg].voice_id if c_lg in prev_variants else (prev_options.voice_id if c_lg == prev_target else "")
+                        want_v_id = updated_options.voice_id if c_lg == tgt else default_voice_for_lang(c_lg)
+                        if not (same_voice_cfg and prev_v_id == want_v_id and len(prev_segments) == len(job.segments)):
+                            continue
+                        same_lines = all(
+                            (
+                                (ns.extra_translations.get(c_lg) or (ns.vi_text if c_lg == tgt else "")).strip()
+                                == (os.extra_translations.get(c_lg) or (os.vi_text if c_lg == prev_target else "")).strip()
+                            )
+                            and (ns.speaker_gender == os.speaker_gender)
+                            for ns, os in zip(job.segments, prev_segments)
+                        )
+                        if same_lines:
+                            can_reuse_dub_langs.add(c_lg)
+
+                    if tgt in can_reuse_dub_langs and len(prev_segments) == len(job.segments):
+                        for ns, os in zip(job.segments, prev_segments):
+                            if ns.dub_start is None and os.dub_start is not None:
+                                ns.dub_start = os.dub_start
+                                ns.dub_end = os.dub_end
+                                ns.speed_factor = os.speed_factor
+
+                if can_reuse_dub_langs:
+                    self._update(
+                        job_id,
+                        status="running",
+                        step="render",
+                        progress=74,
+                        message="⚡ Giữ nguyên giọng lồng tiếng sẵn có — Đang cập nhật Khung viền, Ghi chữ & Chống bản quyền siêu tốc...",
+                    )
+                else:
+                    self._update(job_id, status="running", step="dub", progress=70, message="Đang lồng tiếng AI bám chuẩn 100% theo bản Sub...")
+
                 media_info = await asyncio.to_thread(get_media_info, source_mp4)
-                await self._synthesize_and_render(job_id, source_mp4, media_info)
+                await self._synthesize_and_render(job_id, source_mp4, media_info, reusable_dub_langs=can_reuse_dub_langs)
             except Exception as exc:
                 self._update(
                     job_id,
@@ -567,7 +675,13 @@ class JobManager:
                     error=str(exc),
                 )
 
-    async def _synthesize_and_render(self, job_id: str, source_mp4: Path, media_info: dict) -> None:
+    async def _synthesize_and_render(
+        self,
+        job_id: str,
+        source_mp4: Path,
+        media_info: dict,
+        reusable_dub_langs: Optional[set[str]] = None,
+    ) -> None:
         job = self.jobs[job_id]
         job_dir = self._job_dir(job_id)
         use_dub = job.options.output_mode in ("dub_only", "dub_and_sub")
@@ -600,9 +714,6 @@ class JobManager:
                     lg_opts.voice_id = default_voice_for_lang(lg)
 
                 tts_sub = f"tts_clips_{lg}"
-                if (job_dir / tts_sub).exists():
-                    shutil.rmtree(job_dir / tts_sub, ignore_errors=True)
-
                 base_p = 71 + int(d_idx * 26 / max(1, n_dubs))
                 span_p = max(4, int(26 / max(1, n_dubs)))
 
@@ -610,17 +721,29 @@ class JobManager:
                     self._update(job_id, step="dub", progress=_bp + int(pct * (_sp * 0.65) / 100), message=f"[{_ln}] {msg}")
 
                 wav_name = f"mixed_dub_{lg}.wav"
-                dubbed_wav = await build_dubbed_audio(
-                    source_video=source_mp4,
-                    segments=job.segments,
-                    options=lg_opts,
-                    job_dir=job_dir,
-                    has_orig_audio=bool(media_info["has_audio"]),
-                    video_duration=float(media_info["duration"]),
-                    progress_cb=_dub_prog,
-                    out_wav_name=wav_name,
-                    tts_subdir_name=tts_sub,
-                )
+                existing_wav = job_dir / wav_name
+                if reusable_dub_langs and lg in reusable_dub_langs and existing_wav.is_file() and existing_wav.stat().st_size > 1024:
+                    self._update(
+                        job_id,
+                        step="render",
+                        progress=base_p + int(span_p * 0.60),
+                        message=f"[{lg_name}] ⚡ Tái sử dụng ngay âm thanh đã lồng (0.01s) — Đang xuất Khung viền & Hình ảnh mới...",
+                    )
+                    dubbed_wav = existing_wav
+                else:
+                    if (job_dir / tts_sub).exists():
+                        shutil.rmtree(job_dir / tts_sub, ignore_errors=True)
+                    dubbed_wav = await build_dubbed_audio(
+                        source_video=source_mp4,
+                        segments=job.segments,
+                        options=lg_opts,
+                        job_dir=job_dir,
+                        has_orig_audio=bool(media_info["has_audio"]),
+                        video_duration=float(media_info["duration"]),
+                        progress_cb=_dub_prog,
+                        out_wav_name=wav_name,
+                        tts_subdir_name=tts_sub,
+                    )
 
                 if lg == primary_lg:
                     primary_timings_snapshot = [(s.dub_start, s.dub_end, s.speed_factor) for s in job.segments]
@@ -757,22 +880,36 @@ class JobManager:
             if primary_lg in job.dubbed_variants:
                 job.saved_disk_path = job.dubbed_variants[primary_lg].saved_disk_path
         else:
-            # Sub-only mode: render clean subtitle tracks + single subtitled video
-            self._update(job_id, step="render", progress=76, message="Đang dựng khung hình & xuất trọn bộ Phụ đề đa ngôn ngữ...")
-            tracks = await asyncio.to_thread(
-                write_all_subtitle_tracks,
+            # Sub-only OR Standalone Frame-Only mode: render clean subtitle tracks (if any) + framed/shielded video
+            is_frame_only = job.options.output_mode == "frame_only"
+            self._update(
                 job_id,
-                job.segments,
-                job_dir,
-                job.options,
-                False,
-                cache_bust,
+                step="render",
+                progress=76,
+                message=(
+                    "🖼️ Đang dựng Khung viền, Ghi chữ 2 màu & Khiên chống bản quyền trên GPU..."
+                    if is_frame_only
+                    else "Đang dựng khung hình & xuất trọn bộ Phụ đề đa ngôn ngữ..."
+                ),
             )
-            job.subtitle_tracks = tracks
+            if job.segments:
+                tracks = await asyncio.to_thread(
+                    write_all_subtitle_tracks,
+                    job_id,
+                    job.segments,
+                    job_dir,
+                    job.options,
+                    False,
+                    cache_bust,
+                )
+                job.subtitle_tracks = tracks
+            else:
+                job.subtitle_tracks = []
 
             ass_path: Optional[Path] = None
             if (
                 job.options.output_mode in ("sub_only", "dub_and_sub")
+                or (is_frame_only and bool(job.segments))
                 or bool((job.options.watermark_text or "").strip())
                 or bool((job.options.scrolling_ticker_text or "").strip())
             ):
@@ -804,22 +941,23 @@ class JobManager:
                 "output.mp4",
             )
             out_mp4_path = job_dir / "output.mp4"
+            out_tag = "KHUNG_VIEN" if is_frame_only else f"{primary_lg.upper()}_SUB"
             if out_mp4_path.exists():
                 saved_out = await asyncio.to_thread(
                     save_to_output_folder,
                     out_mp4_path,
                     "translated",
-                    f"{job.title}_{primary_lg.upper()}_SUB",
+                    f"{job.title}_{out_tag}",
                 )
                 job.saved_disk_path = str(saved_out)
             prim_srt_file = job_dir / f"subtitles_{primary_lg}.srt"
             saved_prim_srt: Optional[Path] = None
-            if prim_srt_file.exists():
+            if job.segments and prim_srt_file.exists():
                 saved_prim_srt = await asyncio.to_thread(
                     save_to_output_folder,
                     prim_srt_file,
                     "translated",
-                    f"{job.title}_{primary_lg.upper()}_SUB",
+                    f"{job.title}_{out_tag}",
                 )
             prior_tf_sub = []
             if job.options.rotate_deg or job.options.mirror_flip or job.options.vertical_flip:
@@ -830,20 +968,22 @@ class JobManager:
                         "vflip": bool(job.options.vertical_flip),
                     }
                 )
-            for target_mp4 in (
-                Path(job.saved_disk_path) if job.saved_disk_path else None,
-                out_mp4_path if out_mp4_path.exists() else None,
-            ):
-                if target_mp4 is not None:
-                    await asyncio.to_thread(
-                        register_protected_subtitle_bundle,
-                        target_mp4,
-                        source_mp4,
-                        saved_prim_srt or prim_srt_file,
-                        None,
-                        prior_tf_sub,
-                    )
+            if job.segments and prim_srt_file.exists():
+                for target_mp4 in (
+                    Path(job.saved_disk_path) if job.saved_disk_path else None,
+                    out_mp4_path if out_mp4_path.exists() else None,
+                ):
+                    if target_mp4 is not None:
+                        await asyncio.to_thread(
+                            register_protected_subtitle_bundle,
+                            target_mp4,
+                            source_mp4,
+                            saved_prim_srt or prim_srt_file,
+                            None,
+                            prior_tf_sub,
+                        )
 
+        job.options.reuse_existing_audio_only_visual = False
         job.social_pack = await asyncio.to_thread(
             build_social_post_pack,
             job.title,
@@ -852,14 +992,18 @@ class JobManager:
         )
 
         job.output_video_url = f"/api/jobs/{job_id}/media/output.mp4?v={cache_bust}"
-        job.srt_vi_url = f"/api/jobs/{job_id}/media/subtitles_{primary_lg}.srt?v={cache_bust}"
-        job.srt_bilingual_url = f"/api/jobs/{job_id}/media/subtitles_bilingual.srt?v={cache_bust}"
+        job.srt_vi_url = f"/api/jobs/{job_id}/media/subtitles_{primary_lg}.srt?v={cache_bust}" if job.segments else None
+        job.srt_bilingual_url = f"/api/jobs/{job_id}/media/subtitles_bilingual.srt?v={cache_bust}" if job.segments else None
         self._update(
             job_id,
             status="completed",
             step="done",
             progress=100,
-            message="Hoàn tất! Các bản Video lồng tiếng & Phụ đề đa ngôn ngữ đã sẵn sàng.",
+            message=(
+                "Hoàn tất! Video đã đóng khung viền, ghi chữ & chống bản quyền độc lập (không qua dịch/lồng tiếng)."
+                if job.options.output_mode == "frame_only"
+                else "Hoàn tất! Các bản Video lồng tiếng & Phụ đề đa ngôn ngữ đã sẵn sàng."
+            ),
         )
 
     def delete_job(self, job_id: str, delete_saved_file: bool = True) -> bool:

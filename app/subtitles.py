@@ -572,7 +572,7 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
             )
         )
 
-    if options.output_mode in ("sub_only", "dub_and_sub"):
+    if options.output_mode in ("sub_only", "dub_and_sub") or (options.output_mode == "frame_only" and bool(segments)):
         timings = _compute_clean_timings(segments, use_dub_timing)
         eff_lg = sub_lang or options.target_lang or "vi"
         for (s, e), seg in zip(timings, segments):
@@ -621,7 +621,7 @@ def _needs_video_filter(options: JobOptions) -> bool:
     has_logo = bool(options.logo_path and Path(options.logo_path).exists())
     return any(
         [
-            options.output_mode in ("sub_only", "dub_and_sub"),
+            options.output_mode in ("sub_only", "dub_and_sub", "frame_only"),
             options.blur_original_sub,
             options.target_aspect != "original",
             options.viral_frame_preset != "none",
@@ -816,6 +816,7 @@ def _build_video_filter_complex(
     # 6. Subtitles, Karaoke Running Captions, Marquee & Watermark via ASS (ALWAYS LAST -> NEVER FLIPPED/ROTATED!)
     has_ass_content = ass_file is not None and (
         options.output_mode in ("sub_only", "dub_and_sub")
+        or (options.output_mode == "frame_only" and ass_file is not None)
         or bool((options.watermark_text or "").strip())
         or bool((options.scrolling_ticker_text or "").strip())
     )
@@ -851,7 +852,8 @@ def render_final_video(
     output_mp4 = job_dir / output_filename
 
     use_dub_audio = options.output_mode in ("dub_only", "dub_and_sub") and dubbed_wav is not None
-    # In sub_only mode with YouTube Reup / Fair-Use mode active, replace copyrighted movie OST with Unique AI Cinema BGM!
+    mute_all_audio = False
+    # In sub_only or frame_only mode with YouTube Reup / Fair-Use mode active, replace copyrighted movie OST with Unique AI Cinema BGM!
     if not use_dub_audio and options.yt_reup_mode in ("shield_keep_sync", "full_fair_use_review"):
         if options.yt_bgm_mood != "mute_bgm":
             sub_bgm_wav = job_dir / f"unique_subonly_bgm_{options.yt_bgm_mood}.wav"
@@ -860,6 +862,8 @@ def render_final_video(
                 generate_unique_cinema_bgm_wav(sub_bgm_wav, eff_d + 1.0, mood=options.yt_bgm_mood, seed_hint=job_dir.name)
             dubbed_wav = sub_bgm_wav.resolve()
             use_dub_audio = True
+        else:
+            mute_all_audio = True
     needs_vf = _needs_video_filter(options)
 
     if use_dub_audio and not needs_vf:
@@ -989,6 +993,8 @@ def render_final_video(
 
         if use_dub_audio and dubbed_wav is not None:
             cmd += ["-filter_complex", fc, "-map", "[vout]", "-map", "1:a:0"]
+        elif mute_all_audio:
+            cmd += ["-filter_complex", fc, "-map", "[vout]", "-an"]
         else:
             cmd += ["-filter_complex", fc, "-map", "[vout]", "-map", "0:a?", *orig_audio_af]
 

@@ -574,15 +574,25 @@ def audit_youtube_copyright_safety(
                     "detail": "Đạt chuẩn Tuyệt Đối: Đã xoá 100% nhạc OST/âm gốc phim và thay bằng Nhạc nền Điện ảnh AI Độc Bản (-26dB) + Giọng đọc mới chủ đạo.",
                 }
             )
-        elif out_mode == "sub_only":
-            score -= 42
-            checks.append(
-                {
-                    "status": "fail",
-                    "title": "Âm thanh gốc phim còn nguyên (Nguy cơ dính Content-ID rất cao!)",
-                    "detail": "Chế độ 'Chỉ gắn Sub' vẫn giữ âm thanh & nhạc OST gốc của phim — YouTube Content-ID sẽ quét trúng trong 3-5 giây. Hãy bật 'Né Content-ID Tuyệt Đối' + Lồng tiếng AI!",
-                }
-            )
+        elif out_mode in ("sub_only", "frame_only"):
+            if anti_shield:
+                score -= 18
+                checks.append(
+                    {
+                        "status": "warn",
+                        "title": "Âm thanh gốc đã lệch tần chống quét nhanh (Chưa xoá hẳn nhạc OST phim)",
+                        "detail": "Tốt cho clip ngắn TikTok / FB Reels. Nếu video là phim điện ảnh có nhạc OST bản quyền trên YouTube, hãy chọn '🛡️ Né Content-ID Tuyệt Đối (Xoá 100% OST → Nhạc AI Độc Bản)'!",
+                    }
+                )
+            else:
+                score -= 42
+                checks.append(
+                    {
+                        "status": "fail",
+                        "title": "Âm thanh gốc phim còn nguyên (Nguy cơ dính Content-ID rất cao!)",
+                        "detail": "Video đang giữ nguyên âm thanh & nhạc OST gốc — YouTube Content-ID sẽ quét trúng trong 3-5 giây. Hãy bật Khiên Chống Bản Quyền hoặc chọn 'Né Content-ID Tuyệt Đối'!",
+                    }
+                )
         else:
             idle_v = float(opts.get("orig_idle_volume", 0.9))
             if idle_v > 0.15 and not anti_shield:
@@ -648,6 +658,14 @@ def audit_youtube_copyright_safety(
                 "status": "pass",
                 "title": "Kịch bản Chuyển Thể Bình Luận Ngôi Thứ 3 (Chuẩn YPP Fair-Use)",
                 "detail": "Lời thoại đã được viết lại thành văn phong kể chuyện & bình luận phim ngôi thứ 3 kèm mở bài/kết luận đánh giá.",
+            }
+        )
+    elif out_mode == "frame_only":
+        checks.append(
+            {
+                "status": "pass" if yt_mode != "off" else "warn",
+                "title": "Chế độ Đóng Khung • Ghi Chữ & Chống Bản Quyền Độc Lập (Không Dịch / Không Lồng Tiếng)",
+                "detail": "Đang xuất khung viền & hiệu ứng chống bản quyền độc lập — đăng nhanh cực tốt cho FB Reels, TikTok, Shorts. Nếu đăng phim dài bật kiếm tiền YouTube YPP nên thêm giọng bình luận.",
             }
         )
     elif job_data:

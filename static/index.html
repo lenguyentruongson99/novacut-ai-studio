@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>NovaCut AI Studio — Tải 4K • Dịch Đa Ngữ • Giọng Đọc TTS • Edit Logo & Làm Mờ • Tạo Phim AI</title>
-  <link rel="stylesheet" href="/style.css?v=8.1" />
+  <link rel="stylesheet" href="/style.css?v=8.4" />
 </head>
 <body>
   <div class="bg-glow bg-glow-pink"></div>
@@ -48,7 +48,7 @@
       <button type="button" class="ws-btn" data-ws="translator">🌐 2. Dịch & Gắn Sub</button>
       <button type="button" class="ws-btn" data-ws="tts">🎙️ 3. Đọc Vào Video & TTS</button>
       <button type="button" class="ws-btn" data-ws="splicer">🎞️ 4. Cắt Ghép Video</button>
-      <button type="button" class="ws-btn" data-ws="editor">✂️ 5. Lật/Xoay • Gắn Logo/Ảnh • Edit</button>
+      <button type="button" class="ws-btn" data-ws="editor">🖼️ 5. Khung Viền • Né Bản Quyền • Edit Pro</button>
       <button type="button" class="ws-btn" data-ws="creator">🎬 6. Tạo Phim AI & Nữ Nhảy</button>
       <button type="button" class="ws-btn" data-ws="livepub">📡 7. Live • Đăng Kênh • Telegram</button>
       <button type="button" class="ws-btn" data-ws="vault">📂 8. Kho Tệp Máy Mac</button>
@@ -62,7 +62,7 @@
         <div class="dl-hero-head">
           <div>
             <h2>⬇️ Tải Video & Nhạc Chất Lượng Cao — Chuẩn Hoá H.264 Xem Mượt Mọi Máy</h2>
-            <p class="field-hint">YouTube (4K 2160p / 2K / 1080p60), TikTok & Douyin (HD Không Logo), Bilibili, Facebook, IG, X và tự bắt luồng `.m3u8`/`.mp4` trên mọi trang Web!</p>
+            <p class="field-hint">YouTube (4K 2160p / 2K / 1080p60), TikTok & Douyin (HD Không Logo), Bilibili, Facebook, IG, X và tự bắt luồng <code>.m3u8</code>/<code>.mp4</code> trên mọi trang Web!</p>
           </div>
           <div class="platform-badges">
             <span>▶️ YouTube 4K</span><span>🎵 TikTok No-Logo</span><span>📺 Bilibili</span><span>📘 FB / IG</span><span>🌐 Mọi Web</span>
@@ -185,6 +185,7 @@
             <label class="mode-card selected"><input type="radio" name="outputMode" value="dub_and_sub" checked /><div class="mode-icon">🎙️ + 💬</div><div class="mode-title">Lồng tiếng AI + Phụ đề</div><div class="mode-desc">Phân vai Nam/Nữ, giữ nhạc nền & gắn Sub.</div></label>
             <label class="mode-card"><input type="radio" name="outputMode" value="dub_only" /><div class="mode-icon">🎙️</div><div class="mode-title">Chỉ Lồng tiếng (Siêu tốc 500x)</div><div class="mode-desc">Giữ nguyên luồng hình gốc không nén lại.</div></label>
             <label class="mode-card"><input type="radio" name="outputMode" value="sub_only" /><div class="mode-icon">💬</div><div class="mode-title">Chỉ Gắn Phụ đề + Đa Sub</div><div class="mode-desc">Giữ âm gốc & xuất trọn bộ Sub các thứ tiếng.</div></label>
+            <label class="mode-card"><input type="radio" name="outputMode" value="frame_only" /><div class="mode-icon">🖼️ + 🛡️</div><div class="mode-title">Chỉ Đóng Khung & Né Bản Quyền</div><div class="mode-desc">Độc lập mọi lúc — không cần dịch hay lồng tiếng, xuất GPU siêu tốc!</div></label>
           </div>
         </div>
 
@@ -322,7 +323,7 @@
               </select>
             </div>
             <div class="form-group">
-              <label class="field-label">🎨 Màu Nền Khung & Màu Nhấn Chữ `[...]`</label>
+              <label class="field-label">🎨 Màu Nền Khung & Màu Nhấn Chữ <code>[...]</code></label>
               <div style="display:flex;gap:8px;align-items:center;">
                 <label class="small-note" style="display:flex;align-items:center;gap:4px;">Khung <input type="color" id="trFrameBarColorInput" value="#C93333" style="width:34px;height:30px;padding:0;border:none;background:none;cursor:pointer;" /></label>
                 <label class="small-note" style="display:flex;align-items:center;gap:4px;">Nhấn <input type="color" id="trFrameAccentColorInput" value="#F5D033" style="width:34px;height:30px;padding:0;border:none;background:none;cursor:pointer;" /></label>
@@ -337,11 +338,11 @@
 
           <div class="grid-2-gap" style="margin-top:8px;">
             <div class="form-group">
-              <label class="field-label">✍️ Ghi chữ lên Khung Trên — Bọc `[từ khoá]` để tô màu nhấn Vàng/Cam!</label>
+              <label class="field-label">✍️ Ghi chữ lên Khung Trên — Bọc <code>[từ khoá]</code> để tô màu nhấn Vàng/Cam!</label>
               <input type="text" id="trFrameTopTextInput" placeholder="VD: Hoàng Hậu Ly Hôn Nhà Vua [Để Yêu] Hoàng Tử Điển Trai (hoặc GIẢI BOXING CHO NGƯỜI KHUYẾT TẬT)" />
             </div>
             <div class="form-group">
-              <label class="field-label">✍️ Ghi chữ lên Khung Dưới (2 màu chữ tự động hoặc dùng `[...]`) </label>
+              <label class="field-label">✍️ Ghi chữ lên Khung Dưới (2 màu chữ tự động hoặc dùng <code>[...]</code>)</label>
               <input type="text" id="trFrameBotTextInput" placeholder="VD: Review Phim: [Hoàng Hậu Tái Hôn] (Bản Full)" />
             </div>
           </div>
@@ -396,6 +397,19 @@
               </div>
             </div>
             <div id="trYtAuditDrawer" class="hidden" style="margin-top:9px;padding:10px 12px;border-radius:9px;background:rgba(15,23,42,0.92);border:1px solid rgba(148,163,184,0.35);font-size:12.5px;line-height:1.55;"></div>
+          </div>
+
+          <!-- THANH XUẤT KHUNG VIỀN, GHI CHỮ & NÉ BẢN QUYỀN ĐỘC LẬP MỌI LÚC (KHÔNG CẦN DỊCH / LỒNG TIẾNG) -->
+          <div style="margin-top:10px;padding:11px 13px;border-radius:10px;background:linear-gradient(135deg,rgba(250,204,21,0.16),rgba(14,165,233,0.14));border:1.5px solid rgba(250,204,21,0.55);display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;">
+            <div style="font-size:12.5px;color:#fef3c7;line-height:1.45;">
+              ⚡ <strong>Dùng độc lập bất cứ lúc nào (Không bắt buộc Dịch hay Lồng tiếng):</strong><br />
+              <span style="color:#cbd5e1;font-size:12px;">Áp dụng ngay Khung viền, Chữ 2 màu, Chữ chạy &amp; Chống bản quyền cho Video đang chọn — hoặc đắp trực tiếp lên video đã làm xong!</span>
+            </div>
+            <div style="display:flex;gap:8px;flex-wrap:wrap;">
+              <button type="button" class="btn-primary" id="trRunFrameOnlyNowBtn" style="width:auto;margin:0;padding:9px 15px;font-size:12.6px;background:linear-gradient(135deg,#f59e0b,#ec4899);">⚡ Chỉ Đóng Khung • Ghi Chữ &amp; Né Bản Quyền Ngay (Không Dịch / Không Lồng Tiếng)</button>
+              <button type="button" class="btn-probe" id="trApplyVisualToActiveBtn" style="padding:9px 13px;font-size:12.4px;border-color:#34d399;color:#a7f3d0;" title="Nếu bên dưới đang mở 1 video đã dịch/lồng tiếng xong, bấm nút này để đắp Khung viền & Chống bản quyền mới ngay mà KHÔNG chạy lại AI Dịch/Lồng tiếng!">🔄 Đắp Khung Này Lên Video Đang Mở (Giữ Giọng Đã Có)</button>
+              <button type="button" class="btn-ghost-sm" id="trJumpToEditorFrameBtn" style="padding:9px 12px;font-size:12.2px;border-color:#38bdf8;color:#bae6fd;">🖼️ Mở Sang Phòng 5 Edit Pro (Xem Trước Khung Trực Quan)</button>
+            </div>
           </div>
         </div>
 
@@ -527,6 +541,7 @@
           <div class="lang-chips" id="liveSubTrackBar" style="margin-top:10px;"></div>
           <div class="download-actions" style="flex-wrap:wrap;">
             <a class="btn-download-main" id="downloadVideoLink" href="#" download>⬇️ Tải Video (.MP4)</a>
+            <button type="button" class="btn-probe" id="resQuickChangeFrameBtn" style="border-color:#facc15;color:#fef08a;" title="Đổi Khung viền, Ghi chữ 2 màu, Chữ chạy hoặc Khiên chống bản quyền cho video này ngay mà giữ nguyên giọng đã lồng — không chạy lại AI!">🖼️ Đổi Khung / Ghi Chữ / Né Bản Quyền (Giữ Giọng Đã Có)</button>
             <button type="button" class="btn-capcut-action" id="exportResultToCapcutBtn" title="Tạo thẳng Dự án CapCut Desktop gồm Video + Lồng tiếng AI + Lớp chữ Phụ đề rời chỉnh sửa được ngay trong CapCut!">✂️ Đẩy Thẳng Sang Dự Án CapCut (Sub Rời + Giọng AI)</button>
             <button type="button" class="btn-ghost" id="openCapcutDirectBtn">🚀 Mở App CapCut</button>
             <button type="button" class="btn-probe" id="saveTranslatedMacBtn">💾 Lưu Về Downloads Máy Mac</button>
@@ -642,7 +657,7 @@
 
           <div class="form-group" style="margin-top:10px;">
             <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:4px;flex-wrap:wrap;gap:6px;">
-              <label class="field-label" style="margin:0;">2. Nhập nội dung bạn muốn AI đọc & hiện Sub ngay trong Video (hỗ trợ `[Nữ]:` / `[Nam]:` hoặc nạp file `.TXT`/`.SRT`):</label>
+              <label class="field-label" style="margin:0;">2. Nhập nội dung bạn muốn AI đọc & hiện Sub ngay trong Video (hỗ trợ <code>[Nữ]:</code> / <code>[Nam]:</code> hoặc nạp file <code>.TXT</code>/<code>.SRT</code>):</label>
               <div style="display:flex;gap:6px;flex-wrap:wrap;">
                 <button type="button" class="btn-ghost-sm" id="narAiWriteScriptBtn" style="color:#6ee7b7;border-color:#34d399;">🤖 Nhờ Gemini / ChatGPT Viết Kịch Bản (26 Thứ Tiếng)</button>
                 <button type="button" class="btn-ghost-sm" id="narSampleReviewBtn">✨ Mẫu Review / Thuyết minh</button>
@@ -769,7 +784,7 @@
         <div class="dl-hero-head">
           <div>
             <h2>🎙️ Phòng Thu Giọng Đọc AI TTS Đa Ngôn Ngữ — Kịch Bản Dài, Hội Thoại Nam/Nữ & Xuất MP3/SRT</h2>
-            <p class="field-hint">Chuyển văn bản dài bất kỳ thành giọng đọc tự nhiên 12 ngôn ngữ, hỗ trợ viết hội thoại `[Nữ]: ...` / `[Nam]: ...`, lồng nhạc nền, tải `.MP3 320kbps` + `.SRT` và 1 chạm ghép thẳng vào Video!</p>
+            <p class="field-hint">Chuyển văn bản dài bất kỳ thành giọng đọc tự nhiên 12 ngôn ngữ, hỗ trợ viết hội thoại <code>[Nữ]: ...</code> / <code>[Nam]: ...</code>, lồng nhạc nền, tải <code>.MP3 320kbps</code> + <code>.SRT</code> và 1 chạm ghép thẳng vào Video!</p>
           </div>
         </div>
 
@@ -789,13 +804,13 @@
             <input type="text" id="ttsTitleInput" placeholder="VD: Lời bình Review Phim Tập 1..." />
           </div>
           <div class="form-group">
-            <label class="field-label">Hoặc nạp tệp văn bản `.TXT` / `.SRT` từ máy</label>
+            <label class="field-label">Hoặc nạp tệp văn bản <code>.TXT</code> / <code>.SRT</code> từ máy</label>
             <input type="file" id="ttsTxtFileInput" accept=".txt,.srt,.md" />
           </div>
         </div>
 
         <div class="form-group" style="margin-top:10px;">
-          <label class="field-label">📝 Nhập văn bản cần đọc (Hỗ trợ văn bản dài hàng chục nghìn từ; gõ `[Nữ]: ...` và `[Nam]: ...` nếu muốn 2 giọng đối thoại!)</label>
+          <label class="field-label">📝 Nhập văn bản cần đọc (Hỗ trợ văn bản dài hàng chục nghìn từ; gõ <code>[Nữ]: ...</code> và <code>[Nam]: ...</code> nếu muốn 2 giọng đối thoại!)</label>
           <textarea id="ttsTextInput" rows="6" placeholder="Nhập nội dung cần chuyển thành giọng nói AI tự nhiên tại đây..."></textarea>
         </div>
 
@@ -1374,7 +1389,7 @@
                   </select>
                 </div>
                 <div class="form-group">
-                  <label class="field-label">🎨 Màu Khung FB & Màu Chữ Nhấn `[từ khoá]`</label>
+                  <label class="field-label">🎨 Màu Khung FB & Màu Chữ Nhấn <code>[từ khoá]</code></label>
                   <div style="display:flex;gap:10px;align-items:center;">
                     <label class="small-note" style="display:flex;align-items:center;gap:5px;">Màu khung <input type="color" id="edFrameBarColorInput" value="#C93333" style="width:36px;height:30px;padding:0;border:none;background:none;cursor:pointer;" /></label>
                     <label class="small-note" style="display:flex;align-items:center;gap:5px;">Màu nhấn <input type="color" id="edFrameAccentColorInput" value="#F5D033" style="width:36px;height:30px;padding:0;border:none;background:none;cursor:pointer;" /></label>
@@ -2115,7 +2130,7 @@
                 </select>
               </div>
               <div class="form-group" style="display:flex;flex-direction:column;justify-content:flex-end;">
-                <label class="check-item"><input type="checkbox" id="liveRecordCopyCheck" /><span>💾 Vừa phát lên Nick mình vừa ghi lưu bản `.MP4` về Kho Tệp!</span></label>
+                <label class="check-item"><input type="checkbox" id="liveRecordCopyCheck" /><span>💾 Vừa phát lên Nick mình vừa ghi lưu bản <code>.MP4</code> về Kho Tệp!</span></label>
               </div>
             </div>
 
@@ -2199,11 +2214,11 @@
           <div class="subpanel" style="margin-bottom:12px;border-color:rgba(59,130,246,0.58);background:rgba(15,28,58,0.72);">
             <h4 style="color:#93c5fd;">📘 Cách Phát Trực Tiếp Lên Nick Facebook / Fanpage Của Bạn (Không Cần Nhập Mật Khẩu — An Toàn 100%)</h4>
             <div style="font-size:12.6px;color:#e2e8f0;line-height:1.55;margin-top:6px;">
-              💡 <strong>Cơ chế hoạt động (giống phần mềm OBS chuyên nghiệp):</strong> Bạn <strong>KHÔNG đăng nhập tài khoản FB vào tool</strong> (nhờ vậy 0% nguy cơ bị Facebook quét lạ hay khoá Checkpoint). Thay vào đó, mỗi nick/Fanpage Facebook đều có 1 <strong>Mã Khoá Luồng riêng (`Stream Key` dạng `FB-...`)</strong>:
+              💡 <strong>Cơ chế hoạt động (giống phần mềm OBS chuyên nghiệp):</strong> Bạn <strong>KHÔNG đăng nhập tài khoản FB vào tool</strong> (nhờ vậy 0% nguy cơ bị Facebook quét lạ hay khoá Checkpoint). Thay vào đó, mỗi nick/Fanpage Facebook đều có 1 <strong>Mã Khoá Luồng riêng (<code>Stream Key</code> dạng <code>FB-...</code>)</strong>:
               <ol style="margin:6px 0 8px 18px;display:flex;flex-direction:column;gap:4px;">
                 <li>Bấm nút xanh bên dưới để mở trang <strong>Facebook Live Producer</strong> trên trình duyệt Chrome/Safari (nơi bạn đã đăng nhập sẵn Facebook).</li>
-                <li>Trên trang Facebook vừa mở: Chọn <strong>Phát trực tiếp (Go Live)</strong> → chọn nguồn <strong>Phần mềm phát trực tiếp (Streaming software)</strong> → bật <em>"Khoá luồng cố định (Persistent stream key)"</em> → bấm <strong>Sao chép (Copy)</strong> dòng <strong>Khoá luồng (`FB-...`)</strong>.</li>
-                <li>Dán mã `FB-...` vào ô nhanh ngay dưới đây → bấm <strong>💾 Gắn Nhanh Kênh FB Này</strong> → bấm nút đỏ <strong>🔴 Bắt Sóng & Phát Trực Tiếp</strong> ở dưới cùng.</li>
+                <li>Trên trang Facebook vừa mở: Chọn <strong>Phát trực tiếp (Go Live)</strong> → chọn nguồn <strong>Phần mềm phát trực tiếp (Streaming software)</strong> → bật <em>"Khoá luồng cố định (Persistent stream key)"</em> → bấm <strong>Sao chép (Copy)</strong> dòng <strong>Khoá luồng (<code>FB-...</code>)</strong>.</li>
+                <li>Dán mã <code>FB-...</code> vào ô nhanh ngay dưới đây → bấm <strong>💾 Gắn Nhanh Kênh FB Này</strong> → bấm nút đỏ <strong>🔴 Bắt Sóng & Phát Trực Tiếp</strong> ở dưới cùng.</li>
                 <li>Sau 3–5 giây, hình ảnh sóng Live sẽ hiện lên khung xem trước trên tab Facebook của bạn → bạn điền tiêu đề trên Facebook rồi bấm nút <strong>"Phát trực tiếp (Go Live)"</strong> là lên sóng công khai!</li>
               </ol>
             </div>
@@ -2241,10 +2256,10 @@
                 <strong>📘 2. Nick Facebook Cá nhân / Fanpage:</strong> Mở <a href="https://www.facebook.com/live/producer" target="_blank" style="color:#38bdf8;">Facebook Live Producer ↗</a> → Chọn <strong>Phần mềm phát trực tiếp (Streaming software)</strong> → Bật <em>"Khoá luồng cố định (Persistent stream key)"</em> → Copy <strong>Khoá luồng (Stream Key)</strong> dán vào bên dưới.
               </div>
               <div>
-                <strong>🎵 3. Nick TikTok:</strong> Mở <a href="https://livecenter.tiktok.com/producer" target="_blank" style="color:#38bdf8;">TikTok Live Producer ↗</a> hoặc app <em>TikTok Live Studio</em> → copy cả <strong>URL Máy chủ (`rtmp://push-...`)</strong> và <strong>Khoá luồng (Stream Key)</strong> dán vào ô bên dưới (với nick chưa mở RTMP, bật toàn màn hình khung xem trước rồi dùng <em>Window Capture</em> trong TikTok Live Studio).
+                <strong>🎵 3. Nick TikTok:</strong> Mở <a href="https://livecenter.tiktok.com/producer" target="_blank" style="color:#38bdf8;">TikTok Live Producer ↗</a> hoặc app <em>TikTok Live Studio</em> → copy cả <strong>URL Máy chủ (<code>rtmp://push-...</code>)</strong> và <strong>Khoá luồng (Stream Key)</strong> dán vào ô bên dưới (với nick chưa mở RTMP, bật toàn màn hình khung xem trước rồi dùng <em>Window Capture</em> trong TikTok Live Studio).
               </div>
               <div>
-                <strong>✈️ 4. Kênh / Nhóm Telegram Live:</strong> Mở Kênh hoặc Nhóm Telegram (quyền Admin) → bấm biểu tượng <strong>Live Stream / Video Chat</strong> góc trên → chọn <strong>Stream With... (Phát qua RTMP)</strong> → copy <strong>Server URL (`rtmps://dc...-1.rtmp.t.me/s/`)</strong> và <strong>Stream Key</strong> dán vào mục thêm Nick bên dưới!
+                <strong>✈️ 4. Kênh / Nhóm Telegram Live:</strong> Mở Kênh hoặc Nhóm Telegram (quyền Admin) → bấm biểu tượng <strong>Live Stream / Video Chat</strong> góc trên → chọn <strong>Stream With... (Phát qua RTMP)</strong> → copy <strong>Server URL (<code>rtmps://dc...-1.rtmp.t.me/s/</code>)</strong> và <strong>Stream Key</strong> dán vào mục thêm Nick bên dưới!
               </div>
             </div>
           </details>
@@ -2316,7 +2331,7 @@
 
         <section class="card">
           <h2>🚀 Đăng Video Tự Động & Hẹn Giờ Đăng (YouTube • TikTok • Facebook)</h2>
-          <p class="field-hint" style="margin-bottom:12px;">Tự động tải tệp `.MP4` lên kênh qua API chính thức hoặc lên lịch hẹn giờ tự đăng mỗi ngày!</p>
+          <p class="field-hint" style="margin-bottom:12px;">Tự động tải tệp <code>.MP4</code> lên kênh qua API chính thức hoặc lên lịch hẹn giờ tự đăng mỗi ngày!</p>
           <div class="form-group"><label class="field-label">1. Chọn Video từ Kho Tệp cần đăng</label><select id="pubVideoSelect"></select></div>
           <div class="form-group" style="margin-top:10px;"><label class="field-label">2. Tiêu đề Video / Shorts / Reels</label><input type="text" id="pubTitleInput" placeholder="Nhập tiêu đề thu hút..." /></div>
           <div class="form-group" style="margin-top:10px;"><label class="field-label">3. Nội dung mô tả & Hashtag</label><textarea id="pubDescInput" rows="2" placeholder="Mô tả chi tiết video..."></textarea><input type="text" id="pubTagsInput" value="#viral #shorts #xuhuong #trending" style="margin-top:6px;" /></div>
@@ -2401,7 +2416,7 @@
             <div class="checkbox-stack" style="margin-top:9px;padding:8px 10px;border-radius:9px;background:rgba(56,189,248,0.09);border:1px solid rgba(56,189,248,0.28);">
               <label class="check-item">
                 <input type="checkbox" id="tgRemoteBotCheck" />
-                <span>🤖 <strong>Bật Bot Điều Khiển Từ Điện Thoại 2 Chiều</strong> (Đi ra ngoài chỉ cần nhắn Link YT/TikTok/FB vào Bot trên điện thoại → Máy Mac tự tải & trả file `.MP4` ngay trong Telegram; gõ <code>/tts</code> để thu âm, <code>/kho</code> để lấy tệp!)</span>
+                <span>🤖 <strong>Bật Bot Điều Khiển Từ Điện Thoại 2 Chiều</strong> (Đi ra ngoài chỉ cần nhắn Link YT/TikTok/FB vào Bot trên điện thoại → Máy Mac tự tải & trả file <code>.MP4</code> ngay trong Telegram; gõ <code>/tts</code> để thu âm, <code>/kho</code> để lấy tệp!)</span>
               </label>
               <label class="check-item">
                 <input type="checkbox" id="tgAutoCompressCheck" checked />
@@ -2428,7 +2443,7 @@
       <section class="card">
         <div class="history-header">
           <div>
-            <h2>📂 Kho Tệp Đa Phương Tiện Trên Máy Mac (`Output_Files`)</h2>
+            <h2>📂 Kho Tệp Đa Phương Tiện Trên Máy Mac (<code>Output_Files</code>)</h2>
             <p class="field-hint">Duyệt toàn bộ Video tải về, Video đã dịch, Giọng đọc TTS, Video Edit & Phim AI hoặc tải tệp nguyên liệu mới lên kho!</p>
           </div>
           <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
@@ -2580,7 +2595,7 @@
 
       <div class="hub-provider-card" style="margin-bottom:12px;">
         <h4 style="font-size:14.5px;color:#38bdf8;margin-bottom:8px;">📤 Chiều 1: Đẩy Video + Giọng Đọc AI + Lớp Phụ Đề Rời Thẳng Vào CapCut Desktop</h4>
-        <p style="font-size:12.5px;color:#cbd5e1;margin-bottom:10px;">Tự động tạo dự án trực tiếp trong thư mục CapCut của máy Mac (gồm Track Video, Track Lồng Tiếng AI và <strong>Track Chữ Phụ Đề rời chỉnh sửa/gắn hiệu ứng chữ nhảy trong CapCut được ngay</strong>) kèm lưu gói `.ZIP` dự phòng!</p>
+        <p style="font-size:12.5px;color:#cbd5e1;margin-bottom:10px;">Tự động tạo dự án trực tiếp trong thư mục CapCut của máy Mac (gồm Track Video, Track Lồng Tiếng AI và <strong>Track Chữ Phụ Đề rời chỉnh sửa/gắn hiệu ứng chữ nhảy trong CapCut được ngay</strong>) kèm lưu gói <code>.ZIP</code> dự phòng!</p>
         <div class="grid-2-gap">
           <div class="form-group">
             <label class="field-label">Chọn từ Tiến trình Đã Dịch & Lồng Tiếng (Khuyên dùng)</label>
@@ -2617,6 +2632,6 @@
     </div>
   </div>
 
-  <script src="/app.js?v=8.3"></script>
+  <script src="/app.js?v=8.4"></script>
 </body>
 </html>

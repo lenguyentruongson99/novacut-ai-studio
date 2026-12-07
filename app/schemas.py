@@ -4,7 +4,7 @@ from typing import Literal, Optional
 from pydantic import BaseModel, Field
 
 
-OutputMode = Literal["dub_and_sub", "dub_only", "sub_only"]
+OutputMode = Literal["dub_and_sub", "dub_only", "sub_only", "frame_only"]
 TranslationEngine = Literal["auto", "free", "gemini", "openai", "deepseek"]
 VoiceModeType = Literal["single", "auto_gender", "alternating"]
 TargetAspectType = Literal[
@@ -167,6 +167,7 @@ class JobOptions(BaseModel):
     logo_scale_pct: int = Field(default=15, ge=3, le=60)
     logo_opacity: float = Field(default=0.92, ge=0.1, le=1.0)
     color_boost: bool = False
+    reuse_existing_audio_only_visual: bool = False
 
 
 class RerenderRequest(BaseModel):

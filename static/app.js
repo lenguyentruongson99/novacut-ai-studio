@@ -507,7 +507,7 @@
                  <button type="button" class="btn-send-tr v-splice">🎞️ Cắt Ghép</button>
                  <button type="button" class="btn-send-tr v-nar">🎬 Đọc & Sub</button>
                  <button type="button" class="btn-send-tr v-tr">🌐 Dịch</button>
-                 <button type="button" class="btn-send-tr v-edit">✂️ Edit/Màu/Logo</button>
+                 <button type="button" class="btn-send-tr v-edit">🖼️ Đóng Khung / Edit Pro</button>
                  <button type="button" class="btn-send-tr v-live">📡 Phát Live</button>`
               : f.media_type === "audio"
               ? `<button type="button" class="btn-send-tr v-use-bgm">🎬 Ghép Nhạc Này Vào Video</button>`
@@ -740,7 +740,7 @@
                   !it.is_audio_only
                     ? `<button type="button" class="btn-send-tr dl-to-splice">🎞️ Cắt Ghép</button>
                        <button type="button" class="btn-send-tr dl-to-nar">🎬 Đọc & Sub</button>
-                       <button type="button" class="btn-send-tr dl-to-edit">✂️ Edit/Màu/Logo</button>
+                       <button type="button" class="btn-send-tr dl-to-edit">🖼️ Đóng Khung / Edit Pro</button>
                        <button type="button" class="btn-send-tr dl-to-tr">🌐 Dịch / Sub</button>
                        <button type="button" class="btn-send-tr dl-to-capcut" style="color:#6ee7b7;border-color:rgba(16,185,129,0.5);">✂️ CapCut</button>`
                     : ""
@@ -1333,9 +1333,13 @@
     document.getElementById("trConfigCard").scrollIntoView({ behavior: "smooth", block: "start" });
   });
 
-  document.getElementById("startBtn").addEventListener("click", async (e) => {
-    const options = collectTranslateOptions();
-    e.target.disabled = true;
+  async function submitTranslateJob(overrideOptions = null, triggerBtn = null) {
+    const options = { ...collectTranslateOptions(), ...(overrideOptions || {}) };
+    if (triggerBtn) triggerBtn.disabled = true;
+    const startBtnEl = document.getElementById("startBtn");
+    const frameNowBtnEl = document.getElementById("trRunFrameOnlyNowBtn");
+    if (startBtnEl) startBtnEl.disabled = true;
+    if (frameNowBtnEl) frameNowBtnEl.disabled = true;
     document.getElementById("errorBanner").classList.add("hidden");
     try {
       if (state.trInputTab === "batch") {
@@ -1373,9 +1377,141 @@
         watchTranslateJob(d.job_id);
       }
     } catch (err) {
-      alert(err.message);
-      e.target.disabled = false;
+      showAppToast(err.message, true);
+      if (triggerBtn) triggerBtn.disabled = false;
+      if (startBtnEl) startBtnEl.disabled = false;
+      if (frameNowBtnEl) frameNowBtnEl.disabled = false;
     }
+  }
+
+  async function applyVisualFrameToActiveJob(triggerBtn = null) {
+    if (!state.activeJob) {
+      showAppToast("Chưa có video nào đang mở bên dưới — Hãy chọn video ở trên hoặc bấm mở 1 video trong Lịch sử!", true);
+      return;
+    }
+    if (triggerBtn) triggerBtn.disabled = true;
+    const baseOpts = collectTranslateOptions();
+    const prevOpts = state.activeJob.options || {};
+    const hasSegs = Array.isArray(state.activeJob.segments) && state.activeJob.segments.length > 0;
+    const editLg =
+      state.activeViewLang && state.activeViewLang !== "orig"
+        ? state.activeViewLang
+        : prevOpts.target_lang || "vi";
+    const segs = hasSegs ? collectEditedSegmentsFromDom(editLg) : [];
+
+    const mergedOpts = {
+      ...prevOpts,
+      viral_frame_preset: baseOpts.viral_frame_preset,
+      frame_top_text: baseOpts.frame_top_text,
+      frame_bottom_text: baseOpts.frame_bottom_text,
+      frame_badge_text: baseOpts.frame_badge_text,
+      frame_bar_color: baseOpts.frame_bar_color,
+      frame_accent_color: baseOpts.frame_accent_color,
+      scrolling_ticker_text: baseOpts.scrolling_ticker_text,
+      target_aspect: baseOpts.target_aspect,
+      sub_theme: baseOpts.sub_theme,
+      sub_animation_mode: baseOpts.sub_animation_mode,
+      sub_highlight_color: baseOpts.sub_highlight_color,
+      sub_uppercase: baseOpts.sub_uppercase,
+      sub_font_size: baseOpts.sub_font_size,
+      blur_original_sub: baseOpts.blur_original_sub,
+      anti_copyright_shield: baseOpts.anti_copyright_shield,
+      yt_reup_mode: baseOpts.yt_reup_mode,
+      yt_bgm_mood: baseOpts.yt_bgm_mood,
+      blur_corner_logo: baseOpts.blur_corner_logo,
+      watermark_text: baseOpts.watermark_text,
+      mirror_flip: baseOpts.mirror_flip,
+      vertical_flip: baseOpts.vertical_flip,
+      rotate_deg: baseOpts.rotate_deg,
+      logo_path: baseOpts.logo_path || prevOpts.logo_path || "",
+      logo_position: baseOpts.logo_position,
+      logo_scale_pct: baseOpts.logo_scale_pct,
+      color_boost: baseOpts.color_boost,
+      output_mode: hasSegs ? (prevOpts.output_mode || "dub_and_sub") : "frame_only",
+      target_lang: editLg,
+      multi_dub_all_langs: false,
+      singing_mode: "speech_only",
+      custom_srt_text: "",
+      reuse_existing_audio_only_visual: true,
+    };
+
+    showAppToast("⚡ Đang áp dụng Khung viền, Ghi chữ & Chống bản quyền ngay (Giữ nguyên giọng đã có — Không chạy lại AI)...");
+    try {
+      const r = await fetch(`/api/jobs/${state.activeJob.job_id}/rerender`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ segments: segs, options: mergedOpts }),
+      });
+      if (r.ok) {
+        watchTranslateJob(state.activeJob.job_id);
+      } else {
+        const d = await r.json().catch(() => ({}));
+        throw new Error(parseApiError(d, "Không thể cập nhật khung viền cho video này."));
+      }
+    } catch (err) {
+      showAppToast(err.message, true);
+      if (triggerBtn) triggerBtn.disabled = false;
+    }
+  }
+
+  document.getElementById("startBtn").addEventListener("click", (e) => {
+    submitTranslateJob(null, e.currentTarget);
+  });
+
+  document.getElementById("trRunFrameOnlyNowBtn").addEventListener("click", (e) => {
+    const frameRadio = document.querySelector("input[name='outputMode'][value='frame_only']");
+    if (frameRadio) {
+      document.querySelectorAll(".mode-card").forEach((x) => x.classList.remove("selected"));
+      frameRadio.checked = true;
+      frameRadio.closest(".mode-card")?.classList.add("selected");
+    }
+    const hasUrl = state.trInputTab === "url" && Boolean(document.getElementById("biliUrlInput").value.trim());
+    const hasBatch = state.trInputTab === "batch" && Boolean(document.getElementById("batchUrlsInput").value.trim());
+    const hasFile = state.trInputTab === "file" && Boolean(state.selectedFile || trVaultVideoSelect.value);
+    if (!hasUrl && !hasBatch && !hasFile && state.activeJob) {
+      applyVisualFrameToActiveJob(e.currentTarget);
+      return;
+    }
+    submitTranslateJob({ output_mode: "frame_only", multi_dub_all_langs: false }, e.currentTarget);
+  });
+
+  document.getElementById("trApplyVisualToActiveBtn").addEventListener("click", (e) => {
+    applyVisualFrameToActiveJob(e.currentTarget);
+  });
+
+  document.getElementById("resQuickChangeFrameBtn").addEventListener("click", (e) => {
+    applyVisualFrameToActiveJob(e.currentTarget);
+  });
+
+  document.getElementById("trJumpToEditorFrameBtn").addEventListener("click", () => {
+    const vf = document.getElementById("trViralFrameSelect").value || "none";
+    document.getElementById("edViralFrameSelect").value = vf;
+    document.getElementById("edFrameBarColorInput").value = document.getElementById("trFrameBarColorInput").value || "#C93333";
+    document.getElementById("edFrameAccentColorInput").value = document.getElementById("trFrameAccentColorInput").value || "#F5D033";
+    document.getElementById("edFrameTopTextInput").value = document.getElementById("trFrameTopTextInput").value.trim();
+    document.getElementById("edFrameBotTextInput").value = document.getElementById("trFrameBotTextInput").value.trim();
+    document.getElementById("edFrameBadgeInput").value = document.getElementById("trFrameBadgeTextInput").value.trim();
+    document.getElementById("edScrollingTickerInput").value = document.getElementById("trScrollingTickerInput").value.trim();
+    document.getElementById("edSubAnimSelect").value = document.getElementById("trSubAnimSelect").value || "auto_theme";
+    document.getElementById("edSubHighlightColorInput").value = document.getElementById("trSubHighlightColorInput").value || "#FF3DC8";
+    document.getElementById("edSubUppercaseCheck").checked = document.getElementById("trSubUppercaseCheck").checked;
+    document.getElementById("edAntiCopyrightCheck").checked = document.getElementById("trAntiCopyrightCheck").checked;
+    const ytMode = document.getElementById("trYtReupModeSelect").value || "off";
+    document.getElementById("edYtReupModeSelect").value = ytMode === "off" ? "off" : "shield_keep_sync";
+    document.getElementById("edYtBgmMoodSelect").value = document.getElementById("trYtBgmMoodSelect").value || "suspense_thriller";
+    document.getElementById("edBlurCornerSelect").value = document.getElementById("trBlurCornerSelect").value || "none";
+    if (vf !== "none") {
+      document.getElementById("edAspectSelect").value = vf === "yt_review_2color" ? "16:9" : "tiktok_9_16";
+    }
+    const vaultPath = trVaultVideoSelect.value || state.activeVariantDiskPath || state.activeJob?.saved_disk_path || "";
+    if (vaultPath) {
+      const stUrl = `/api/storage/stream-abs?path=${encodeURIComponent(vaultPath)}`;
+      sendVideoToEditor(vaultPath, stUrl, vaultPath.split("/").pop());
+    } else {
+      switchWorkspace("editor", true);
+    }
+    setTimeout(updateFlipPreviewUI, 160);
+    showAppToast("🖼️ Đã chuyển toàn bộ chữ khung, màu sắc & cấu hình chống bản quyền sang Phòng 5 Edit Pro (độc lập mọi lúc)!");
   });
 
   function watchTranslateJob(jobId) {
@@ -1405,6 +1541,9 @@
       if (job.status === "completed") {
         clearInterval(state.pollTimer);
         document.getElementById("startBtn").disabled = false;
+        document.getElementById("trRunFrameOnlyNowBtn").disabled = false;
+        document.getElementById("trApplyVisualToActiveBtn").disabled = false;
+        document.getElementById("resQuickChangeFrameBtn").disabled = false;
         document.getElementById("rerenderBtn").disabled = false;
         document.getElementById("dubFromCurrentSubBtn").disabled = false;
         document.getElementById("dubAllSubLangsBtn").disabled = false;
@@ -1414,6 +1553,9 @@
       } else if (job.status === "failed") {
         clearInterval(state.pollTimer);
         document.getElementById("startBtn").disabled = false;
+        document.getElementById("trRunFrameOnlyNowBtn").disabled = false;
+        document.getElementById("trApplyVisualToActiveBtn").disabled = false;
+        document.getElementById("resQuickChangeFrameBtn").disabled = false;
         document.getElementById("rerenderBtn").disabled = false;
         document.getElementById("dubFromCurrentSubBtn").disabled = false;
         document.getElementById("dubAllSubLangsBtn").disabled = false;
@@ -1513,8 +1655,19 @@
     const segList = document.getElementById("segmentsList");
     const primLg = job.options?.target_lang || "vi";
     document.getElementById("segmentCountSpan").textContent = (job.segments || []).length;
-    document.getElementById("activeSubLangLabel").textContent = getLangNameById(viewLang);
+    document.getElementById("activeSubLangLabel").textContent =
+      job.options?.output_mode === "frame_only" && !(job.segments || []).length
+        ? "Đóng Khung Độc Lập"
+        : getLangNameById(viewLang);
     segList.innerHTML = "";
+
+    if (job.options?.output_mode === "frame_only" && !(job.segments || []).length) {
+      segList.innerHTML = `<div class="subpanel" style="border-color:rgba(250,204,21,0.45);background:rgba(245,158,11,0.09);font-size:13px;line-height:1.6;color:#fef3c7;">
+        🖼️ <strong>Bản xuất Khung Viền • Ghi Chữ &amp; Né Bản Quyền Độc Lập (Không Dịch / Không Lồng Tiếng)</strong><br/>
+        <span style="color:#cbd5e1;">Video đã được xuất siêu tốc trên GPU mà không cần qua bước AI Dịch/Lồng tiếng. Bạn có thể đổi chữ khung 2 màu, đổi mẫu khung YT/FB/TikTok hoặc bật/tắt Khiên chống bản quyền ở bảng trên rồi bấm <strong>"🖼️ Đổi Khung / Ghi Chữ / Né Bản Quyền"</strong> bất cứ lúc nào!</span>
+      </div>`;
+      return;
+    }
 
     (job.segments || []).forEach((seg, idx) => {
       const g = seg.speaker_gender || "female";
@@ -1600,7 +1753,10 @@
         t.mode = !hasHardSub && ti === trackIdx ? "showing" : "disabled";
       });
       document.getElementById("downloadVideoLink").href = `${activeVariant.video_url}${activeVariant.video_url.includes("?") ? "&" : "?"}download=true`;
-      document.getElementById("downloadVideoLink").textContent = `⬇️ Tải Video (${langCode.toUpperCase()} .MP4)`;
+      document.getElementById("downloadVideoLink").textContent =
+        job.options?.output_mode === "frame_only"
+          ? "⬇️ Tải Video Đã Đóng Khung (.MP4)"
+          : `⬇️ Tải Video (${langCode.toUpperCase()} .MP4)`;
       state.activeVariantDiskPath = activeVariant.saved_disk_path || job.saved_disk_path || null;
       document.getElementById("viewTranslatedBtn").classList.add("active");
       document.getElementById("viewOriginalBtn").classList.remove("active");
@@ -1660,15 +1816,25 @@
     document.getElementById("resultWorkspace").classList.remove("hidden");
     document.getElementById("resultVideoTitle").textContent = job.title;
     const primLg = job.options?.target_lang || "vi";
+    const isFrameOnlyNoSeg = job.options?.output_mode === "frame_only" && !(job.segments || []).length;
     const variants = job.dubbed_variants || {};
-    const dubbedCount = Object.keys(variants).length || (job.options?.output_mode !== "sub_only" ? 1 : 0);
+    const dubbedCount = isFrameOnlyNoSeg
+      ? 0
+      : Object.keys(variants).length || (job.options?.output_mode !== "sub_only" ? 1 : 0);
 
     const detBadge = document.getElementById("detectedLangBadge");
     if (detBadge) {
-      const srcLg = (job.detected_language || "auto").toUpperCase();
-      const modeTag = dubbedCount > 0 ? `🎙️ Đã lồng tiếng ${dubbedCount} ngôn ngữ` : "💬 Bản Phụ đề";
-      detBadge.textContent = `✓ ${modeTag} • Gốc: ${srcLg} → Chính: ${primLg.toUpperCase()} (${(job.segments || []).length} câu)`;
+      if (isFrameOnlyNoSeg) {
+        detBadge.textContent = "✓ 🖼️ Đóng Khung • Ghi Chữ & Né Bản Quyền Độc Lập (Không Dịch / Không Lồng Tiếng)";
+      } else {
+        const srcLg = (job.detected_language || "auto").toUpperCase();
+        const modeTag = dubbedCount > 0 ? `🎙️ Đã lồng tiếng ${dubbedCount} ngôn ngữ` : "💬 Bản Phụ đề";
+        detBadge.textContent = `✓ ${modeTag} • Gốc: ${srcLg} → Chính: ${primLg.toUpperCase()} (${(job.segments || []).length} câu)`;
+      }
     }
+
+    document.getElementById("dubFromSubBox").classList.toggle("hidden", isFrameOnlyNoSeg);
+    document.getElementById("downloadBiSrtLink").classList.toggle("hidden", isFrameOnlyNoSeg);
 
     document.getElementById("resDubVoiceModeSelect").value = job.options?.voice_mode || "auto_gender";
     document.getElementById("resDubKeepSubCheck").checked = job.options?.output_mode !== "dub_only";
@@ -1827,7 +1993,8 @@
       if (!r.ok) throw new Error(parseApiError(d, "Không thể chuyển thể lời bình."));
       document.getElementById("trYtReupModeSelect").value = "full_fair_use_review";
       document.getElementById("trAntiCopyrightCheck").checked = true;
-      renderCompletedTranslateJob(d);
+      state.activeJob = d;
+      showCompletedTranslate(d);
       showAppToast("🎬 Đã chuyển thể lời thoại sang văn phong Bình luận Review Phim ngôi thứ 3! Bấm '🎙️ Lồng Tiếng Bản Này Theo Sub' để thu giọng mới + xoá 100% OST gốc.");
     } catch (err) {
       showAppToast(err.message, true);
@@ -1994,7 +2161,7 @@
       d.innerHTML = `
         <div style="flex:1;cursor:pointer;" class="hist-main">
           <div class="history-title"></div>
-          <div class="history-sub">${job.status === "completed" ? "✅ Đã lưu tệp" : job.status} • ${(job.options?.target_lang || "vi").toUpperCase()}</div>
+          <div class="history-sub">${job.status === "completed" ? "✅ Đã lưu tệp" : job.status} • ${job.options?.output_mode === "frame_only" ? "🖼️ Khung & Né BQ Độc lập" : (job.options?.target_lang || "vi").toUpperCase()}</div>
         </div>
         <div style="display:flex;gap:6px;align-items:center;">
           ${job.status === "completed" ? `<button type="button" class="btn-ghost-sm hist-capcut" style="color:#6ee7b7;border-color:rgba(16,185,129,0.45);">✂️ CapCut</button>` : ""}
