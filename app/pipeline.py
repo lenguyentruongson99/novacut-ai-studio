@@ -9,7 +9,7 @@ import uuid
 from pathlib import Path
 from typing import Optional
 
-from .config import JOBS_DIR, TARGET_LANG_MAP
+from .config import JOBS_DIR, TARGET_LANG_MAP, default_voice_for_lang
 from .downloader import download_video_from_url
 from .dubber import build_dubbed_audio
 from .hardsub_ocr import (
@@ -20,7 +20,7 @@ from .hardsub_ocr import (
     refine_segments_with_onscreen_ocr,
 )
 from .media_utils import extract_audio_wav, fast_copy_file, get_media_info, normalize_video_to_mp4
-from .schemas import JobOptions, JobStatusResponse, SegmentItem, SocialPostPack
+from .schemas import DubbedVariantInfo, JobOptions, JobStatusResponse, SegmentItem, SocialPostPack
 from .storage_manager import save_to_output_folder
 from .subtitles import render_final_video, write_all_subtitle_tracks, write_styled_ass
 from .transcriber import prepare_clean_asr_audio_16k, transcribe_audio
@@ -352,6 +352,26 @@ class JobManager:
             raise RuntimeError("Không phát hiện lời thoại nào trong video để dịch.")
 
         job.segments = segments
+
+        # Smart Foreign-Language Promotion: if source video is already in target_lang (e.g. Vietnamese video with target_lang='vi')
+        # and the user explicitly selected foreign language(s) in extra_sub_langs (e.g. German 'de', English 'en', Thai 'th'),
+        # promote the first chosen foreign language to primary target_lang so it dubs the foreign language instead of repeating Vietnamese!
+        foreign_extras = [
+            lg for lg in dict.fromkeys(job.options.extra_sub_langs)
+            if lg in TARGET_LANG_MAP and lg != job.options.target_lang
+        ]
+        if (
+            not used_custom_srt
+            and job.detected_language
+            and job.detected_language == job.options.target_lang
+            and foreign_extras
+        ):
+            old_tgt = job.options.target_lang
+            new_tgt = foreign_extras[0]
+            job.options.target_lang = new_tgt
+            job.options.voice_id = default_voice_for_lang(new_tgt)
+            job.options.extra_sub_langs = [old_tgt] + [x for x in foreign_extras[1:] if x != old_tgt]
+
         target_name = TARGET_LANG_MAP.get(job.options.target_lang, TARGET_LANG_MAP["vi"])["name"]
 
         # If user uploaded a custom .SRT already written in the target language, lock it 100% verbatim for voiceover!
@@ -398,18 +418,45 @@ class JobManager:
 
             try:
                 prev_target = job.options.target_lang
+                tgt = updated_options.target_lang or "vi"
+                # Keep all previously translated/dubbed languages visible in extra_sub_langs chips!
+                known_langs = list(
+                    dict.fromkeys(
+                        ([prev_target] if prev_target and prev_target != tgt else [])
+                        + list(updated_options.extra_sub_langs)
+                        + [lg for lg in job.dubbed_variants.keys() if lg != tgt]
+                    )
+                )
+                updated_options.extra_sub_langs = [lg for lg in known_langs if lg in TARGET_LANG_MAP and lg != tgt]
+
                 job.segments = updated_segments
                 job.options = updated_options
                 job.error = None
 
+                # Check whether `updated_segments` ALREADY carries exact subtitle text for `tgt`
+                # (either from user editing `#segmentsList` in language `tgt`, or from an already-translated subtitle track!)
+                has_ready_tgt_text = tgt in TARGET_LANG_MAP and all(
+                    bool((s.extra_translations.get(tgt) or (s.vi_text if tgt == prev_target else "") or "").strip())
+                    for s in job.segments
+                )
+                if has_ready_tgt_text:
+                    locked_tgt_lines = [
+                        (s.extra_translations.get(tgt) or s.vi_text).strip()
+                        for s in job.segments
+                    ]
+                    for seg, line_txt in zip(job.segments, locked_tgt_lines):
+                        seg.vi_text = line_txt
+                        seg.extra_translations[tgt] = line_txt
+
                 missing_extra = [
                     lg for lg in updated_options.extra_sub_langs
-                    if lg in TARGET_LANG_MAP and lg != updated_options.target_lang
-                    and not all(s.extra_translations.get(lg) for s in job.segments)
+                    if lg in TARGET_LANG_MAP and lg != tgt
+                    and not all(bool((s.extra_translations.get(lg) or "").strip()) for s in job.segments)
                 ]
-                if updated_options.target_lang != prev_target or missing_extra:
-                    self._update(job_id, status="running", step="translate", progress=60, message="Đang dịch bổ sung sang ngôn ngữ mới...")
-                    if updated_options.target_lang != prev_target:
+
+                if not has_ready_tgt_text or missing_extra:
+                    self._update(job_id, status="running", step="translate", progress=60, message="Đang dịch bổ sung sang ngôn ngữ đã chọn...")
+                    if not has_ready_tgt_text:
                         job.segments = await asyncio.to_thread(
                             translate_segments,
                             job.segments,
@@ -418,31 +465,34 @@ class JobManager:
                             None,
                         )
                     else:
-                        saved_primary = [s.vi_text for s in job.segments]
+                        saved_locked = [s.extra_translations[tgt] for s in job.segments]
+                        saved_existing_map = {
+                            lg: [s.extra_translations.get(lg, "") for s in job.segments]
+                            for lg in updated_options.extra_sub_langs
+                            if lg not in missing_extra
+                        }
+                        temp_opts = updated_options.model_copy(deep=True)
+                        temp_opts.extra_sub_langs = missing_extra
                         job.segments = await asyncio.to_thread(
                             translate_segments,
                             job.segments,
-                            updated_options,
+                            temp_opts,
                             job.detected_language or "auto",
                             None,
                         )
-                        for seg, pv in zip(job.segments, saved_primary):
-                            seg.vi_text = pv
-                            seg.extra_translations[updated_options.target_lang] = pv
-                else:
-                    for seg in job.segments:
-                        seg.extra_translations[updated_options.target_lang] = seg.vi_text
+                        for idx_s, seg in enumerate(job.segments):
+                            seg.vi_text = saved_locked[idx_s]
+                            seg.extra_translations[tgt] = saved_locked[idx_s]
+                            for k_lg, vals in saved_existing_map.items():
+                                if idx_s < len(vals) and vals[idx_s]:
+                                    seg.extra_translations[k_lg] = vals[idx_s]
 
-                self._update(job_id, status="running", step="dub", progress=72, message="Đang cập nhật bản lồng tiếng & phụ đề mới...")
+                self._update(job_id, status="running", step="dub", progress=70, message="Đang lồng tiếng AI bám chuẩn 100% theo bản Sub...")
 
                 if updated_options.output_mode == "sub_only":
                     for seg in job.segments:
                         seg.dub_start = None
                         seg.dub_end = None
-
-                tts_dir = job_dir / "tts_clips"
-                if tts_dir.exists():
-                    shutil.rmtree(tts_dir, ignore_errors=True)
 
                 media_info = await asyncio.to_thread(get_media_info, source_mp4)
                 await self._synthesize_and_render(job_id, source_mp4, media_info)
@@ -459,85 +509,212 @@ class JobManager:
         job = self.jobs[job_id]
         job_dir = self._job_dir(job_id)
         use_dub = job.options.output_mode in ("dub_only", "dub_and_sub")
-
-        dubbed_wav: Optional[Path] = None
-        if use_dub:
-            self._update(job_id, step="dub", progress=73, message="Đang tạo giọng lồng tiếng AI tự nhiên...")
-
-            def _dub_prog(pct: int, msg: str) -> None:
-                self._update(job_id, step="dub", progress=73 + int(pct * 0.17), message=msg)
-
-            dubbed_wav = await build_dubbed_audio(
-                source_video=source_mp4,
-                segments=job.segments,
-                options=job.options,
-                job_dir=job_dir,
-                has_orig_audio=bool(media_info["has_audio"]),
-                video_duration=float(media_info["duration"]),
-                progress_cb=_dub_prog,
-            )
-
-        self._update(job_id, step="render", progress=91, message="Đang dựng khung hình, phụ đề đa ngữ & gợi ý tiêu đề đăng kênh...")
-
+        primary_lg = job.options.target_lang or "vi"
         cache_bust = int(time.time())
-        tracks = await asyncio.to_thread(
-            write_all_subtitle_tracks,
-            job_id,
-            job.segments,
-            job_dir,
-            job.options,
-            use_dub,
-            cache_bust,
-        )
-        job.subtitle_tracks = tracks
 
-        ass_path: Optional[Path] = None
-        if job.options.output_mode in ("sub_only", "dub_and_sub") or bool((job.options.watermark_text or "").strip()):
-            ass_path = await asyncio.to_thread(
-                write_styled_ass,
+        for seg in job.segments:
+            if seg.extra_translations.get(primary_lg):
+                seg.vi_text = seg.extra_translations[primary_lg]
+            elif seg.vi_text:
+                seg.extra_translations[primary_lg] = seg.vi_text
+
+        if use_dub:
+            if job.options.multi_dub_all_langs:
+                langs_to_dub = [primary_lg] + [
+                    lg for lg in dict.fromkeys(job.options.extra_sub_langs)
+                    if lg in TARGET_LANG_MAP and lg != primary_lg
+                ]
+            else:
+                langs_to_dub = [primary_lg]
+
+            n_dubs = len(langs_to_dub)
+            primary_timings_snapshot: list[tuple[Optional[float], Optional[float], float]] = []
+
+            for d_idx, lg in enumerate(langs_to_dub):
+                lg_name = TARGET_LANG_MAP.get(lg, TARGET_LANG_MAP["vi"])["name"]
+                lg_opts = job.options.model_copy(deep=True)
+                lg_opts.target_lang = lg
+                if lg != primary_lg:
+                    lg_opts.voice_id = default_voice_for_lang(lg)
+
+                tts_sub = f"tts_clips_{lg}"
+                if (job_dir / tts_sub).exists():
+                    shutil.rmtree(job_dir / tts_sub, ignore_errors=True)
+
+                base_p = 71 + int(d_idx * 26 / max(1, n_dubs))
+                span_p = max(4, int(26 / max(1, n_dubs)))
+
+                def _dub_prog(pct: int, msg: str, _bp: int = base_p, _sp: int = span_p, _ln: str = lg_name) -> None:
+                    self._update(job_id, step="dub", progress=_bp + int(pct * (_sp * 0.65) / 100), message=f"[{_ln}] {msg}")
+
+                wav_name = f"mixed_dub_{lg}.wav"
+                dubbed_wav = await build_dubbed_audio(
+                    source_video=source_mp4,
+                    segments=job.segments,
+                    options=lg_opts,
+                    job_dir=job_dir,
+                    has_orig_audio=bool(media_info["has_audio"]),
+                    video_duration=float(media_info["duration"]),
+                    progress_cb=_dub_prog,
+                    out_wav_name=wav_name,
+                    tts_subdir_name=tts_sub,
+                )
+
+                if lg == primary_lg:
+                    primary_timings_snapshot = [(s.dub_start, s.dub_end, s.speed_factor) for s in job.segments]
+
+                ass_lg: Optional[Path] = None
+                if lg_opts.output_mode in ("sub_only", "dub_and_sub") or bool((lg_opts.watermark_text or "").strip()):
+                    ass_lg = await asyncio.to_thread(
+                        write_styled_ass,
+                        job.segments,
+                        job_dir,
+                        lg_opts,
+                        int(media_info["width"]),
+                        int(media_info["height"]),
+                        True,
+                        float(media_info["duration"]),
+                        f"subtitles_{lg}.ass",
+                        lg,
+                    )
+
+                def _ren_prog(pct: int, msg: str, _bp: int = base_p, _sp: int = span_p, _ln: str = lg_name) -> None:
+                    r_start = _bp + int(_sp * 0.65)
+                    r_span = max(2, _sp - int(_sp * 0.65))
+                    self._update(job_id, step="render", progress=min(98, r_start + int(pct * r_span / 100)), message=f"[{_ln}] {msg}")
+
+                out_lg_name = f"output_{lg}.mp4"
+                out_lg_mp4 = await asyncio.to_thread(
+                    render_final_video,
+                    source_mp4,
+                    job_dir,
+                    lg_opts,
+                    dubbed_wav,
+                    ass_lg,
+                    float(media_info["duration"]),
+                    _ren_prog,
+                    out_lg_name,
+                )
+
+                saved_lg_disk = ""
+                if out_lg_mp4.exists():
+                    saved_p = await asyncio.to_thread(
+                        save_to_output_folder,
+                        out_lg_mp4,
+                        "translated",
+                        f"{job.title}_{lg.upper()}",
+                    )
+                    saved_lg_disk = str(saved_p)
+
+                job.dubbed_variants[lg] = DubbedVariantInfo(
+                    lang=lg,
+                    label=lg_name,
+                    voice_id=lg_opts.voice_id,
+                    video_url=f"/api/jobs/{job_id}/media/{out_lg_name}?v={cache_bust}",
+                    audio_url=f"/api/jobs/{job_id}/media/{wav_name}?v={cache_bust}",
+                    srt_url=f"/api/jobs/{job_id}/media/subtitles_{lg}.srt?v={cache_bust}",
+                    vtt_url=f"/api/jobs/{job_id}/media/subtitles_{lg}.vtt?v={cache_bust}",
+                    saved_disk_path=saved_lg_disk,
+                )
+
+            if primary_timings_snapshot and len(primary_timings_snapshot) == len(job.segments):
+                for seg, (ds, de, spf) in zip(job.segments, primary_timings_snapshot):
+                    seg.dub_start = ds
+                    seg.dub_end = de
+                    seg.speed_factor = spf
+
+            for seg in job.segments:
+                seg.vi_text = seg.extra_translations.get(primary_lg) or seg.vi_text
+
+            tracks = await asyncio.to_thread(
+                write_all_subtitle_tracks,
+                job_id,
                 job.segments,
                 job_dir,
                 job.options,
-                int(media_info["width"]),
-                int(media_info["height"]),
-                use_dub,
+                True,
+                cache_bust,
+            )
+            job.subtitle_tracks = tracks
+
+            for lg_saved in langs_to_dub:
+                srt_f = job_dir / f"subtitles_{lg_saved}.srt"
+                if srt_f.exists():
+                    await asyncio.to_thread(
+                        save_to_output_folder,
+                        srt_f,
+                        "translated",
+                        f"{job.title}_{lg_saved.upper()}",
+                    )
+
+            # Refresh URLs of any previously-dubbed variants still present on disk
+            for prev_lg, vinfo in list(job.dubbed_variants.items()):
+                if (job_dir / f"output_{prev_lg}.mp4").exists():
+                    vinfo.srt_url = f"/api/jobs/{job_id}/media/subtitles_{prev_lg}.srt?v={cache_bust}"
+                    vinfo.vtt_url = f"/api/jobs/{job_id}/media/subtitles_{prev_lg}.vtt?v={cache_bust}"
+                else:
+                    job.dubbed_variants.pop(prev_lg, None)
+
+            prim_mp4 = job_dir / f"output_{primary_lg}.mp4"
+            prim_wav = job_dir / f"mixed_dub_{primary_lg}.wav"
+            if prim_mp4.exists():
+                await asyncio.to_thread(fast_copy_file, prim_mp4, job_dir / "output.mp4")
+            if prim_wav.exists():
+                await asyncio.to_thread(fast_copy_file, prim_wav, job_dir / "mixed_dub.wav")
+            if primary_lg in job.dubbed_variants:
+                job.saved_disk_path = job.dubbed_variants[primary_lg].saved_disk_path
+        else:
+            # Sub-only mode: render clean subtitle tracks + single subtitled video
+            self._update(job_id, step="render", progress=76, message="Đang dựng khung hình & xuất trọn bộ Phụ đề đa ngôn ngữ...")
+            tracks = await asyncio.to_thread(
+                write_all_subtitle_tracks,
+                job_id,
+                job.segments,
+                job_dir,
+                job.options,
+                False,
+                cache_bust,
+            )
+            job.subtitle_tracks = tracks
+
+            ass_path: Optional[Path] = None
+            if job.options.output_mode in ("sub_only", "dub_and_sub") or bool((job.options.watermark_text or "").strip()):
+                ass_path = await asyncio.to_thread(
+                    write_styled_ass,
+                    job.segments,
+                    job_dir,
+                    job.options,
+                    int(media_info["width"]),
+                    int(media_info["height"]),
+                    False,
+                    float(media_info["duration"]),
+                    "subtitles.ass",
+                    primary_lg,
+                )
+
+            def _render_prog(pct: int, msg: str) -> None:
+                self._update(job_id, step="render", progress=76 + int(pct * 22 / 100), message=msg)
+
+            await asyncio.to_thread(
+                render_final_video,
+                source_mp4,
+                job_dir,
+                job.options,
+                None,
+                ass_path,
                 float(media_info["duration"]),
+                _render_prog,
+                "output.mp4",
             )
-
-        render_base_pct = 90 if use_dub else 74
-
-        def _render_prog(pct: int, msg: str) -> None:
-            span = 99 - render_base_pct
-            self._update(job_id, step="render", progress=render_base_pct + int(pct * span / 100), message=msg)
-
-        await asyncio.to_thread(
-            render_final_video,
-            source_mp4,
-            job_dir,
-            job.options,
-            dubbed_wav,
-            ass_path,
-            float(media_info["duration"]),
-            _render_prog,
-        )
-
-        job.social_pack = await asyncio.to_thread(
-            build_social_post_pack,
-            job.title,
-            job.segments,
-            job.options.target_lang or "vi",
-        )
-
-        primary_lg = job.options.target_lang or "vi"
-        out_mp4_path = job_dir / "output.mp4"
-        if out_mp4_path.exists():
-            saved_out = await asyncio.to_thread(
-                save_to_output_folder,
-                out_mp4_path,
-                "translated",
-                f"{job.title}_{primary_lg.upper()}",
-            )
-            job.saved_disk_path = str(saved_out)
+            out_mp4_path = job_dir / "output.mp4"
+            if out_mp4_path.exists():
+                saved_out = await asyncio.to_thread(
+                    save_to_output_folder,
+                    out_mp4_path,
+                    "translated",
+                    f"{job.title}_{primary_lg.upper()}_SUB",
+                )
+                job.saved_disk_path = str(saved_out)
             prim_srt_file = job_dir / f"subtitles_{primary_lg}.srt"
             if prim_srt_file.exists():
                 await asyncio.to_thread(
@@ -547,6 +724,13 @@ class JobManager:
                     f"{job.title}_{primary_lg.upper()}",
                 )
 
+        job.social_pack = await asyncio.to_thread(
+            build_social_post_pack,
+            job.title,
+            job.segments,
+            primary_lg,
+        )
+
         job.output_video_url = f"/api/jobs/{job_id}/media/output.mp4?v={cache_bust}"
         job.srt_vi_url = f"/api/jobs/{job_id}/media/subtitles_{primary_lg}.srt?v={cache_bust}"
         job.srt_bilingual_url = f"/api/jobs/{job_id}/media/subtitles_bilingual.srt?v={cache_bust}"
@@ -555,7 +739,7 @@ class JobManager:
             status="completed",
             step="done",
             progress=100,
-            message="Hoàn tất! Video, bộ phụ đề đa ngôn ngữ & gợi ý tiêu đề đăng bài đã sẵn sàng.",
+            message="Hoàn tất! Các bản Video lồng tiếng & Phụ đề đa ngôn ngữ đã sẵn sàng.",
         )
 
     def delete_job(self, job_id: str, delete_saved_file: bool = True) -> bool:

@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>NovaCut AI Studio — Tải 4K • Dịch Đa Ngữ • Giọng Đọc TTS • Edit Logo & Làm Mờ • Tạo Phim AI</title>
-  <link rel="stylesheet" href="/style.css?v=7.8" />
+  <link rel="stylesheet" href="/style.css?v=8.0" />
 </head>
 <body>
   <div class="bg-glow bg-glow-pink"></div>
@@ -95,7 +95,14 @@
         <div class="dl-options-grid">
           <div class="form-group">
             <label class="field-label">🎯 Độ phân giải / Định dạng</label>
-            <select id="dlQualitySelect"></select>
+            <select id="dlQualitySelect">
+              <option value="best_4k" selected>🔥 Cao nhất (4K 2160p / 2K / 1080p60)</option>
+              <option value="1080p">🎬 Full HD 1080p (Chuẩn H.264 nhẹ & nét)</option>
+              <option value="720p">📱 HD 720p (Tải siêu tốc)</option>
+              <option value="480p">⚡ SD 480p (Tiết kiệm dung lượng)</option>
+              <option value="mp3_320">🎵 Chỉ tải Nhạc / Âm thanh (.MP3 320kbps)</option>
+              <option value="wav_lossless">🎙️ Âm thanh gốc Lossless (.WAV 48kHz)</option>
+            </select>
           </div>
           <div class="form-group">
             <label class="field-label">✂️ Cắt đoạn nhanh (bỏ trống để tải trọn video)</label>
@@ -219,12 +226,17 @@
         </div>
 
         <div class="section-block multisub-box">
-          <div class="multisub-header" style="flex-wrap:wrap;gap:6px;">
-            <span class="field-label">🌍 Xuất kèm gói Phụ đề 26 Ngôn Ngữ Quốc Tế (.SRT):</span>
-            <div style="display:flex;gap:6px;flex-wrap:wrap;">
+          <div class="multisub-header" style="flex-wrap:wrap;gap:8px;align-items:center;">
+            <span class="field-label">🌍 Chọn thêm các Bản Ngôn Ngữ khác muốn Dịch & Lồng Tiếng cùng lúc:</span>
+            <label class="check-pill" style="border-color:rgba(16,185,129,0.55);background:rgba(16,185,129,0.12);">
+              <input type="checkbox" id="multiDubAllCheck" checked />
+              <span style="color:#6ee7b7;font-weight:600;">🎙️ Lồng tiếng giọng bản xứ riêng cho từng ngôn ngữ chọn thêm</span>
+            </label>
+            <div style="display:flex;gap:6px;flex-wrap:wrap;margin-left:auto;">
               <button type="button" class="btn-ghost-sm" id="presetGlobalSubsBtn">✨ Việt + Anh + Thái + TBN</button>
-              <button type="button" class="btn-ghost-sm" id="presetSeaSubsBtn">🌏 Đông Nam Á (Việt + Thái + Indo + Mã Lai + Khmer + Lào + Phil)</button>
-              <button type="button" class="btn-ghost-sm" id="presetHighCpmSubsBtn">💰 Âu Mỹ & Nhật Hàn (Anh + Nhật + Hàn + Pháp + Đức + Trung)</button>
+              <button type="button" class="btn-ghost-sm" id="presetSeaSubsBtn">🌏 Đông Nam Á</button>
+              <button type="button" class="btn-ghost-sm" id="presetHighCpmSubsBtn">💰 Âu Mỹ & Nhật Hàn</button>
+              <button type="button" class="btn-ghost-sm" id="clearExtraSubsBtn">🧹 Bỏ chọn phụ</button>
             </div>
           </div>
           <div class="lang-chips" id="extraSubChips"></div>
@@ -320,16 +332,8 @@
             </div>
           </div>
           <div class="quick-row-4" style="margin-top:10px;">
-            <div class="form-group">
-              <label class="field-label">🎤 Chế độ Giọng Rõ Chữ / Hát MV</label>
-              <select id="singingModeSelect">
-                <option value="speech_only" selected>🗣️ Giọng đọc Rõ Chữ Phòng Thu (Mặc định chuẩn & rõ nhất)</option>
-                <option value="auto">🎤 Tự động Hát theo giai điệu khi gặp Bài hát / MV</option>
-                <option value="always_sing">🎵 Ép chế độ Ca Sĩ AI Hát Cover toàn bộ video</option>
-              </select>
-            </div>
-            <div class="form-group">
-              <label class="field-label">🌐 Bộ Dịch AI Ngữ Cảnh</label>
+            <div class="form-group" style="grid-column: span 2;">
+              <label class="field-label">🌐 Bộ Dịch AI Ngữ Cảnh (26 Ngôn Ngữ)</label>
               <select id="translationEngineSelect">
                 <option value="auto" selected>✨ Tự động Chuẩn Nhất (Ưu tiên Gemini/ChatGPT đã kết nối → Neural Đa Câu)</option>
                 <option value="free">Neural AI Đa Câu Ngữ Cảnh (Bing + Google GTX Miễn phí 26 tiếng)</option>
@@ -423,7 +427,7 @@
         <div class="card transcript-card">
           <div class="transcript-header">
             <div>
-              <h3>📝 Chỉnh sửa lời dịch & Đổi vai (<span id="segmentCountSpan">0</span> câu)</h3>
+              <h3>📝 Chỉnh sửa Sub (<span id="activeSubLangLabel" style="color:#6ee7b7;">Tiếng Việt</span> • <span id="segmentCountSpan">0</span> câu)</h3>
               <div style="display:flex;gap:6px;margin-top:6px;">
                 <button type="button" class="btn-undo" id="segUndoBtn" disabled>↩️ Quay lại (Undo)</button>
                 <button type="button" class="btn-undo" id="segRedoBtn" disabled>↪️ Làm lại (Redo)</button>
@@ -432,19 +436,19 @@
             <button type="button" class="btn-rerender" id="rerenderBtn">💾 Lưu sửa Sub & Xuất lại</button>
           </div>
 
-          <!-- THANH LỒNG TIẾNG AI 1 CHẠM NGAY THEO ĐÚNG BẢN SUB ĐANG HIỆN -->
+          <!-- THANH LỒNG TIẾNG AI ĐA NGÔN NGỮ 1 CHẠM NGAY THEO ĐÚNG BẢN SUB ĐANG HIỆN -->
           <div class="subpanel" id="dubFromSubBox" style="margin:10px 0 12px 0;padding:12px;border-color:rgba(16,185,129,0.55);background:linear-gradient(135deg,rgba(16,185,129,0.14),rgba(14,165,233,0.10));">
             <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:8px;">
-              <strong style="font-size:13.5px;color:#6ee7b7;">🎙️ Sub Xong → Lồng Tiếng AI Chuẩn 100% Theo Đúng Bản Sub Này</strong>
-              <span id="resDubStatusHint" style="font-size:11.5px;color:#cbd5e1;">💬 Kiểm tra / sửa chữ Sub bên dưới rồi bấm Lồng Tiếng ngay</span>
+              <strong style="font-size:13.5px;color:#6ee7b7;">🎙️ Lồng Tiếng Đa Ngôn Ngữ Chuẩn 100% Theo Đúng Bản Sub</strong>
+              <span id="resDubStatusHint" style="font-size:11.5px;color:#cbd5e1;">💬 Chọn ngôn ngữ bất kỳ và lồng tiếng đúng giọng bản xứ theo Sub</span>
             </div>
             <div class="quick-row-3" style="gap:8px;">
               <div class="form-group">
-                <label class="field-label">Ngôn ngữ Lồng tiếng</label>
+                <label class="field-label">Ngôn ngữ muốn Lồng tiếng</label>
                 <select id="resDubLangSelect"></select>
               </div>
               <div class="form-group">
-                <label class="field-label">Giọng đọc AI</label>
+                <label class="field-label">Giọng đọc Bản xứ AI</label>
                 <select id="resDubVoiceSelect"></select>
               </div>
               <div class="form-group">
@@ -460,9 +464,11 @@
               <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
                 <label class="check-pill"><input type="checkbox" id="resDubKeepSubCheck" checked /><span>💬 Giữ cả Phụ đề trên hình</span></label>
                 <label class="check-pill"><input type="checkbox" id="resDubVocalIsoCheck" /><span>🎵 Tách giọng gốc giữ nhạc nền</span></label>
-                <label class="check-pill"><input type="checkbox" id="resDubSingCheck" /><span>🎤 Hát theo nhạc (nếu là MV)</span></label>
               </div>
-              <button type="button" class="btn-primary" id="dubFromCurrentSubBtn" style="width:auto;margin:0;padding:9px 16px;font-size:13px;">🎙️ Lồng Tiếng Theo Đúng Bản Sub Này</button>
+              <div style="display:flex;gap:6px;flex-wrap:wrap;">
+                <button type="button" class="btn-probe" id="dubAllSubLangsBtn" style="padding:8px 12px;font-size:12.5px;">🌍 Lồng Tiếng Tất Cả Các Bản</button>
+                <button type="button" class="btn-primary" id="dubFromCurrentSubBtn" style="width:auto;margin:0;padding:9px 15px;font-size:13px;">🎙️ Lồng Tiếng Bản Này Theo Sub</button>
+              </div>
             </div>
           </div>
 
@@ -2400,6 +2406,6 @@
     </div>
   </div>
 
-  <script src="/app.js?v=7.8"></script>
+  <script src="/app.js?v=8.0"></script>
 </body>
 </html>

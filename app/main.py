@@ -603,12 +603,16 @@ async def rerender_job(job_id: str, req: RerenderRequest):
 
 
 SAFE_SUB_FILE_RE = re.compile(r"^subtitles_[a-zA-Z0-9_\-]+\.(srt|vtt)$")
+SAFE_VID_FILE_RE = re.compile(r"^output(?:_[a-zA-Z0-9_\-]+)?\.mp4$")
+SAFE_AUD_FILE_RE = re.compile(r"^mixed_dub(?:_[a-zA-Z0-9_\-]+)?\.wav$")
 
 
 @app.get("/api/jobs/{job_id}/media/{filename}")
 async def serve_job_media(job_id: str, filename: str, download: bool = False):
-    if filename in ("output.mp4", "source.mp4"):
+    if filename == "source.mp4" or SAFE_VID_FILE_RE.match(filename):
         media_type = "video/mp4"
+    elif SAFE_AUD_FILE_RE.match(filename):
+        media_type = "audio/wav"
     elif SAFE_SUB_FILE_RE.match(filename):
         media_type = "text/vtt; charset=utf-8" if filename.endswith(".vtt") else "text/plain; charset=utf-8"
     else:

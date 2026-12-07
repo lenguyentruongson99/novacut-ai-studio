@@ -13,7 +13,9 @@
     narPollTimer: null,
     edPollTimer: null,
     activeEditId: null,
-    extraSubLangs: new Set(["en", "th", "es"]),
+    extraSubLangs: new Set([]),
+    activeViewLang: "vi",
+    activeVariantDiskPath: null,
     trInputTab: "url",
 
     // Global Unlimited Navigation Back / Forward Stack
@@ -667,8 +669,8 @@
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           urls,
-          quality: dlQualitySelect.value,
-          cookies_browser: dlCookieSelect.value,
+          quality: dlQualitySelect.value || "best_4k",
+          cookies_browser: dlCookieSelect.value || "none",
           clip_start: dlClipStartInput.value.trim(),
           clip_end: dlClipEndInput.value.trim(),
         }),
@@ -736,7 +738,8 @@
                     ? `<button type="button" class="btn-send-tr dl-to-splice">🎞️ Cắt Ghép</button>
                        <button type="button" class="btn-send-tr dl-to-nar">🎬 Đọc & Sub</button>
                        <button type="button" class="btn-send-tr dl-to-edit">✂️ Edit/Màu/Logo</button>
-                       <button type="button" class="btn-send-tr dl-to-tr">🌐 Dịch / Sub</button>`
+                       <button type="button" class="btn-send-tr dl-to-tr">🌐 Dịch / Sub</button>
+                       <button type="button" class="btn-send-tr dl-to-capcut" style="color:#6ee7b7;border-color:rgba(16,185,129,0.5);">✂️ CapCut</button>`
                     : ""
                 }
                 <button type="button" class="btn-del-vid dl-del" title="Xoá video này khỏi danh sách và ổ đĩa">🗑️ Xoá Video</button>
@@ -788,6 +791,16 @@
           card.querySelector(".dl-to-tr").addEventListener("click", async () => {
             await refreshVaultData();
             sendVideoToTranslator(it.saved_disk_path, it.title || "Video đã tải");
+          });
+          card.querySelector(".dl-to-capcut").addEventListener("click", (ev) => {
+            quickExportToCapcut(
+              {
+                video_path: it.saved_disk_path,
+                draft_title: it.title || "NovaCut_Video",
+                open_capcut_after: true,
+              },
+              ev.currentTarget
+            );
           });
         }
       }
@@ -960,6 +973,11 @@
     renderExtraSubChips();
     showAppToast("✓ Đã chọn bộ ngôn ngữ Âu Mỹ & Đông Á CPM cao!");
   });
+  document.getElementById("clearExtraSubsBtn").addEventListener("click", () => {
+    state.extraSubLangs.clear();
+    renderExtraSubChips();
+    showAppToast("Đã bỏ chọn các ngôn ngữ phụ.");
+  });
 
   document.getElementById("translationEngineSelect").addEventListener("change", (e) => {
     const v = e.target.value;
@@ -1060,6 +1078,7 @@
       source_lang: sourceLangSelect.value || "auto",
       target_lang: tgt,
       extra_sub_langs: Array.from(state.extraSubLangs).filter((x) => x !== tgt),
+      multi_dub_all_langs: document.getElementById("multiDubAllCheck").checked,
       whisper_model: document.getElementById("whisperModelSelect").value,
       prefer_bilibili_cc: document.getElementById("preferCcCheck").checked,
       ocr_hardsub_mode: document.getElementById("ocrHardsubSelect").value,
@@ -1070,7 +1089,7 @@
       api_base_url: document.getElementById("apiBaseUrlInput").value.trim() || null,
       custom_glossary: document.getElementById("trGlossaryInput").value.trim(),
       tts_engine: document.getElementById("ttsEngineSelect").value,
-      singing_mode: document.getElementById("singingModeSelect").value,
+      singing_mode: "speech_only",
       emotion_style: document.getElementById("emotionStyleSelect").value,
       voice_id: voiceSelect.value,
       voice_mode: document.getElementById("voiceModeSelect").value,
@@ -1174,6 +1193,7 @@
         document.getElementById("startBtn").disabled = false;
         document.getElementById("rerenderBtn").disabled = false;
         document.getElementById("dubFromCurrentSubBtn").disabled = false;
+        document.getElementById("dubAllSubLangsBtn").disabled = false;
         showCompletedTranslate(job);
         loadTranslateHistory();
         refreshVaultData();
@@ -1182,6 +1202,7 @@
         document.getElementById("startBtn").disabled = false;
         document.getElementById("rerenderBtn").disabled = false;
         document.getElementById("dubFromCurrentSubBtn").disabled = false;
+        document.getElementById("dubAllSubLangsBtn").disabled = false;
         const eb = document.getElementById("errorBanner");
         eb.textContent = job.error || job.message;
         eb.classList.remove("hidden");
@@ -1239,110 +1260,48 @@
     applySegSnapshot(state.segRedoStack.pop());
   });
 
-  function showCompletedTranslate(job) {
-    state.segUndoStack = [];
-    state.segRedoStack = [];
-    updateSegUndoButtons();
+  function getLangNameById(langId) {
+    if (langId === "orig") return "Ngôn ngữ gốc";
+    const found = (state.cfg.target_languages || []).find((x) => x.id === langId);
+    return found ? found.name : (langId || "vi").toUpperCase();
+  }
 
-    document.getElementById("resultWorkspace").classList.remove("hidden");
-    document.getElementById("resultVideoTitle").textContent = job.title;
-    const detBadge = document.getElementById("detectedLangBadge");
-    if (detBadge) {
-      const srcLg = (job.detected_language || "auto").toUpperCase();
-      const tgtLg = (job.options?.target_lang || "vi").toUpperCase();
-      const modeTag = job.options?.output_mode === "sub_only" ? "💬 Bản Phụ đề" : "🎙️ Đã Lồng tiếng";
-      detBadge.textContent = `✓ ${modeTag} • Gốc: ${srcLg} → Dịch: ${tgtLg} (${(job.segments || []).length} câu)`;
-    }
-
-    // Sync 1-Click "Dub From Current Sub" control bar to completed job state
-    const resDubLang = document.getElementById("resDubLangSelect");
-    const resDubVoice = document.getElementById("resDubVoiceSelect");
-    const jobTgtLang = job.options?.target_lang || "vi";
-    if (resDubLang) {
-      resDubLang.value = jobTgtLang;
-      populateVoicesInto(resDubVoice, jobTgtLang, job.options?.voice_id || null);
-    }
-    document.getElementById("resDubVoiceModeSelect").value = job.options?.voice_mode || "auto_gender";
-    document.getElementById("resDubKeepSubCheck").checked = job.options?.output_mode !== "dub_only";
-    document.getElementById("resDubVocalIsoCheck").checked = Boolean(job.options?.vocal_isolation);
-    document.getElementById("resDubSingCheck").checked = (job.options?.singing_mode || "speech_only") !== "speech_only";
-    document.getElementById("dubFromCurrentSubBtn").disabled = false;
-    document.getElementById("rerenderBtn").disabled = false;
-    const dubHint = document.getElementById("resDubStatusHint");
-    if (dubHint) {
-      dubHint.textContent =
-        job.options?.output_mode === "sub_only"
-          ? "💬 Đã tạo xong Sub chuẩn! Kiểm tra/sửa chữ bên dưới rồi bấm nút dưới để Lồng Tiếng ngay theo Sub này."
-          : "✅ Đã Lồng tiếng theo Sub! Bạn có thể sửa chữ bên dưới hoặc đổi Giọng rồi bấm Lồng Tiếng lại ngay.";
-    }
-
-    const player = document.getElementById("resultVideoPlayer");
-    player.innerHTML = "";
-    const hasHardSub = job.options?.output_mode !== "dub_only";
-
-    (job.subtitle_tracks || []).forEach((tr, idx) => {
-      const tk = document.createElement("track");
-      tk.kind = "subtitles";
-      tk.label = tr.label;
-      tk.srclang = tr.lang === "orig" ? "und" : tr.lang;
-      tk.src = tr.vtt_url;
-      if (!hasHardSub && idx === 0) tk.default = true;
-      player.appendChild(tk);
-    });
-    player.src = job.output_video_url;
-    document.getElementById("viewTranslatedBtn").classList.add("active");
-    document.getElementById("viewOriginalBtn").classList.remove("active");
-
-    const subBar = document.getElementById("liveSubTrackBar");
-    subBar.innerHTML = `<span class="small-note" style="align-self:center;margin-right:4px;">💬 Đổi Sub xem trực tiếp:</span>`;
-    const offBtn = document.createElement("button");
-    offBtn.type = "button";
-    offBtn.className = `lang-chip ${hasHardSub ? "active" : ""}`;
-    offBtn.textContent = hasHardSub ? "🔒 Sub cứng mặc định" : "🚫 Tắt Sub";
-    offBtn.addEventListener("click", () => {
-      Array.from(player.textTracks).forEach((t) => (t.mode = "disabled"));
-      subBar.querySelectorAll(".lang-chip").forEach((b) => b.classList.remove("active"));
-      offBtn.classList.add("active");
-    });
-    subBar.appendChild(offBtn);
-
-    (job.subtitle_tracks || []).forEach((tr, idx) => {
-      const b = document.createElement("button");
-      b.type = "button";
-      b.className = `lang-chip ${!hasHardSub && idx === 0 ? "active" : ""}`;
-      b.textContent = tr.label;
-      b.addEventListener("click", () => {
-        Array.from(player.textTracks).forEach((t, ti) => (t.mode = ti === idx ? "showing" : "disabled"));
-        subBar.querySelectorAll(".lang-chip").forEach((x) => x.classList.remove("active"));
-        b.classList.add("active");
-      });
-      subBar.appendChild(b);
-    });
-
-    const base = `/api/jobs/${job.job_id}/media`;
-    document.getElementById("downloadVideoLink").href = `${base}/output.mp4?download=true`;
-    document.getElementById("downloadBiSrtLink").href = `${base}/subtitles_bilingual.srt?download=true`;
-
-    const srtGrid = document.getElementById("multiSrtLinks");
-    srtGrid.innerHTML = "";
-    (job.subtitle_tracks || []).forEach((tr) => {
-      const a = document.createElement("a");
-      a.className = "srt-pill-link";
-      a.href = `${tr.srt_url}${tr.srt_url.includes("?") ? "&" : "?"}download=true`;
-      a.textContent = `⬇️ ${tr.label} (.SRT)`;
-      srtGrid.appendChild(a);
-    });
-
-    if (job.social_pack) {
-      document.getElementById("socialKitBox").classList.remove("hidden");
-      document.getElementById("socialTitlesList").innerHTML = (job.social_pack.titles || []).map((t) => `<div>${t}</div>`).join("");
-      document.getElementById("socialSummaryText").textContent = job.social_pack.summary || "";
-      document.getElementById("socialHashtagsText").textContent = job.social_pack.hashtags || "";
-    }
-
+  function flushDomEditsToActiveJob() {
+    if (!state.activeJob || !Array.isArray(state.activeJob.segments)) return;
     const segList = document.getElementById("segmentsList");
+    if (!segList || !segList.children.length) return;
+    const viewLg = state.activeViewLang || state.activeJob.options?.target_lang || "vi";
+    const primLg = state.activeJob.options?.target_lang || "vi";
+
+    state.activeJob.segments.forEach((seg, idx) => {
+      const ta = segList.querySelector(`textarea[data-idx='${idx}']`);
+      const gb = segList.querySelector(`.gender-pill-btn[data-gidx='${idx}']`);
+      if (gb && gb.dataset.gender) {
+        seg.speaker_gender = gb.dataset.gender;
+      }
+      if (ta && ta.value.trim()) {
+        const val = ta.value.trim();
+        if (viewLg === "orig") {
+          seg.orig_text = val;
+        } else {
+          if (!seg.extra_translations) seg.extra_translations = {};
+          seg.extra_translations[viewLg] = val;
+          if (viewLg === primLg) {
+            seg.vi_text = val;
+          }
+        }
+      }
+    });
+  }
+
+  function renderSegmentsForLang(job, viewLang) {
+    const player = document.getElementById("resultVideoPlayer");
+    const segList = document.getElementById("segmentsList");
+    const primLg = job.options?.target_lang || "vi";
     document.getElementById("segmentCountSpan").textContent = (job.segments || []).length;
+    document.getElementById("activeSubLangLabel").textContent = getLangNameById(viewLang);
     segList.innerHTML = "";
+
     (job.segments || []).forEach((seg, idx) => {
       const g = seg.speaker_gender || "female";
       const d = document.createElement("div");
@@ -1357,7 +1316,11 @@
       `;
       d.querySelector(".seg-orig").textContent = seg.orig_text;
       const ta = d.querySelector(".seg-vi-input");
-      ta.value = seg.vi_text || "";
+      const curTxt =
+        viewLang === "orig"
+          ? seg.orig_text || ""
+          : seg.extra_translations?.[viewLang] || (viewLang === primLg ? seg.vi_text : "") || "";
+      ta.value = curTxt;
       ta.addEventListener("focus", pushSegUndo);
       d.querySelector(".seg-time-btn").addEventListener("click", () => {
         player.currentTime = seg.dub_start ?? seg.start;
@@ -1375,13 +1338,211 @@
     });
   }
 
-  document.getElementById("revealTranslatedBtn").addEventListener("click", () => revealPathInFinder(state.activeJob?.saved_disk_path || null));
-  document.getElementById("saveTranslatedMacBtn").addEventListener("click", (ev) => saveToMacDownloads(state.activeJob?.saved_disk_path || null, ev.target));
+  function switchResultLanguageVersion(job, langCode, trackIdx = -1, preserveTime = true) {
+    if (preserveTime && state.activeJob?.job_id === job.job_id) {
+      flushDomEditsToActiveJob();
+    }
+    state.activeViewLang = langCode;
+    state.segUndoStack = [];
+    state.segRedoStack = [];
+    updateSegUndoButtons();
+
+    const player = document.getElementById("resultVideoPlayer");
+    const prevTime = preserveTime ? player.currentTime || 0 : 0;
+    const wasPlaying = preserveTime && !player.paused;
+
+    const primLg = job.options?.target_lang || "vi";
+    const variants = job.dubbed_variants || {};
+    let activeVariant = variants[langCode] || null;
+    if (!activeVariant && langCode === primLg && job.options?.output_mode !== "sub_only" && job.output_video_url) {
+      activeVariant = {
+        lang: primLg,
+        label: getLangNameById(primLg),
+        voice_id: job.options?.voice_id || "",
+        video_url: job.output_video_url,
+        saved_disk_path: job.saved_disk_path || "",
+      };
+    }
+
+    const base = `/api/jobs/${job.job_id}/media`;
+    const dubHint = document.getElementById("resDubStatusHint");
+
+    if (langCode === "orig") {
+      if (player.src !== new URL(job.orig_video_url, window.location.origin).href) {
+        player.src = job.orig_video_url;
+      }
+      Array.from(player.textTracks).forEach((t, ti) => (t.mode = ti === trackIdx ? "showing" : "disabled"));
+      document.getElementById("viewOriginalBtn").classList.add("active");
+      document.getElementById("viewTranslatedBtn").classList.remove("active");
+      state.activeVariantDiskPath = job.saved_disk_path || null;
+    } else if (activeVariant && activeVariant.video_url) {
+      // Native dubbed video exists for this language -> play THAT language's voiceover MP4!
+      const targetHref = new URL(activeVariant.video_url, window.location.origin).href;
+      if (player.src !== targetHref) {
+        player.src = activeVariant.video_url;
+      }
+      const hasHardSub = job.options?.output_mode !== "dub_only";
+      Array.from(player.textTracks).forEach((t, ti) => {
+        t.mode = !hasHardSub && ti === trackIdx ? "showing" : "disabled";
+      });
+      document.getElementById("downloadVideoLink").href = `${activeVariant.video_url}${activeVariant.video_url.includes("?") ? "&" : "?"}download=true`;
+      document.getElementById("downloadVideoLink").textContent = `⬇️ Tải Video (${langCode.toUpperCase()} .MP4)`;
+      state.activeVariantDiskPath = activeVariant.saved_disk_path || job.saved_disk_path || null;
+      document.getElementById("viewTranslatedBtn").classList.add("active");
+      document.getElementById("viewOriginalBtn").classList.remove("active");
+      if (dubHint) {
+        dubHint.textContent = `✅ Đang phát Bản Lồng Tiếng ${getLangNameById(langCode)} chuẩn! Bạn có thể sửa chữ Sub dưới rồi xuất lại.`;
+      }
+    } else {
+      // Sub-only version for this language -> play clean original audio + live VTT subtitle (NEVER wrong Vietnamese voice!)
+      const subOnlyUrl = langCode === primLg && job.options?.output_mode === "sub_only" ? job.output_video_url : job.orig_video_url;
+      const targetHref = new URL(subOnlyUrl, window.location.origin).href;
+      if (player.src !== targetHref) {
+        player.src = subOnlyUrl;
+      }
+      const burnedPrimary = langCode === primLg && job.options?.output_mode === "sub_only";
+      Array.from(player.textTracks).forEach((t, ti) => {
+        t.mode = !burnedPrimary && ti === trackIdx ? "showing" : "disabled";
+      });
+      document.getElementById("downloadVideoLink").href = `${base}/output.mp4?download=true`;
+      document.getElementById("downloadVideoLink").textContent = `⬇️ Tải Video (.MP4)`;
+      state.activeVariantDiskPath = job.saved_disk_path || null;
+      if (dubHint) {
+        dubHint.textContent = `💬 Bản ${getLangNameNameSafe(langCode)} hiện mới có Phụ đề — Bấm "🎙️ Lồng Tiếng Bản Này Theo Sub" để tạo giọng ${langCode.toUpperCase()} ngay!`;
+      }
+    }
+
+    if (preserveTime && prevTime > 0) {
+      player.currentTime = prevTime;
+      if (wasPlaying) player.play().catch(() => {});
+    }
+
+    if (langCode !== "orig") {
+      const resDubLang = document.getElementById("resDubLangSelect");
+      const resDubVoice = document.getElementById("resDubVoiceSelect");
+      if (resDubLang) {
+        resDubLang.value = langCode;
+        populateVoicesInto(resDubVoice, langCode, activeVariant?.voice_id || (langCode === primLg ? job.options?.voice_id : null));
+      }
+    }
+
+    const subBar = document.getElementById("liveSubTrackBar");
+    subBar.querySelectorAll(".lang-chip").forEach((b) => {
+      b.classList.toggle("active", b.dataset.lang === langCode);
+    });
+
+    renderSegmentsForLang(job, langCode);
+  }
+
+  function getLangNameNameSafe(lg) {
+    return getLangNameById(lg);
+  }
+
+  function showCompletedTranslate(job) {
+    state.segUndoStack = [];
+    state.segRedoStack = [];
+    updateSegUndoButtons();
+
+    document.getElementById("resultWorkspace").classList.remove("hidden");
+    document.getElementById("resultVideoTitle").textContent = job.title;
+    const primLg = job.options?.target_lang || "vi";
+    const variants = job.dubbed_variants || {};
+    const dubbedCount = Object.keys(variants).length || (job.options?.output_mode !== "sub_only" ? 1 : 0);
+
+    const detBadge = document.getElementById("detectedLangBadge");
+    if (detBadge) {
+      const srcLg = (job.detected_language || "auto").toUpperCase();
+      const modeTag = dubbedCount > 0 ? `🎙️ Đã lồng tiếng ${dubbedCount} ngôn ngữ` : "💬 Bản Phụ đề";
+      detBadge.textContent = `✓ ${modeTag} • Gốc: ${srcLg} → Chính: ${primLg.toUpperCase()} (${(job.segments || []).length} câu)`;
+    }
+
+    document.getElementById("resDubVoiceModeSelect").value = job.options?.voice_mode || "auto_gender";
+    document.getElementById("resDubKeepSubCheck").checked = job.options?.output_mode !== "dub_only";
+    document.getElementById("resDubVocalIsoCheck").checked = Boolean(job.options?.vocal_isolation);
+    document.getElementById("dubFromCurrentSubBtn").disabled = false;
+    document.getElementById("dubAllSubLangsBtn").disabled = false;
+    document.getElementById("rerenderBtn").disabled = false;
+
+    const player = document.getElementById("resultVideoPlayer");
+    player.innerHTML = "";
+    (job.subtitle_tracks || []).forEach((tr) => {
+      const tk = document.createElement("track");
+      tk.kind = "subtitles";
+      tk.label = tr.label;
+      tk.srclang = tr.lang === "orig" ? "und" : tr.lang;
+      tk.src = tr.vtt_url;
+      player.appendChild(tk);
+    });
+
+    const subBar = document.getElementById("liveSubTrackBar");
+    subBar.innerHTML = `<span class="small-note" style="align-self:center;margin-right:4px;">🌍 Chọn Bản Ngôn Ngữ (Video + Giọng + Sub):</span>`;
+
+    (job.subtitle_tracks || []).forEach((tr, idx) => {
+      const b = document.createElement("button");
+      b.type = "button";
+      b.dataset.lang = tr.lang;
+      const isDubbed = Boolean(
+        variants[tr.lang] || (tr.lang === primLg && job.options?.output_mode !== "sub_only")
+      );
+      b.className = `lang-chip ${tr.lang === primLg ? "active" : ""}`;
+      b.textContent = tr.lang === "orig" ? tr.label : `${isDubbed ? "🎙️" : "💬"} ${tr.label}`;
+      b.addEventListener("click", () => {
+        switchResultLanguageVersion(job, tr.lang, idx, true);
+      });
+      subBar.appendChild(b);
+    });
+
+    const base = `/api/jobs/${job.job_id}/media`;
+    document.getElementById("downloadBiSrtLink").href = `${base}/subtitles_bilingual.srt?download=true`;
+
+    const srtGrid = document.getElementById("multiSrtLinks");
+    srtGrid.innerHTML = "";
+    (job.subtitle_tracks || []).forEach((tr) => {
+      const a = document.createElement("a");
+      a.className = "srt-pill-link";
+      a.href = `${tr.srt_url}${tr.srt_url.includes("?") ? "&" : "?"}download=true`;
+      a.textContent = `⬇️ Sub ${tr.label} (.SRT)`;
+      srtGrid.appendChild(a);
+    });
+    Object.values(variants).forEach((v) => {
+      if (v && v.video_url) {
+        const av = document.createElement("a");
+        av.className = "srt-pill-link";
+        av.style.borderColor = "rgba(16,185,129,0.55)";
+        av.style.color = "#6ee7b7";
+        av.href = `${v.video_url}${v.video_url.includes("?") ? "&" : "?"}download=true`;
+        av.textContent = `🎬 Video Lồng Tiếng ${v.label} (.MP4)`;
+        srtGrid.appendChild(av);
+      }
+    });
+
+    if (job.social_pack) {
+      document.getElementById("socialKitBox").classList.remove("hidden");
+      document.getElementById("socialTitlesList").innerHTML = (job.social_pack.titles || []).map((t) => `<div>${t}</div>`).join("");
+      document.getElementById("socialSummaryText").textContent = job.social_pack.summary || "";
+      document.getElementById("socialHashtagsText").textContent = job.social_pack.hashtags || "";
+    }
+
+    const primTrackIdx = (job.subtitle_tracks || []).findIndex((t) => t.lang === primLg);
+    switchResultLanguageVersion(job, primLg, primTrackIdx >= 0 ? primTrackIdx : 0, false);
+  }
+
+  document.getElementById("revealTranslatedBtn").addEventListener("click", () =>
+    revealPathInFinder(state.activeVariantDiskPath || state.activeJob?.saved_disk_path || null)
+  );
+  document.getElementById("saveTranslatedMacBtn").addEventListener("click", (ev) =>
+    saveToMacDownloads(state.activeVariantDiskPath || state.activeJob?.saved_disk_path || null, ev.target)
+  );
   document.getElementById("exportResultToCapcutBtn").addEventListener("click", (ev) => {
     if (!state.activeJob?.job_id) return showAppToast("Chưa có tiến trình dịch nào được chọn.", true);
+    const chosenLg =
+      state.activeViewLang && state.activeViewLang !== "orig"
+        ? state.activeViewLang
+        : state.activeJob.options?.target_lang || "vi";
     quickExportToCapcut(
       {
         job_id: state.activeJob.job_id,
+        subtitle_lang: chosenLg,
         use_clean_source_video: true,
         open_capcut_after: true,
       },
@@ -1393,24 +1554,18 @@
     showAppToast("🚀 Đang mở ứng dụng CapCut trên máy Mac...");
   });
   document.getElementById("viewTranslatedBtn").addEventListener("click", () => {
-    if (!state.activeJob?.output_video_url) return;
-    const player = document.getElementById("resultVideoPlayer");
-    const t = player.currentTime || 0;
-    player.src = state.activeJob.output_video_url;
-    player.currentTime = t;
-    player.play().catch(() => {});
-    document.getElementById("viewTranslatedBtn").classList.add("active");
-    document.getElementById("viewOriginalBtn").classList.remove("active");
+    if (!state.activeJob) return;
+    const lg =
+      state.activeViewLang && state.activeViewLang !== "orig"
+        ? state.activeViewLang
+        : state.activeJob.options?.target_lang || "vi";
+    const idx = (state.activeJob.subtitle_tracks || []).findIndex((t) => t.lang === lg);
+    switchResultLanguageVersion(state.activeJob, lg, idx, true);
   });
   document.getElementById("viewOriginalBtn").addEventListener("click", () => {
     if (!state.activeJob?.orig_video_url) return;
-    const player = document.getElementById("resultVideoPlayer");
-    const t = player.currentTime || 0;
-    player.src = state.activeJob.orig_video_url;
-    player.currentTime = t;
-    player.play().catch(() => {});
-    document.getElementById("viewOriginalBtn").classList.add("active");
-    document.getElementById("viewTranslatedBtn").classList.remove("active");
+    const idx = (state.activeJob.subtitle_tracks || []).findIndex((t) => t.lang === "orig");
+    switchResultLanguageVersion(state.activeJob, "orig", idx, true);
   });
   document.getElementById("copySocialBtn").addEventListener("click", async (ev) => {
     const sp = state.activeJob?.social_pack;
@@ -1421,33 +1576,51 @@
     setTimeout(() => (ev.target.textContent = "📋 Copy"), 1400);
   });
 
-  function collectEditedSegmentsFromDom() {
-    const segList = document.getElementById("segmentsList");
-    return (state.activeJob?.segments || []).map((seg, idx) => {
-      const taVal = segList.querySelector(`textarea[data-idx='${idx}']`)?.value;
+  function collectEditedSegmentsFromDom(targetLangForSave = null) {
+    flushDomEditsToActiveJob();
+    const tgt = targetLangForSave || state.activeViewLang || state.activeJob?.options?.target_lang || "vi";
+    return (state.activeJob?.segments || []).map((seg) => {
+      const copyExtra = { ...(seg.extra_translations || {}) };
+      const bestTxt = copyExtra[tgt] || (tgt === state.activeJob?.options?.target_lang ? seg.vi_text : "") || "";
       return {
         ...seg,
-        vi_text: taVal !== undefined && taVal.trim() ? taVal.trim() : seg.vi_text,
-        speaker_gender: segList.querySelector(`.gender-pill-btn[data-gidx='${idx}']`)?.dataset.gender || seg.speaker_gender,
+        vi_text: bestTxt || seg.vi_text,
+        extra_translations: copyExtra,
       };
     });
   }
 
   document.getElementById("resDubLangSelect").addEventListener("change", (ev) => {
-    populateVoicesInto(document.getElementById("resDubVoiceSelect"), ev.target.value);
+    const newLg = ev.target.value;
+    populateVoicesInto(document.getElementById("resDubVoiceSelect"), newLg);
+    if (state.activeJob) {
+      const trIdx = (state.activeJob.subtitle_tracks || []).findIndex((t) => t.lang === newLg);
+      if (trIdx >= 0) {
+        switchResultLanguageVersion(state.activeJob, newLg, trIdx, true);
+      }
+    }
   });
 
   document.getElementById("rerenderBtn").addEventListener("click", async (e) => {
     if (!state.activeJob) return;
     e.target.disabled = true;
-    const updatedSegments = collectEditedSegmentsFromDom();
+    const editLg =
+      state.activeViewLang && state.activeViewLang !== "orig"
+        ? state.activeViewLang
+        : state.activeJob.options?.target_lang || "vi";
+    const updatedSegments = collectEditedSegmentsFromDom(editLg);
     const baseOpts = collectTranslateOptions();
-    // Preserve active job's output_mode & target_lang when saving subtitle edits
+    const hasVariantDub = Boolean(
+      state.activeJob.dubbed_variants?.[editLg] ||
+        (editLg === state.activeJob.options?.target_lang && state.activeJob.options?.output_mode !== "sub_only")
+    );
     const mergedOpts = {
       ...baseOpts,
-      output_mode: state.activeJob.options?.output_mode || baseOpts.output_mode,
-      target_lang: state.activeJob.options?.target_lang || baseOpts.target_lang,
-      voice_id: state.activeJob.options?.voice_id || baseOpts.voice_id,
+      output_mode: hasVariantDub ? (state.activeJob.options?.output_mode === "dub_only" ? "dub_only" : "dub_and_sub") : "sub_only",
+      target_lang: editLg,
+      voice_id: document.getElementById("resDubVoiceSelect").value || state.activeJob.options?.voice_id || baseOpts.voice_id,
+      multi_dub_all_langs: false,
+      singing_mode: "speech_only",
       custom_srt_text: "",
     };
     const r = await fetch(`/api/jobs/${state.activeJob.job_id}/rerender`, {
@@ -1466,28 +1639,36 @@
     if (!state.activeJob) return;
     const btn = e.currentTarget;
     btn.disabled = true;
-    const updatedSegments = collectEditedSegmentsFromDom();
     const keepSub = document.getElementById("resDubKeepSubCheck").checked;
     const dubLang = document.getElementById("resDubLangSelect").value || "vi";
     const dubVoice = document.getElementById("resDubVoiceSelect").value;
     const dubVoiceMode = document.getElementById("resDubVoiceModeSelect").value || "auto_gender";
     const vocalIso = document.getElementById("resDubVocalIsoCheck").checked;
-    const allowSing = document.getElementById("resDubSingCheck").checked;
+    const updatedSegments = collectEditedSegmentsFromDom(dubLang);
 
     const baseOpts = collectTranslateOptions();
-    const prevSing = state.activeJob.options?.singing_mode || baseOpts.singing_mode || "auto";
+    const allKnownExtras = Array.from(
+      new Set([
+        ...(state.activeJob.options?.extra_sub_langs || []),
+        state.activeJob.options?.target_lang || "vi",
+        ...baseOpts.extra_sub_langs,
+      ])
+    ).filter((x) => x && x !== dubLang);
+
     const dubOpts = {
       ...baseOpts,
       output_mode: keepSub ? "dub_and_sub" : "dub_only",
       target_lang: dubLang,
+      extra_sub_langs: allKnownExtras,
+      multi_dub_all_langs: false,
       voice_id: dubVoice,
       voice_mode: dubVoiceMode,
       vocal_isolation: vocalIso,
-      singing_mode: allowSing ? (prevSing === "always_sing" ? "always_sing" : "auto") : "speech_only",
+      singing_mode: "speech_only",
       custom_srt_text: "",
     };
 
-    showAppToast("🎙️ Đang lồng tiếng AI bám chuẩn 100% theo bản Phụ đề hiện tại...");
+    showAppToast(`🎙️ Đang lồng tiếng ${getLangNameById(dubLang)} bám chuẩn 100% theo bản Sub...`);
     const r = await fetch(`/api/jobs/${state.activeJob.job_id}/rerender`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -1499,6 +1680,51 @@
       btn.disabled = false;
       const errData = await r.json().catch(() => ({}));
       showAppToast(parseApiError(errData, "Không thể khởi chạy lồng tiếng theo Sub."), true);
+    }
+  });
+
+  document.getElementById("dubAllSubLangsBtn").addEventListener("click", async (e) => {
+    if (!state.activeJob) return;
+    const btn = e.currentTarget;
+    btn.disabled = true;
+    const keepSub = document.getElementById("resDubKeepSubCheck").checked;
+    const dubLang = document.getElementById("resDubLangSelect").value || state.activeJob.options?.target_lang || "vi";
+    const dubVoice = document.getElementById("resDubVoiceSelect").value;
+    const dubVoiceMode = document.getElementById("resDubVoiceModeSelect").value || "auto_gender";
+    const vocalIso = document.getElementById("resDubVocalIsoCheck").checked;
+    const updatedSegments = collectEditedSegmentsFromDom(dubLang);
+
+    const baseOpts = collectTranslateOptions();
+    const trackLangs = (state.activeJob.subtitle_tracks || []).map((t) => t.lang).filter((x) => x && x !== "orig");
+    const allExtras = Array.from(
+      new Set([...trackLangs, ...(state.activeJob.options?.extra_sub_langs || []), ...baseOpts.extra_sub_langs])
+    ).filter((x) => x && x !== dubLang);
+
+    const dubAllOpts = {
+      ...baseOpts,
+      output_mode: keepSub ? "dub_and_sub" : "dub_only",
+      target_lang: dubLang,
+      extra_sub_langs: allExtras,
+      multi_dub_all_langs: true,
+      voice_id: dubVoice,
+      voice_mode: dubVoiceMode,
+      vocal_isolation: vocalIso,
+      singing_mode: "speech_only",
+      custom_srt_text: "",
+    };
+
+    showAppToast(`🌍 Đang tự động Lồng tiếng giọng bản xứ cho toàn bộ ${1 + allExtras.length} ngôn ngữ...`);
+    const r = await fetch(`/api/jobs/${state.activeJob.job_id}/rerender`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ segments: updatedSegments, options: dubAllOpts }),
+    });
+    if (r.ok) {
+      watchTranslateJob(state.activeJob.job_id);
+    } else {
+      btn.disabled = false;
+      const errData = await r.json().catch(() => ({}));
+      showAppToast(parseApiError(errData, "Không thể lồng tiếng đồng loạt."), true);
     }
   });
 

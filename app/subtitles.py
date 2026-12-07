@@ -274,6 +274,8 @@ def write_styled_ass(
     video_height: int,
     use_dub_timing: bool = False,
     total_duration: float = 3600.0,
+    ass_filename: str = "subtitles.ass",
+    sub_lang: Optional[str] = None,
 ) -> Path:
     out_w, out_h = effective_output_resolution(options, video_width, video_height)
     is_portrait = out_h > out_w
@@ -321,8 +323,9 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
 
     if options.output_mode in ("sub_only", "dub_and_sub"):
         timings = _compute_clean_timings(segments, use_dub_timing)
+        eff_lg = sub_lang or options.target_lang or "vi"
         for (s, e), seg in zip(timings, segments):
-            raw_main = (seg.vi_text or seg.orig_text).strip()
+            raw_main = (seg.extra_translations.get(eff_lg) or seg.vi_text or seg.orig_text).strip()
             if not raw_main:
                 continue
             wrapped_main = _balance_subtitle_lines(raw_main, max_line_chars=max_line_chars)
@@ -339,7 +342,7 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
                 f"Dialogue: 0,{_fmt_ass_time(s)},{_fmt_ass_time(e)},MainSub,,0,0,0,,{line_text}"
             )
 
-    ass_path = job_dir / "subtitles.ass"
+    ass_path = job_dir / ass_filename
     ass_path.write_text(header + "\n".join(events) + "\n", encoding="utf-8")
     return ass_path
 
@@ -488,13 +491,14 @@ def render_final_video(
     ass_file: Optional[Path],
     total_duration: float = 0.0,
     progress_cb: Optional[Callable[[int, str], None]] = None,
+    output_filename: str = "output.mp4",
 ) -> Path:
     ffmpeg, _ = ensure_ffmpeg()
     job_dir = job_dir.resolve()
     source_video = source_video.resolve()
     if dubbed_wav is not None:
         dubbed_wav = dubbed_wav.resolve()
-    output_mp4 = job_dir / "output.mp4"
+    output_mp4 = job_dir / output_filename
 
     use_dub_audio = options.output_mode in ("dub_only", "dub_and_sub") and dubbed_wav is not None
     needs_vf = _needs_video_filter(options)

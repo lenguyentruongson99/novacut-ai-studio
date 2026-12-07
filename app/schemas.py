@@ -42,6 +42,17 @@ class SubtitleTrackInfo(BaseModel):
     vtt_url: str
 
 
+class DubbedVariantInfo(BaseModel):
+    lang: str
+    label: str
+    voice_id: str = ""
+    video_url: str
+    audio_url: str
+    srt_url: str
+    vtt_url: str
+    saved_disk_path: str = ""
+
+
 class SocialPostPack(BaseModel):
     summary: str = ""
     titles: list[str] = Field(default_factory=list)
@@ -53,6 +64,7 @@ class JobOptions(BaseModel):
     source_lang: str = "auto"
     target_lang: str = "vi"
     extra_sub_langs: list[str] = Field(default_factory=list)
+    multi_dub_all_langs: bool = False
     whisper_model: str = "large-v3-turbo"
     prefer_bilibili_cc: bool = True
     ocr_hardsub_mode: Literal["auto", "prefer_ocr", "whisper_only"] = "auto"
@@ -328,4 +340,5 @@ class JobStatusResponse(BaseModel):
     srt_vi_url: Optional[str] = None
     srt_bilingual_url: Optional[str] = None
     subtitle_tracks: list[SubtitleTrackInfo] = Field(default_factory=list)
+    dubbed_variants: dict[str, DubbedVariantInfo] = Field(default_factory=dict)
     social_pack: Optional[SocialPostPack] = None
