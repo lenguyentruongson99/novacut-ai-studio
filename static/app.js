@@ -722,7 +722,10 @@
             ? `<div class="progress-bar-track"><div class="progress-bar-fill" style="width:${it.progress}%"></div></div>
                <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-top:6px;">
                  <div class="small-note"></div>
-                 <button type="button" class="btn-del-vid dl-del">🗑️ Xoá</button>
+                 <div style="display:flex;gap:6px;flex-shrink:0;">
+                   ${isErr ? `<button type="button" class="btn-probe dl-retry" style="padding:5px 10px;font-size:12px;">🔄 Tải lại</button>` : ""}
+                   <button type="button" class="btn-del-vid dl-del">🗑️ Xoá</button>
+                 </div>
                </div>`
             : `<div class="dl-preview-media">${
                 it.is_audio_only
@@ -772,6 +775,42 @@
       });
       if (!isDone) {
         card.querySelector(".small-note").textContent = it.error || it.message;
+        const retryBtn = card.querySelector(".dl-retry");
+        if (retryBtn) {
+          retryBtn.addEventListener("click", async () => {
+            retryBtn.disabled = true;
+            retryBtn.textContent = "⏳ Đang nối tải...";
+            await fetch(`/api/downloader/${encodeURIComponent(it.dl_id)}`, { method: "DELETE" }).catch(() => {});
+            const rStart = await fetch("/api/downloader/start", {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({
+                urls: [it.url],
+                quality: dlQualitySelect.value || "best_4k",
+                cookies_browser: dlCookieSelect.value || "none",
+                clip_start: dlClipStartInput.value.trim(),
+                clip_end: dlClipEndInput.value.trim(),
+              }),
+            });
+            if (rStart.ok) {
+              await loadDownloadsList();
+              if (!state.dlPollTimer) {
+                state.dlPollTimer = setInterval(async () => {
+                  const active = await loadDownloadsList();
+                  if (!active) {
+                    clearInterval(state.dlPollTimer);
+                    state.dlPollTimer = null;
+                    refreshVaultData();
+                  }
+                }, 1200);
+              }
+            } else {
+              retryBtn.disabled = false;
+              retryBtn.textContent = "🔄 Tải lại";
+              showAppToast("Không thể khởi chạy tải lại.", true);
+            }
+          });
+        }
       } else {
         card.querySelector(".dl-mac-save").addEventListener("click", (ev) => saveToMacDownloads(it.saved_disk_path, ev.target));
         card.querySelector(".dl-finder").addEventListener("click", () => revealPathInFinder(it.saved_disk_path));

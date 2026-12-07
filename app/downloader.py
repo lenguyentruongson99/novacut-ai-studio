@@ -1,10 +1,12 @@
 from __future__ import annotations
 
+import gc
 import html
 import json
 from pathlib import Path
 import re
 import subprocess
+import time
 from typing import Callable, Optional
 import urllib.parse
 import urllib.request
@@ -437,6 +439,21 @@ def download_universal_media(
         "format": _format_selector_for_quality(quality),
         "outtmpl": str(dest_dir / "raw_dl.%(ext)s"),
         "noplaylist": True,
+        "continuedl": True,
+        "retries": 20,
+        "fragment_retries": 20,
+        "extractor_retries": 6,
+        "file_access_retries": 6,
+        "socket_timeout": 30,
+        "buffersize": 32768,
+        "http_chunk_size": 3 * 1024 * 1024,
+        "concurrent_fragment_downloads": 1,
+        "source_address": "0.0.0.0",
+        "retry_sleep_functions": {
+            "http": lambda n: min(10.0, 1.4 * n),
+            "fragment": lambda n: min(10.0, 1.4 * n),
+            "extractor": lambda n: min(6.0, 1.0 * n),
+        },
         "ffmpeg_location": str(Path(ffmpeg_path).parent),
         "progress_hooks": [_hook],
         "quiet": True,
@@ -457,9 +474,51 @@ def download_universal_media(
     raw_file: Optional[Path] = None
     used_ydl_ranges = False
 
+    transient_markers = (
+        "no buffer space",
+        "errno 55",
+        "oserror(55",
+        "connection broken",
+        "timed out",
+        "incompleteread",
+        "connection reset",
+        "eof occurred",
+        "temporarily unavailable",
+        "http error 503",
+        "http error 502",
+    )
+
     try:
-        with yt_dlp.YoutubeDL(ydl_opts) as ydl:
-            info = ydl.extract_info(url, download=True)
+        last_transient_exc: Optional[Exception] = None
+        info = None
+        for att in range(6):
+            run_opts = dict(ydl_opts)
+            if att >= 1:
+                run_opts["http_chunk_size"] = 1536 * 1024  # 1.5 MB ultra-light kernel socket chunks
+            if att == 4:
+                run_opts.pop("source_address", None)  # Allow dual-stack fallback if host is IPv6-only
+            try:
+                with yt_dlp.YoutubeDL(run_opts) as ydl:
+                    info = ydl.extract_info(url, download=True)
+                last_transient_exc = None
+                break
+            except Exception as exc_attempt:
+                err_low = str(exc_attempt).lower()
+                gc.collect()
+                if att < 5 and any(m in err_low for m in transient_markers):
+                    last_transient_exc = exc_attempt
+                    wait_s = 2.2 * (att + 1)
+                    if progress_cb:
+                        progress_cb(
+                            50,
+                            f"⚡ Bộ đệm mạng macOS đầy tạm thời — Đang giải phóng & tự nối tiếp từ điểm đã tải (lần {att + 2}/6)...",
+                        )
+                    time.sleep(wait_s)
+                    continue
+                raise
+        if last_transient_exc is not None and info is None:
+            raise last_transient_exc
+
         used_ydl_ranges = has_range
         if isinstance(info, dict) and "entries" in info and info["entries"]:
             info = info["entries"][0]
@@ -467,7 +526,11 @@ def download_universal_media(
             title = str(info.get("title") or title)
             thumbnail = str(info.get("thumbnail") or "")
 
-        cands = sorted(dest_dir.glob("raw_dl.*"), key=lambda p: p.stat().st_size, reverse=True)
+        cands = [
+            p
+            for p in sorted(dest_dir.glob("raw_dl.*"), key=lambda p: p.stat().st_size, reverse=True)
+            if not p.name.endswith(".part") and not p.name.endswith(".ytdl")
+        ]
         if cands:
             raw_file = cands[0]
     except Exception as ydl_exc:
@@ -485,8 +548,8 @@ def download_universal_media(
                     r.raise_for_status()
                     raw_file.write_bytes(r.content)
 
-        # Fallback 2: Deep Webpage HTML Media Sniffer (.m3u8 HLS / .mp4 / embedded player iframe)
-        if raw_file is None:
+        # Fallback 2: Deep Webpage HTML Media Sniffer (only for generic websites, NOT YouTube/Bilibili)
+        if raw_file is None and platform not in ("YouTube", "Bilibili"):
             if progress_cb:
                 progress_cb(35, "Đang quét mã nguồn trang Web để bắt luồng video gốc...")
             try:
@@ -518,6 +581,8 @@ def download_universal_media(
                     raw_file = final_direct
             except Exception:
                 raise RuntimeError(f"Không thể tải đường dẫn này ({platform}): {ydl_exc}") from ydl_exc
+        elif raw_file is None:
+            raise RuntimeError(f"Không thể tải đường dẫn này ({platform}): {ydl_exc}") from ydl_exc
 
     if raw_file is None or not raw_file.exists():
         raise RuntimeError("Không tìm thấy tệp đa phương tiện sau khi tải.")
