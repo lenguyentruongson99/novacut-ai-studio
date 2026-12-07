@@ -36,6 +36,7 @@
           <span class="folder-path" id="outputFolderLabel" title="Mọi video/âm thanh tải về và làm xong đều tự lưu thật vào thư mục này">📂 Đang tải...</span>
           <button type="button" class="btn-folder" id="chooseFolderBtn">📁 Đổi nơi lưu</button>
           <button type="button" class="btn-folder btn-folder-open" id="openFolderBtn">🔍 Mở Finder</button>
+          <button type="button" class="btn-folder" id="openFinishedVaultBtn" style="border-color:rgba(250,204,21,0.55);color:#fef08a;" title="Mở ngay ngăn lưu riêng toàn bộ Video Đã Làm để chỉnh sửa tiếp">⭐ Video Đã Làm</button>
         </div>
       </div>
     </div>
@@ -2448,6 +2449,8 @@
           </div>
           <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
             <span class="pill pill-tech" id="vaultDiskStatsLbl">Đang tính dung lượng...</span>
+            <button type="button" class="btn-probe" id="vaultOpenFinishedFinderBtn" style="border-color:#facc15;color:#fef08a;padding:6px 11px;font-size:12px;" title="Mở thẳng thư mục 00_Video_Da_Lam_De_Chinh_Sua trên Finder máy Mac">📂 Mở Thư Mục Video Đã Làm</button>
+            <button type="button" class="btn-ghost-sm" id="vaultSyncFinishedBtn" style="color:#6ee7b7;border-color:rgba(16,185,129,0.45);" title="Tự động gom các video đã dịch / đã edit trước đây vào ngăn 00_Video_Da_Lam_De_Chinh_Sua (không tốn thêm dung lượng ổ cứng Mac)">📥 Gom Video Đã Làm Cũ</button>
             <button type="button" class="btn-ghost-sm" id="vaultCleanCacheBtn" style="color:#fcd34d;border-color:rgba(251,191,36,0.45);" title="Xoá sạch các tệp nháp trung gian khi render để giải phóng ổ cứng Mac (Giữ nguyên 100% tệp đã lưu trong Output_Files!)">🧹 Dọn Rác Nháp</button>
             <button type="button" class="btn-del-vid" id="vaultClearCatBtn" title="Xoá toàn bộ tệp trong ngăn đang chọn ở bên dưới">🗑️ Xoá Hết Ngăn Đang Chọn</button>
             <button type="button" class="btn-probe" id="vaultUploadTriggerBtn">➕ Tải Video / Ảnh / Logo / Nhạc Vào Kho</button>
@@ -2460,6 +2463,7 @@
           <input type="text" id="vaultSearchInput" placeholder="🔍 Gõ tìm kiếm nhanh tên Video, Nhạc, Ảnh trong Kho Tệp..." style="max-width:340px;padding:8px 12px;font-size:13px;" />
           <div class="lang-chips" id="vaultFilterChips" style="margin:0;">
           <button type="button" class="lang-chip active" data-vcat="">Tất cả tệp</button>
+          <button type="button" class="lang-chip" data-vcat="finished" style="border-color:rgba(250,204,21,0.65);color:#fef08a;font-weight:700;">⭐ 00. Video Đã Làm (Chỉnh Sửa Tiếp)</button>
           <button type="button" class="lang-chip" data-vcat="downloads">01. Video Tải Về</button>
           <button type="button" class="lang-chip" data-vcat="translated">02. Đã Dịch & Lồng Tiếng</button>
           <button type="button" class="lang-chip" data-vcat="tts">06. Giọng Đọc AI TTS</button>
@@ -2632,6 +2636,6 @@
     </div>
   </div>
 
-  <script src="/app.js?v=8.4"></script>
+  <script src="/app.js?v=8.5"></script>
 </body>
 </html>

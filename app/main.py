@@ -100,14 +100,17 @@ from .storage_manager import (
     clear_vault_category,
     copy_to_mac_downloads,
     delete_vault_file,
+    get_finished_folder,
     get_output_root,
     get_storage_disk_stats,
     list_vault_files,
     pick_local_file_via_finder,
     rename_vault_file,
     reveal_in_finder,
+    save_to_finished_collection,
     save_to_output_folder,
     set_output_root,
+    sync_existing_finished_videos,
 )
 from .tts_studio import TTS_DIR, TTSGenerateRequest, tts_manager
 from .ai_hub import (
@@ -259,10 +262,51 @@ class RevealRequest(BaseModel):
 
 @app.get("/api/storage/info")
 async def api_storage_info(category: Optional[str] = None, media_type: Optional[str] = None):
+    fin_dir = get_finished_folder()
+    if not any(p.is_file() and not p.name.startswith(".") for p in fin_dir.iterdir()):
+        await asyncio.to_thread(sync_existing_finished_videos)
     return {
         "output_root": str(get_output_root()),
+        "finished_root": str(fin_dir),
         "files": await asyncio.to_thread(list_vault_files, category, media_type),
     }
+
+
+class SaveFinishedRequest(BaseModel):
+    path: str
+    title: str = ""
+    origin_label: str = "⭐ Video Đã Làm"
+    job_id: str = ""
+
+
+@app.post("/api/storage/save-finished")
+async def api_save_to_finished(req: SaveFinishedRequest):
+    if not req.path:
+        raise HTTPException(status_code=400, detail="Thiếu đường dẫn video cần lưu.")
+    try:
+        dest = await asyncio.to_thread(
+            save_to_finished_collection,
+            Path(req.path),
+            req.title.strip() or None,
+            req.origin_label or "⭐ Video Đã Làm",
+            "finished",
+            req.job_id or "",
+        )
+        return {"saved_path": str(dest), "name": dest.name}
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@app.post("/api/storage/sync-finished")
+async def api_sync_finished():
+    return await asyncio.to_thread(sync_existing_finished_videos)
+
+
+@app.post("/api/storage/reveal-finished")
+async def api_reveal_finished_folder():
+    fin_dir = get_finished_folder()
+    await asyncio.to_thread(reveal_in_finder, str(fin_dir))
+    return {"opened": str(fin_dir)}
 
 
 @app.post("/api/storage/set-folder")

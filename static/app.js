@@ -371,14 +371,35 @@
       const fillVideoSelect = (sel, placeholder) => {
         const prev = sel.value;
         sel.innerHTML = placeholder ? `<option value="">${placeholder}</option>` : "";
-        allVideos.forEach((v) => {
-          const opt = document.createElement("option");
-          opt.value = v.abs_path;
-          opt.dataset.stream = v.stream_url;
-          opt.textContent = `[${v.subfolder.slice(3)}] ${v.name} (${v.size_mb} MB)`;
-          if (v.abs_path === prev) opt.selected = true;
-          sel.appendChild(opt);
-        });
+        const finVideos = allVideos.filter((v) => v.category === "finished");
+        const otherVideos = allVideos.filter((v) => v.category !== "finished");
+        if (finVideos.length) {
+          const ogFin = document.createElement("optgroup");
+          ogFin.label = "⭐ VIDEO ĐÃ LÀM (Mở Chỉnh Sửa Tiếp)";
+          finVideos.forEach((v) => {
+            const opt = document.createElement("option");
+            opt.value = v.abs_path;
+            opt.dataset.stream = v.stream_url;
+            const tag = v.meta?.origin_label ? `${v.meta.origin_label} • ` : "⭐ ";
+            opt.textContent = `${tag}${v.name} (${v.size_mb} MB)`;
+            if (v.abs_path === prev) opt.selected = true;
+            ogFin.appendChild(opt);
+          });
+          sel.appendChild(ogFin);
+        }
+        if (otherVideos.length) {
+          const ogOth = document.createElement("optgroup");
+          ogOth.label = "📂 Video Tải Về & Tệp Nguyên Liệu Khác";
+          otherVideos.forEach((v) => {
+            const opt = document.createElement("option");
+            opt.value = v.abs_path;
+            opt.dataset.stream = v.stream_url;
+            opt.textContent = `[${v.subfolder.slice(3)}] ${v.name} (${v.size_mb} MB)`;
+            if (v.abs_path === prev) opt.selected = true;
+            ogOth.appendChild(opt);
+          });
+          sel.appendChild(ogOth);
+        }
       };
 
       fillVideoSelect(trVaultVideoSelect, "-- Chọn Video từ Kho Tệp Đã Lưu --");
@@ -488,31 +509,37 @@
         mediaHtml = `<audio controls preload="metadata" src="${f.stream_url}" style="width:100%;"></audio>`;
       }
 
+      const isFinishedItem = f.category === "finished";
+      const originBadgeTxt = isFinishedItem ? (f.meta?.origin_label || "⭐ Video Đã Làm") : f.subfolder;
+      const hasSrtBadge = f.meta?.has_srt ? ` <span style="color:#6ee7b7;font-size:11px;font-weight:700;">• 💬 Có Sub .SRT</span>` : "";
+      const jobIdMeta = f.meta?.job_id || "";
       card.innerHTML = `
         <div class="dl-card-top">
-          <span class="dl-plat-tag">${f.subfolder}</span>
+          <span class="dl-plat-tag" ${isFinishedItem ? 'style="background:rgba(245,158,11,0.22);color:#fef08a;border:1px solid rgba(250,204,21,0.45);"' : ""}>${originBadgeTxt}${hasSrtBadge}</span>
           <span class="dl-res-tag">${f.size_mb} MB</span>
         </div>
         <div class="dl-title"></div>
         <div class="dl-preview-media">${mediaHtml}</div>
         <div class="dl-btn-row">
+          ${
+            f.media_type === "video"
+              ? `${jobIdMeta ? `<button type="button" class="btn-probe v-open-job" style="padding:5px 10px;font-size:12px;border-color:#facc15;color:#fef08a;">📝 Mở Sửa Sub / Giọng / Khung</button>` : ""}
+                 <button type="button" class="btn-send-tr v-edit" ${isFinishedItem ? 'style="border-color:rgba(250,204,21,0.65);color:#fef08a;font-weight:700;"' : ""}>✏️ ${isFinishedItem ? "Chỉnh Sửa Tiếp (Edit Pro)" : "Đóng Khung / Edit Pro"}</button>
+                 <button type="button" class="btn-send-tr v-capcut" style="border-color:rgba(16,185,129,0.5);color:#6ee7b7;">✂️ CapCut</button>
+                 <button type="button" class="btn-send-tr v-splice">🎞️ Cắt Ghép</button>
+                 <button type="button" class="btn-send-tr v-nar">🎬 Đọc & Sub</button>
+                 <button type="button" class="btn-send-tr v-tr">🌐 Dịch</button>
+                 <button type="button" class="btn-send-tr v-live">📡 Phát Live</button>
+                 ${!isFinishedItem ? `<button type="button" class="btn-ghost-sm v-pin-fin" style="color:#fef08a;border-color:rgba(250,204,21,0.4);">⭐ Lưu Vào Đã Làm</button>` : ""}`
+              : f.media_type === "audio"
+              ? `<button type="button" class="btn-send-tr v-use-bgm">🎬 Ghép Nhạc Này Vào Video</button>`
+              : `<a class="btn-ghost-sm" href="${f.download_url}" download>⬇️ Tải</a>`
+          }
           <button type="button" class="btn-ghost-sm v-reveal">📂 Finder</button>
           <button type="button" class="btn-save-dl v-mac-dl">💾 Lưu Downloads</button>
           <button type="button" class="btn-ghost-sm v-tg-send" style="color:#7dd3fc;border-color:rgba(56,189,248,0.4);" title="Gửi tệp này thẳng lên Kênh / Nhóm / Chat Telegram">✈️ Telegram</button>
           <button type="button" class="btn-ghost-sm v-rename" title="Đổi tên tệp">✏️ Đổi tên</button>
           <button type="button" class="btn-ghost-sm v-del" style="color:#fda4af;" title="Xoá tệp này khỏi Kho">🗑️ Xoá</button>
-          ${
-            f.media_type === "video"
-              ? `<button type="button" class="btn-send-tr v-capcut" style="border-color:rgba(16,185,129,0.5);color:#6ee7b7;">✂️ CapCut</button>
-                 <button type="button" class="btn-send-tr v-splice">🎞️ Cắt Ghép</button>
-                 <button type="button" class="btn-send-tr v-nar">🎬 Đọc & Sub</button>
-                 <button type="button" class="btn-send-tr v-tr">🌐 Dịch</button>
-                 <button type="button" class="btn-send-tr v-edit">🖼️ Đóng Khung / Edit Pro</button>
-                 <button type="button" class="btn-send-tr v-live">📡 Phát Live</button>`
-              : f.media_type === "audio"
-              ? `<button type="button" class="btn-send-tr v-use-bgm">🎬 Ghép Nhạc Này Vào Video</button>`
-              : `<a class="btn-ghost-sm" href="${f.download_url}" download>⬇️ Tải</a>`
-          }
         </div>
       `;
       card.querySelector(".dl-title").textContent = f.name;
@@ -561,6 +588,47 @@
         }
       });
       if (f.media_type === "video") {
+        const openJobBtn = card.querySelector(".v-open-job");
+        if (openJobBtn && jobIdMeta) {
+          openJobBtn.addEventListener("click", async () => {
+            try {
+              const rj = await fetch(`/api/jobs/${encodeURIComponent(jobIdMeta)}`);
+              if (!rj.ok) throw new Error("Dự án gốc đã bị xoá khỏi lịch sử — hãy dùng nút '✏️ Chỉnh Sửa Tiếp (Edit Pro)'!");
+              const jobObj = await rj.json();
+              state.activeJob = jobObj;
+              switchWorkspace("translator", true);
+              setTimeout(() => {
+                if (jobObj.status === "completed") showCompletedTranslate(jobObj);
+                else watchTranslateJob(jobObj.job_id);
+                document.getElementById("resultWorkspace")?.scrollIntoView({ behavior: "smooth", block: "start" });
+              }, 100);
+            } catch (err) {
+              showAppToast(err.message, true);
+            }
+          });
+        }
+        const pinFinBtn = card.querySelector(".v-pin-fin");
+        if (pinFinBtn) {
+          pinFinBtn.addEventListener("click", async (ev) => {
+            const b = ev.currentTarget;
+            b.disabled = true;
+            try {
+              const rp = await fetch("/api/storage/save-finished", {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ path: f.abs_path, origin_label: "⭐ Video Đã Lưu Riêng" }),
+              });
+              const dp = await rp.json();
+              if (!rp.ok) throw new Error(parseApiError(dp));
+              showAppToast(`⭐ Đã lưu riêng "${dp.name}" vào ngăn 00. Video Đã Làm!`);
+              await refreshVaultData();
+            } catch (err) {
+              showAppToast(err.message, true);
+            } finally {
+              b.disabled = false;
+            }
+          });
+        }
         card.querySelector(".v-capcut").addEventListener("click", (ev) => quickExportToCapcut({ video_path: f.abs_path, draft_title: f.name, open_capcut_after: true }, ev.currentTarget));
         card.querySelector(".v-splice").addEventListener("click", () => sendVideoToSplicer(f.abs_path));
         card.querySelector(".v-nar").addEventListener("click", () => sendVideoToNarrator(f.abs_path, f.name));
@@ -595,6 +663,41 @@
       state.vaultFilter = ch.dataset.vcat || "";
       refreshVaultData();
     });
+  });
+
+  document.getElementById("openFinishedVaultBtn").addEventListener("click", () => {
+    switchWorkspace("vault", true);
+    state.vaultFilter = "finished";
+    document.querySelectorAll("#vaultFilterChips .lang-chip").forEach((c) => {
+      c.classList.toggle("active", c.dataset.vcat === "finished");
+    });
+    refreshVaultData();
+    showAppToast("⭐ Đang mở ngăn lưu riêng Video Đã Làm (dễ chọn chỉnh sửa tiếp)!");
+  });
+
+  document.getElementById("vaultOpenFinishedFinderBtn").addEventListener("click", async () => {
+    const r = await fetch("/api/storage/reveal-finished", { method: "POST" });
+    if (r.ok) showAppToast("📂 Đã mở thư mục 00_Video_Da_Lam_De_Chinh_Sua trên Finder!");
+  });
+
+  document.getElementById("vaultSyncFinishedBtn").addEventListener("click", async (ev) => {
+    const btn = ev.currentTarget;
+    btn.disabled = true;
+    try {
+      const r = await fetch("/api/storage/sync-finished", { method: "POST" });
+      const d = await r.json();
+      if (!r.ok) throw new Error(parseApiError(d));
+      state.vaultFilter = "finished";
+      document.querySelectorAll("#vaultFilterChips .lang-chip").forEach((c) => {
+        c.classList.toggle("active", c.dataset.vcat === "finished");
+      });
+      await refreshVaultData();
+      showAppToast(`📥 Đã gom thêm ${d.synced} video đã làm (Tổng: ${d.total_finished} video trong ngăn Video Đã Làm)!`);
+    } catch (err) {
+      showAppToast(err.message, true);
+    } finally {
+      btn.disabled = false;
+    }
   });
 
   const vaultUploadTriggerBtn = document.getElementById("vaultUploadTriggerBtn");

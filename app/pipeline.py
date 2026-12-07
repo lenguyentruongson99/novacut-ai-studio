@@ -792,6 +792,8 @@ class JobManager:
                         out_lg_mp4,
                         "translated",
                         f"{job.title}_{lg.upper()}",
+                        job_id=job_id,
+                        origin_label="🌐 Đã Dịch & Lồng Tiếng",
                     )
                     saved_lg_disk = str(saved_p)
 
@@ -848,8 +850,14 @@ class JobManager:
                     )
                 var_info = job.dubbed_variants.get(lg_saved)
                 dub_wav_p = job_dir / f"mixed_dub_{lg_saved}.wav"
+                fin_copy_p = (
+                    (Path(var_info.saved_disk_path).parent.parent / "00_Video_Da_Lam_De_Chinh_Sua" / Path(var_info.saved_disk_path).name)
+                    if (var_info and var_info.saved_disk_path)
+                    else None
+                )
                 for target_mp4 in (
                     Path(var_info.saved_disk_path) if (var_info and var_info.saved_disk_path) else None,
+                    fin_copy_p if (fin_copy_p and fin_copy_p.exists()) else None,
                     job_dir / f"output_{lg_saved}.mp4",
                     (job_dir / "output.mp4") if lg_saved == primary_lg else None,
                 ):
@@ -948,6 +956,8 @@ class JobManager:
                     out_mp4_path,
                     "translated",
                     f"{job.title}_{out_tag}",
+                    job_id=job_id,
+                    origin_label=("🖼️ Đã Đóng Khung & Né BQ" if is_frame_only else "💬 Đã Dịch & Gắn Sub"),
                 )
                 job.saved_disk_path = str(saved_out)
             prim_srt_file = job_dir / f"subtitles_{primary_lg}.srt"
