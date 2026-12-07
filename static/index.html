@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>NovaCut AI Studio — Tải 4K • Dịch Đa Ngữ • Giọng Đọc TTS • Edit Logo & Làm Mờ • Tạo Phim AI</title>
-  <link rel="stylesheet" href="/style.css?v=7.7" />
+  <link rel="stylesheet" href="/style.css?v=7.8" />
 </head>
 <body>
   <div class="bg-glow bg-glow-pink"></div>
@@ -321,11 +321,11 @@
           </div>
           <div class="quick-row-4" style="margin-top:10px;">
             <div class="form-group">
-              <label class="field-label">🎤 Chế độ Video Hát / Ca Nhạc</label>
+              <label class="field-label">🎤 Chế độ Giọng Rõ Chữ / Hát MV</label>
               <select id="singingModeSelect">
-                <option value="auto" selected>🎤 Tự động Hát theo giai điệu khi gặp Bài hát / MV</option>
+                <option value="speech_only" selected>🗣️ Giọng đọc Rõ Chữ Phòng Thu (Mặc định chuẩn & rõ nhất)</option>
+                <option value="auto">🎤 Tự động Hát theo giai điệu khi gặp Bài hát / MV</option>
                 <option value="always_sing">🎵 Ép chế độ Ca Sĩ AI Hát Cover toàn bộ video</option>
-                <option value="speech_only">🗣️ Chỉ đọc lồng tiếng thoại thông thường</option>
               </select>
             </div>
             <div class="form-group">
@@ -460,7 +460,7 @@
               <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
                 <label class="check-pill"><input type="checkbox" id="resDubKeepSubCheck" checked /><span>💬 Giữ cả Phụ đề trên hình</span></label>
                 <label class="check-pill"><input type="checkbox" id="resDubVocalIsoCheck" /><span>🎵 Tách giọng gốc giữ nhạc nền</span></label>
-                <label class="check-pill"><input type="checkbox" id="resDubSingCheck" checked /><span>🎤 Tự hát theo nhạc (MV)</span></label>
+                <label class="check-pill"><input type="checkbox" id="resDubSingCheck" /><span>🎤 Hát theo nhạc (nếu là MV)</span></label>
               </div>
               <button type="button" class="btn-primary" id="dubFromCurrentSubBtn" style="width:auto;margin:0;padding:9px 16px;font-size:13px;">🎙️ Lồng Tiếng Theo Đúng Bản Sub Này</button>
             </div>
@@ -2400,6 +2400,6 @@
     </div>
   </div>
 
-  <script src="/app.js?v=7.7"></script>
+  <script src="/app.js?v=7.8"></script>
 </body>
 </html>

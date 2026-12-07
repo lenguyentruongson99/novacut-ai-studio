@@ -1265,7 +1265,7 @@
     document.getElementById("resDubVoiceModeSelect").value = job.options?.voice_mode || "auto_gender";
     document.getElementById("resDubKeepSubCheck").checked = job.options?.output_mode !== "dub_only";
     document.getElementById("resDubVocalIsoCheck").checked = Boolean(job.options?.vocal_isolation);
-    document.getElementById("resDubSingCheck").checked = (job.options?.singing_mode || "auto") !== "speech_only";
+    document.getElementById("resDubSingCheck").checked = (job.options?.singing_mode || "speech_only") !== "speech_only";
     document.getElementById("dubFromCurrentSubBtn").disabled = false;
     document.getElementById("rerenderBtn").disabled = false;
     const dubHint = document.getElementById("resDubStatusHint");

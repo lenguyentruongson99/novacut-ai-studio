@@ -18,17 +18,19 @@ from .schemas import JobOptions, SegmentItem
 from .singing_engine import detect_is_singing_phrase, synthesize_singing_vocal_from_tts
 
 try:
-    from pedalboard import Compressor, Gain, HighpassFilter, Limiter, PeakFilter, Pedalboard, time_stretch as pb_time_stretch
+    from pedalboard import Compressor, Gain, HighShelfFilter, HighpassFilter, Limiter, PeakFilter, Pedalboard, time_stretch as pb_time_stretch
 
     _VOICE_MASTER_BOARD: Optional[Pedalboard] = Pedalboard(
         [
-            HighpassFilter(cutoff_frequency_hz=75.0),
-            PeakFilter(cutoff_frequency_hz=170.0, gain_db=2.2, q=0.9),   # Warm human chest body
-            PeakFilter(cutoff_frequency_hz=3150.0, gain_db=1.5, q=1.1),  # Articulate vocal presence
-            PeakFilter(cutoff_frequency_hz=6800.0, gain_db=-1.8, q=1.4), # Smooth digital sibilance
-            Compressor(threshold_db=-19.0, ratio=2.3, attack_ms=8.0, release_ms=95.0),
-            Gain(gain_db=1.4),
-            Limiter(threshold_db=-0.8),
+            HighpassFilter(cutoff_frequency_hz=80.0),
+            PeakFilter(cutoff_frequency_hz=155.0, gain_db=1.6, q=0.95),   # Natural chest warmth
+            PeakFilter(cutoff_frequency_hz=280.0, gain_db=-2.1, q=1.25),  # Remove boxy low-mid muddiness!
+            PeakFilter(cutoff_frequency_hz=2950.0, gain_db=2.6, q=0.95),  # Broadcast vocal clarity & articulation!
+            HighShelfFilter(cutoff_frequency_hz=4800.0, gain_db=1.6),     # Crisp consonant air
+            PeakFilter(cutoff_frequency_hz=7300.0, gain_db=-1.4, q=1.4),  # Smooth digital sibilance
+            Compressor(threshold_db=-18.5, ratio=2.5, attack_ms=6.0, release_ms=90.0),
+            Gain(gain_db=1.8),
+            Limiter(threshold_db=-0.7),
         ]
     )
 except Exception:
@@ -283,14 +285,19 @@ def _master_voice_audio(samples: np.ndarray) -> np.ndarray:
     audio = samples.astype(np.float32)
     if _VOICE_MASTER_BOARD is not None:
         try:
-            mastered = _VOICE_MASTER_BOARD(audio, SAMPLE_RATE)
-            return np.clip(mastered, -0.98, 0.98).astype(np.float32)
+            audio = _VOICE_MASTER_BOARD(audio, SAMPLE_RATE).astype(np.float32)
         except Exception:
             pass
+    # Consistent broadcast loudness leveling so short words & stretched clips stay equally loud and crisp!
+    rms = float(np.sqrt(np.mean(audio * audio)))
+    if rms > 1e-4:
+        target_rms = 0.215
+        gain = min(2.2, max(0.75, target_rms / rms))
+        audio = audio * gain
     peak = float(np.max(np.abs(audio)))
-    if peak > 1e-4:
-        audio = audio * min(1.35, 0.88 / peak)
-    return np.clip(audio, -0.98, 0.98).astype(np.float32)
+    if peak > 0.92:
+        audio = np.tanh(audio * (1.05 / peak)) * 0.91
+    return np.clip(audio, -0.96, 0.96).astype(np.float32)
 
 
 def _trim_silence(samples: np.ndarray, threshold: float = 0.0040) -> np.ndarray:
@@ -493,7 +500,7 @@ async def _synthesize_one_tts(
 
 
 def _time_stretch_wav(in_wav: Path, out_wav: Path, speed: float) -> np.ndarray:
-    clamped = max(0.55, min(1.95, speed))
+    clamped = max(0.58, min(1.85, speed))
     if pb_time_stretch is not None:
         try:
             raw, _ = sf.read(str(in_wav), dtype="float32")
@@ -503,10 +510,11 @@ def _time_stretch_wav(in_wav: Path, out_wav: Path, speed: float) -> np.ndarray:
                 stretch_factor=float(clamped),
                 pitch_shift_in_semitones=0.0,
                 high_quality=True,
-                transient_mode="smooth",
+                transient_mode="crisp",
                 retain_phase_continuity=True,
                 preserve_formants=True,
             ).reshape(-1)
+            stretched = _master_voice_audio(stretched)
             sf.write(str(out_wav), stretched, SAMPLE_RATE, subtype="PCM_16")
             return stretched
         except Exception:
@@ -531,6 +539,8 @@ def _time_stretch_wav(in_wav: Path, out_wav: Path, speed: float) -> np.ndarray:
         ]
     )
     stretched, _ = sf.read(str(out_wav), dtype="float32")
+    stretched = _master_voice_audio(stretched)
+    sf.write(str(out_wav), stretched, SAMPLE_RATE, subtype="PCM_16")
     return stretched
 
 
@@ -717,11 +727,11 @@ async def build_dubbed_audio(
                     continue
 
                 if i + 1 < n_segs:
-                    next_boundary = max(target_start + 0.40, segments[i + 1].start - 0.05)
-                    allowed_dur = min(next_boundary - target_start, orig_dur + 1.85)
+                    next_boundary = max(target_start + 0.40, segments[i + 1].start - 0.045)
+                    allowed_dur = min(next_boundary - target_start, orig_dur + 2.35)
                 else:
-                    end_bound = max(video_duration, seg.end + 1.50)
-                    allowed_dur = min(max(0.5, end_bound - target_start), orig_dur + 1.85)
+                    end_bound = max(video_duration, seg.end + 1.80)
+                    allowed_dur = min(max(0.5, end_bound - target_start), orig_dur + 2.35)
 
                 allowed_dur = max(0.35, allowed_dur)
                 final_clip_path = wpath
@@ -768,16 +778,31 @@ async def build_dubbed_audio(
             else:
                 merged_intervals.append([ds, de])
 
-        # Automatically engage Vocal Isolation & Karaoke Instrumental Loudness when singing!
+        # Measure global loudness of original background audio for adaptive anti-masking ducking!
+        orig_global_rms = 0.08
+        if has_orig_audio and orig_wav.exists():
+            try:
+                with sf.SoundFile(str(orig_wav), "r") as sf_probe:
+                    probe_frames = min(len(sf_probe), 25 * SAMPLE_RATE)
+                    if len(sf_probe) > probe_frames * 2:
+                        sf_probe.seek(len(sf_probe) // 4)
+                    p_sl = sf_probe.read(probe_frames, dtype="float32", always_2d=True)
+                    if p_sl.size:
+                        orig_global_rms = max(0.02, float(np.sqrt(np.mean(p_sl * p_sl))))
+            except Exception:
+                pass
+
         eff_vocal_iso = bool(options.vocal_isolation or any_singing)
         idle_vol = float(options.orig_idle_volume)
+        # Adaptive anti-masking: scale duck_vol down on super-loud mastered MVs/YouTube tracks (rms > 0.14)
+        loudness_scale = min(1.0, 0.12 / max(0.06, orig_global_rms))
         if any_singing:
-            duck_vol = max(float(options.orig_duck_volume), 0.72)  # Keep musical accompaniment lush & full!
+            duck_vol = min(0.32, max(float(options.orig_duck_volume), 0.26) * max(0.75, loudness_scale))
         elif eff_vocal_iso:
-            duck_vol = max(float(options.orig_duck_volume), 0.36)
+            duck_vol = min(0.28, max(float(options.orig_duck_volume), 0.22) * loudness_scale)
         else:
-            duck_vol = float(options.orig_duck_volume)
-        vi_gain = float(options.dub_volume) * (1.06 if any_singing else 1.0)
+            duck_vol = float(options.orig_duck_volume) * loudness_scale
+        vi_gain = float(options.dub_volume) * 1.12
 
         out_wav = job_dir / "mixed_dub.wav"
         block_frames = 60 * SAMPLE_RATE
@@ -799,22 +824,37 @@ async def build_dubbed_audio(
                             raw_b = raw_b[:, :2]
                         if raw_b.shape[0] < cur_len:
                             raw_b = np.vstack([raw_b, np.zeros((cur_len - raw_b.shape[0], 2), dtype=np.float32)])
-                        if eff_vocal_iso:
-                            raw_b = suppress_center_vocals_stereo(raw_b, SAMPLE_RATE)
                     else:
                         raw_b = np.zeros((cur_len, 2), dtype=np.float32)
 
                     gain_b = np.full(cur_len, idle_vol, dtype=np.float32)
+                    speech_carve_mask = np.zeros(cur_len, dtype=np.float32)
+                    has_speech_in_block = False
                     for ds, de in merged_intervals:
                         if de <= pos or ds >= b_end:
                             continue
+                        has_speech_in_block = True
                         ls = max(0, ds - pos)
                         le = min(cur_len, de - pos)
                         gain_b[ls:le] = duck_vol
+                        speech_carve_mask[ls:le] = 1.0
                         if ds >= pos and ls + fade_ramp <= cur_len:
                             gain_b[ls : ls + fade_ramp] = np.linspace(idle_vol, duck_vol, fade_ramp, dtype=np.float32)
+                            speech_carve_mask[ls : ls + fade_ramp] = np.linspace(0.0, 1.0, fade_ramp, dtype=np.float32)
                         if de <= b_end and le - fade_ramp >= 0:
                             gain_b[le - fade_ramp : le] = np.linspace(duck_vol, idle_vol, fade_ramp, dtype=np.float32)
+                            speech_carve_mask[le - fade_ramp : le] = np.linspace(1.0, 0.0, fade_ramp, dtype=np.float32)
+
+                    # Carve original speaker's center vocal band (200Hz-4000Hz) whenever AI voice speaks (or full-time if vocal_isolation=True)
+                    if eff_vocal_iso and np.any(raw_b):
+                        bg_b = suppress_center_vocals_stereo(raw_b, SAMPLE_RATE) * gain_b[:, None]
+                    elif has_speech_in_block and np.any(raw_b):
+                        carved_b = suppress_center_vocals_stereo(raw_b, SAMPLE_RATE)
+                        m2 = speech_carve_mask[:, None]
+                        blended_orig = raw_b * (1.0 - m2) + carved_b * m2
+                        bg_b = blended_orig * gain_b[:, None]
+                    else:
+                        bg_b = raw_b * gain_b[:, None]
 
                     dub_b = np.zeros(cur_len, dtype=np.float32)
                     for cs, ce, cpath in placed_meta:
@@ -834,7 +874,13 @@ async def build_dubbed_audio(
                         if ov_e > ov_s:
                             dub_b[ov_s - pos : ov_e - pos] += clip_arr[ov_s - cs : ov_e - cs]
 
-                    mixed_b = np.clip(raw_b * gain_b[:, None] + dub_b[:, None] * vi_gain, -0.98, 0.98)
+                    mixed_raw = bg_b + dub_b[:, None] * vi_gain
+                    # Soft studio limiter preventing hard digital clipping distortion at 0 dBFS
+                    peak_m = float(np.max(np.abs(mixed_raw))) if mixed_raw.size else 0.0
+                    if peak_m > 0.95:
+                        mixed_b = (np.tanh(mixed_raw * (1.02 / peak_m)) * 0.94).astype(np.float32)
+                    else:
+                        mixed_b = np.clip(mixed_raw, -0.96, 0.96).astype(np.float32)
                     out_sf.write(mixed_b)
                     pos = b_end
         finally:

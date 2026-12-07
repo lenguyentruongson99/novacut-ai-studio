@@ -228,6 +228,9 @@ def _polish_subtitle_text(
     if target_lang in ("zh", "zh-TW", "yue", "ja"):
         t = re.sub(r"\s*([，。！？；：、])\s*", r"\1", t)
 
+    # Collapse accidental immediate repeated 2-6 word phrase stutters in translated output
+    t = re.sub(r"\b(\w+(?:\s+\w+){1,5})(?:,\s*|\s+)\1\b", r"\1", t, flags=re.IGNORECASE)
+
     # Apply Vietnamese contextual spelling & homophone fixes on translated Vietnamese text too
     if target_lang == "vi" and t:
         from .hardsub_ocr import VI_COLLOCATION_FIXES
@@ -752,4 +755,20 @@ def translate_segments(
         for seg, tr in zip(segments, extra_trs):
             seg.extra_translations[extra_lg] = tr
 
-    return segments
+    # Final post-translation anti-repeat merge: never emit two identical consecutive translated subtitles!
+    dedup_out: list[SegmentItem] = []
+    for seg in segments:
+        if dedup_out:
+            prev = dedup_out[-1]
+            p_norm = re.sub(r"[\W_]+", "", (prev.vi_text or "").lower())
+            c_norm = re.sub(r"[\W_]+", "", (seg.vi_text or "").lower())
+            if len(c_norm) >= 10 and p_norm == c_norm and (seg.start - prev.end) <= 1.85:
+                prev.end = round(max(prev.end, seg.end), 3)
+                if len(seg.orig_text) > len(prev.orig_text):
+                    prev.orig_text = seg.orig_text
+                continue
+        dedup_out.append(seg)
+
+    for i, s in enumerate(dedup_out, start=1):
+        s.id = i
+    return dedup_out

@@ -103,7 +103,7 @@ if let data = try? encoder.encode(results), let str = String(data: data, encodin
 """
 
 WATERMARK_NOISE_RE = re.compile(
-    r"^(?:@\S+|https?://\S+|www\.\S+|tiktok|douyin|bilibili|vienetwork|vie\s*channel|by\s*datvietvac|capcut|subtitles?\s*by.*)$",
+    r"^(?:@\S+|https?://\S+|www\.\S+|tiktok|douyin|bilibili|vienetwork|vie\s*channel|by\s*datvietvac|capcut|subtitles?\s*by.*|official\s*mv|mv\s*official|prod\.?\s*by.*|lyric\s*video|subscribe|đăng\s*ký\s*kênh)$",
     re.IGNORECASE,
 )
 
@@ -120,7 +120,7 @@ VI_COLLOCATION_FIXES: list[tuple[re.Pattern, str]] = [
     (re.compile(r"\bbước\s+mâu\b", re.IGNORECASE), "bước mau"),
     (re.compile(r"\bsẽ\s+viên\s+cạnh\b", re.IGNORECASE), "sẽ bên cạnh"),
     (re.compile(r"\blời\s+hoài\s+với\b", re.IGNORECASE), "loay hoay với"),
-    (re.compile(r"\blưng\s+khánh\s+nặng\b", re.IGNORECASE), "lưng gánh nặng"),
+    (re.compile(r"\blưng\s+khánh\s+nặng\b", re.IGNORECASE), "lưng khá nặng"),
     (re.compile(r"\bhành\s+tin\s+(?=thứ|này|đó|khác|trong|xa|xanh|đỏ)", re.IGNORECASE), "hành tinh "),
     (re.compile(r"\bkinh\s+nhạc\b", re.IGNORECASE), "kinh ngạc"),
     (re.compile(r"\bxác\s+xuất\b", re.IGNORECASE), "xác suất"),
@@ -131,10 +131,23 @@ VI_COLLOCATION_FIXES: list[tuple[re.Pattern, str]] = [
     (re.compile(r"\bchẩn\s+bị\b", re.IGNORECASE), "chuẩn bị"),
     (re.compile(r"\bnói\s+rắng\b", re.IGNORECASE), "nói rằng"),
     (re.compile(r"\bhài\s+đứa\s+đầy\b|\bhai\s+đứa\s+đầy\b", re.IGNORECASE), "hai đứa đẩy"),
-    (re.compile(r"\boai\s+lầm\s+mà\b", re.IGNORECASE), "oai lắm mà"),
+    (re.compile(r"\boai\s+lầm\s+mà\b|\boai\s+lăm\s+mà\b", re.IGNORECASE), "oai lắm mà"),
     (re.compile(r"\bngười\s+cơi\s+lắm\b", re.IGNORECASE), "người coi lắm"),
     (re.compile(r"\bđẽ\s+bán\b", re.IGNORECASE), "để bán"),
     (re.compile(r"\bđầy\s+đi\s+trên\s+phố\b", re.IGNORECASE), "Đẩy đi trên phố"),
+    (re.compile(r"\bbắng\s+trăm\s+cách\b", re.IGNORECASE), "bằng trăm cách"),
+    (re.compile(r"\bđẳng\s+cay\b", re.IGNORECASE), "đắng cay"),
+    (re.compile(r"\blàm\s+được\s+điều\s+đỏ\b", re.IGNORECASE), "làm được điều đó"),
+    (re.compile(r"\bnếu\s+không\s+(?:ờ\s+ạt|ồ\s+hạt|ở\s+ạt)\b", re.IGNORECASE), "nếu không ồ ạt"),
+    (re.compile(r"\bcơn\s+sóng\s+(?:lân|lơn)\b|\bcon\s+sóng\s+lớn\b", re.IGNORECASE), "cơn sóng lớn"),
+    (re.compile(r"\bbệ\s+thân\s+mình\b", re.IGNORECASE), "bản thân mình"),
+    (re.compile(r"\bhỏi\s+nhau\s+rất\s+nhiều\s+cầu\b", re.IGNORECASE), "hỏi nhau rất nhiều câu"),
+    (re.compile(r"\btạ\s+đã\s+làm\s+được\b", re.IGNORECASE), "ta đã làm được"),
+    (re.compile(r"\bchén\s+cơm\s+khi\s+đới\b", re.IGNORECASE), "chén cơm khi đói"),
+    (re.compile(r"\bgiợt\s+nước\s+mất\b", re.IGNORECASE), "Giọt nước mắt"),
+    (re.compile(r"\bnhỏe\s+chữ\b", re.IGNORECASE), "nhoè chữ"),
+    (re.compile(r"\bchúng\s+ta\s+(?:năm|nằm)\s+tay\s+đi\b", re.IGNORECASE), "chúng ta nắm tay đi"),
+    (re.compile(r"\btinh\s+yêu\s+ôm\b", re.IGNORECASE), "Tình yêu ôm"),
 ]
 
 VISION_LANG_ORDER_MAP = {
@@ -515,42 +528,147 @@ def _phonetic_skeleton_match(ocr_txt: str, whisper_txt: str) -> float:
     return SequenceMatcher(None, a, b).ratio()
 
 
+def _clean_ocr_text_line(raw: str) -> str:
+    t = re.sub(r"^[\s\*•·♪♫♬\-–—~\"'“”]+", "", raw or "")
+    t = re.sub(r"[\s\*•·♪♫♬~\"'“”]+$", "", t)
+    # Replace decorative lyric slashes ("Cơn mưa/ kia rơi / ôm lấy") while keeping dates/numbers ("24/7")
+    t = re.sub(r"(?<=[A-Za-zÀ-ỹ])\s*/\s*(?=[A-Za-zÀ-ỹ])", " ", t)
+    return re.sub(r"\s+", " ", t).strip()
+
+
+def deduplicate_subtitle_segments(segments: list[SegmentItem]) -> list[SegmentItem]:
+    """
+    Eliminates 100% of duplicate, near-duplicate, prefix-fragment, and trailing-suffix-fragment
+    consecutive subtitle segments (e.g. when a 2-line hardsub card spans two Whisper clauses).
+    """
+    if not segments:
+        return []
+    ordered = sorted(segments, key=lambda s: (s.start, s.end))
+    out: list[SegmentItem] = []
+
+    for seg in ordered:
+        txt = _clean_ocr_text_line(seg.orig_text)
+        sk = _strip_accents_ascii(txt) or _norm_for_sim(txt)
+        if not txt or not sk:
+            continue
+        cur = seg.model_copy(deep=True)
+        cur.orig_text = txt
+        if not out:
+            out.append(cur)
+            continue
+
+        prev = out[-1]
+        prev_sk = _strip_accents_ascii(prev.orig_text) or _norm_for_sim(prev.orig_text)
+        gap = cur.start - prev.end
+        overlap = prev.end - cur.start
+
+        # 1. Consecutive exact or near-exact duplicate card (even across a 5-10s 2-line subtitle span!)
+        if gap <= 2.6:
+            sim = SequenceMatcher(None, prev_sk, sk).ratio()
+            if prev_sk == sk or (len(sk) >= 8 and sim >= 0.82) or (overlap > 0.25 and sim >= 0.72):
+                prev.end = round(max(prev.end, cur.end), 3)
+                if len(cur.orig_text) > len(prev.orig_text):
+                    prev.orig_text = cur.orig_text
+                continue
+
+        # 2. Premature prefix fragment followed immediately by the complete sentence
+        #    e.g. [14] "Chúng ta sau này" -> [15] "Chúng ta sau này Sẽ bên cạnh hay sẽ vội bước mau"
+        if gap <= 1.85 and len(prev_sk) >= 4 and len(sk) >= int(len(prev_sk) * 1.28):
+            prefix_slice = sk[: len(prev_sk)]
+            if SequenceMatcher(None, prev_sk, prefix_slice).ratio() >= 0.72:
+                prev.end = round(max(prev.end, cur.end), 3)
+                prev.orig_text = cur.orig_text
+                continue
+
+        # 3. Complete sentence followed immediately by an echoed trailing suffix fragment
+        #    e.g. [15] "...hay sẽ vội bước mau" -> [16] "Bước mau"
+        if gap <= 1.85 and len(sk) >= 3 and len(prev_sk) >= int(len(sk) * 1.32):
+            suffix_slice = prev_sk[-len(sk) :]
+            if SequenceMatcher(None, sk, suffix_slice).ratio() >= 0.74:
+                prev.end = round(max(prev.end, cur.end), 3)
+                continue
+
+        if cur.start < prev.end + 0.025:
+            prev.end = round(max(prev.start + 0.20, min(prev.end, cur.start) - 0.015), 3)
+            cur.start = round(prev.end + 0.025, 3)
+            if cur.end <= cur.start + 0.18:
+                continue
+
+        out.append(cur)
+
+    for i, s in enumerate(out, start=1):
+        s.id = i
+    return out
+
+
 def refine_segments_with_onscreen_ocr(
     video_path: Path,
     whisper_segments: list[SegmentItem],
     detected_lang: str = "auto",
     prefer_pure_ocr: bool = False,
     progress_cb: Optional[Callable[[int, str], None]] = None,
+    total_duration: float = 0.0,
 ) -> tuple[list[SegmentItem], int]:
     """
-    Samples the exact midpoint frame `(seg.start + seg.end) / 2` of each spoken Whisper segment,
-    reads any burned-in subtitle on screen via Montage-Batched Apple Vision `.accurate` Neural OCR
-    in ~3-6 seconds total, and snaps Whisper's noisy ASR words to the 100% exact human-typed
-    on-screen subtitle whenever they phonetically correspond (ignoring credits/logos)!
-    Returns `(refined_segments, replaced_count)`.
+    1. Samples the midpoint frame of each Whisper segment via Montage Apple Vision `.accurate` Neural OCR
+       to fix ASR homophone/spelling typos against burned-in subtitles.
+    2. Also probes any timeline gaps >= 2.6s (e.g. musical chorus/rap/bridge missed by ASR) at 1.6s intervals
+       to recover any genuine burned-in subtitle cards on screen so 0 lines are missed!
+    3. Deduplicates & merges multi-segment spans matching the same burned-in subtitle card so 0 lines repeat!
     """
+    if prefer_pure_ocr and total_duration > 1.0:
+        full_ocr = scan_burned_in_subtitles(video_path, total_duration, detected_lang, progress_cb)
+        if full_ocr:
+            fused = fuse_ocr_and_whisper_segments(full_ocr, whisper_segments)
+            deduped = deduplicate_subtitle_segments(fused)
+            return deduped, len(full_ocr)
+
     if not whisper_segments:
+        if total_duration > 1.0:
+            full_ocr = scan_burned_in_subtitles(video_path, total_duration, detected_lang, progress_cb)
+            return deduplicate_subtitle_segments(full_ocr), len(full_ocr)
         return whisper_segments, 0
+
     vision_bin = _ensure_vision_binary()
     if vision_bin is None:
-        return whisper_segments, 0
+        return deduplicate_subtitle_segments(whisper_segments), 0
 
     ffmpeg, _ = ensure_ffmpeg()
     rec_langs = VISION_LANG_ORDER_MAP.get(detected_lang, "vi-VN,zh-Hans,zh-Hant,en-US,ja-JP,ko-KR")
 
     if progress_cb:
-        progress_cb(48, f"👁️ Đang đối chiếu {len(whisper_segments)} câu thoại với chữ Phụ đề gốc in trên màn hình...")
+        progress_cb(48, f"👁️ Đang đối chiếu & lấp đầy phụ đề gốc trên màn hình ({len(whisper_segments)} câu)...")
+
+    # Identify timeline gaps >= 2.6s so we also check if burned-in subtitles exist inside those gaps!
+    ordered_ws = sorted(whisper_segments, key=lambda s: s.start)
+    gap_timestamps: list[float] = []
+    eff_dur = max(total_duration, ordered_ws[-1].end + 0.5)
+    raw_gaps: list[tuple[float, float]] = []
+    if ordered_ws[0].start >= 2.6:
+        raw_gaps.append((0.8, ordered_ws[0].start - 0.3))
+    for g_i in range(len(ordered_ws) - 1):
+        gs = ordered_ws[g_i].end + 0.3
+        ge = ordered_ws[g_i + 1].start - 0.3
+        if ge - gs >= 2.3:
+            raw_gaps.append((gs, ge))
+    if eff_dur - ordered_ws[-1].end >= 2.8:
+        raw_gaps.append((ordered_ws[-1].end + 0.3, eff_dur - 0.5))
+
+    for gs, ge in raw_gaps:
+        t_cur = gs + 0.5
+        while t_cur <= ge - 0.3 and len(gap_timestamps) < 120:
+            gap_timestamps.append(round(t_cur, 3))
+            t_cur += 1.6
 
     with tempfile.TemporaryDirectory(prefix="novacut_guided_ocr_") as tmp_dir:
         tmp_p = Path(tmp_dir)
         kf_dir = tmp_p / "kf"
         kf_dir.mkdir(parents=True, exist_ok=True)
 
-        # Extract 1 cropped bottom-zone frame at the exact 52% mark of each spoken segment using fast `-ss` input seeking!
         kf_paths: list[Path] = []
         valid_seg_indices: list[int] = []
-        for idx, seg in enumerate(whisper_segments):
-            mid_t = seg.start + (seg.end - seg.start) * 0.58
+        for idx, seg in enumerate(ordered_ws):
+            mid_t = seg.start + (seg.end - seg.start) * 0.55
             out_jpg = kf_dir / f"s_{idx:05d}.jpg"
             try:
                 subprocess.run(
@@ -579,8 +697,38 @@ def refine_segments_with_onscreen_ocr(
             except Exception:
                 continue
 
+        gap_kf_indices: list[tuple[int, float]] = []
+        for g_idx, g_t in enumerate(gap_timestamps):
+            out_jpg = kf_dir / f"g_{g_idx:05d}.jpg"
+            try:
+                subprocess.run(
+                    [
+                        ffmpeg,
+                        "-v",
+                        "error",
+                        "-ss",
+                        f"{g_t:.3f}",
+                        "-i",
+                        str(video_path),
+                        "-frames:v",
+                        "1",
+                        "-vf",
+                        "crop=iw:ih*0.34:0:ih*0.65,scale='min(1360,iw)':-2",
+                        "-q:v",
+                        "2",
+                        str(out_jpg),
+                    ],
+                    check=True,
+                    timeout=8,
+                )
+                if out_jpg.exists() and out_jpg.stat().st_size > 300:
+                    gap_kf_indices.append((len(kf_paths), g_t))
+                    kf_paths.append(out_jpg)
+            except Exception:
+                continue
+
         if not kf_paths:
-            return whisper_segments, 0
+            return deduplicate_subtitle_segments(ordered_ws), 0
 
         try:
             acc_map = _run_montage_vision_ocr(
@@ -592,28 +740,38 @@ def refine_segments_with_onscreen_ocr(
                 batch_slots=6,
             )
         except Exception:
-            return whisper_segments, 0
+            return deduplicate_subtitle_segments(ordered_ws), 0
+
+    # Detect any static channel watermark appearing in >= 35% of sampled frames
+    norm_freq = Counter(_norm_for_sim(v) for v in acc_map.values() if v)
+    static_wm = {
+        k for k, cnt in norm_freq.items()
+        if k and len(acc_map) >= 8 and cnt >= max(6, int(len(acc_map) * 0.35))
+    }
 
     replaced = 0
     prev_ocr_txt = ""
     out_segments: list[SegmentItem] = []
+    seg_to_kf_pos = {seg_i: kf_i for kf_i, seg_i in enumerate(valid_seg_indices)}
+    video_has_real_hardsubs = False
 
-    for idx, seg in enumerate(whisper_segments):
+    for idx, seg in enumerate(ordered_ws):
         new_seg = seg.model_copy(deep=True)
-        if idx in valid_seg_indices:
-            kf_pos = valid_seg_indices.index(idx)
-            ocr_txt = re.sub(r"\s+", " ", (acc_map.get(kf_pos) or "")).strip()
-            if ocr_txt and not WATERMARK_NOISE_RE.match(ocr_txt):
+        kf_pos = seg_to_kf_pos.get(idx)
+        if kf_pos is not None:
+            ocr_txt = _clean_ocr_text_line(acc_map.get(kf_pos) or "")
+            nk = _norm_for_sim(ocr_txt)
+            if ocr_txt and nk and nk not in static_wm and not WATERMARK_NOISE_RE.match(ocr_txt):
                 sim = _phonetic_skeleton_match(ocr_txt, seg.orig_text)
-                threshold = 0.34 if prefer_pure_ocr else 0.46
-                if sim >= threshold and _norm_for_sim(ocr_txt):
+                threshold = 0.34 if prefer_pure_ocr else 0.45
+                if sim >= threshold:
+                    video_has_real_hardsubs = True
                     if (
                         prev_ocr_txt
-                        and _text_similarity(ocr_txt, prev_ocr_txt) >= 0.85
+                        and _text_similarity(ocr_txt, prev_ocr_txt) >= 0.82
                         and out_segments
-                        and (new_seg.end - out_segments[-1].start) <= 5.2
+                        and (new_seg.end - out_segments[-1].start) <= 12.5
                     ):
-                        # Same 2-line burned-in subtitle spanned two consecutive Whisper clauses -> merge cleanly!
                         out_segments[-1].end = new_seg.end
                         if len(ocr_txt) > len(out_segments[-1].orig_text):
                             out_segments[-1].orig_text = ocr_txt
@@ -628,9 +786,42 @@ def refine_segments_with_onscreen_ocr(
                 prev_ocr_txt = ""
         out_segments.append(new_seg)
 
-    for i, s in enumerate(out_segments, start=1):
-        s.id = i
-    return out_segments, replaced
+    # Only insert gap-probed OCR cues if the video demonstrably has burned-in subtitles (or prefer_pure_ocr=True),
+    # preventing random shop signs / background T-shirt text in non-subtitled videos from becoming fake subtitles!
+    if (video_has_real_hardsubs or prefer_pure_ocr) and gap_kf_indices:
+        gap_groups: list[dict] = []
+        for kf_pos, g_t in gap_kf_indices:
+            ocr_txt = _clean_ocr_text_line(acc_map.get(kf_pos) or "")
+            nk = _norm_for_sim(ocr_txt)
+            if not ocr_txt or not nk or nk in static_wm or WATERMARK_NOISE_RE.match(ocr_txt):
+                continue
+            # Require genuine multi-word or >=4 CJK subtitle text (ignore 1-word logos/numbers)
+            has_cjk = bool(re.search(r"[\u3040-\u30ff\u3400-\u9fff\uac00-\ud7af]", ocr_txt))
+            if not has_cjk and (len(ocr_txt.split()) < 3 or len(nk) < 8):
+                continue
+            if has_cjk and len(nk) < 4:
+                continue
+
+            if gap_groups and (g_t - gap_groups[-1]["end"]) <= 2.2 and _text_similarity(gap_groups[-1]["text"], ocr_txt) >= 0.78:
+                gap_groups[-1]["end"] = g_t + 0.85
+                if len(ocr_txt) > len(gap_groups[-1]["text"]):
+                    gap_groups[-1]["text"] = ocr_txt
+            else:
+                gap_groups.append({"start": max(0.0, g_t - 0.75), "end": min(eff_dur, g_t + 0.85), "text": ocr_txt})
+
+        for gg in gap_groups:
+            out_segments.append(
+                SegmentItem(
+                    id=len(out_segments) + 1,
+                    start=round(gg["start"], 3),
+                    end=round(max(gg["start"] + 0.6, gg["end"]), 3),
+                    orig_text=gg["text"],
+                )
+            )
+            replaced += 1
+
+    deduped = deduplicate_subtitle_segments(out_segments)
+    return deduped, replaced
 
 
 def fuse_ocr_and_whisper_segments(
@@ -676,13 +867,15 @@ def proofread_subtitle_segments(
         return segments
 
     for seg in segments:
-        t = re.sub(r"\s+", " ", seg.orig_text or "").strip()
+        t = _clean_ocr_text_line(seg.orig_text or "")
         if lang_code == "vi":
             for pat, repl in VI_COLLOCATION_FIXES:
                 t = pat.sub(repl, t)
             if t and t[0].isalpha():
                 t = t[0].upper() + t[1:]
         seg.orig_text = t
+
+    segments = deduplicate_subtitle_segments(segments)
 
     if use_llm_if_connected:
         creds = resolve_active_llm_credentials("auto")

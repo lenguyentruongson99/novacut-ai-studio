@@ -14,6 +14,7 @@ from .downloader import download_video_from_url
 from .dubber import build_dubbed_audio
 from .hardsub_ocr import (
     _parse_srt_content,
+    deduplicate_subtitle_segments,
     extract_embedded_subtitle_stream,
     proofread_subtitle_segments,
     refine_segments_with_onscreen_ocr,
@@ -126,6 +127,7 @@ class JobManager:
                 if job.status in ("queued", "running"):
                     job.status = "failed"
                     job.error = "Tiến trình bị gián đoạn do máy chủ khởi động lại."
+                    self._save_state(job)
                 self.jobs[job.job_id] = job
             except Exception:
                 continue
@@ -315,8 +317,8 @@ class JobManager:
             )
             job.detected_language = detected_lang
 
-            # Layer 3: Apple Vision On-Screen Hardsub Verification (fixes ASR typos using burned-in subtitles on video!)
-            if segments and job.options.ocr_hardsub_mode != "whisper_only":
+            # Layer 3: Apple Vision On-Screen Hardsub Verification + Gap Hardsub Recovery (even if segments == []!)
+            if job.options.ocr_hardsub_mode != "whisper_only":
                 def _ocr_prog(pct: int, msg: str) -> None:
                     self._update(job_id, step="transcribe", progress=48 + int(pct * 0.06), message=msg)
 
@@ -327,13 +329,14 @@ class JobManager:
                     job.detected_language,
                     job.options.ocr_hardsub_mode == "prefer_ocr",
                     _ocr_prog,
+                    job.duration,
                 )
                 if rep_cnt > 0:
                     self._update(
                         job_id,
                         step="transcribe",
                         progress=54,
-                        message=f"👁️ Đã đối chiếu & chuẩn hoá {rep_cnt} câu theo đúng Phụ đề gốc trên hình!",
+                        message=f"👁️ Đã đối chiếu & bổ sung {rep_cnt} câu theo đúng Phụ đề gốc trên hình!",
                     )
 
         if segments:
@@ -343,6 +346,7 @@ class JobManager:
                 job.detected_language or "auto",
                 True,
             )
+            segments = deduplicate_subtitle_segments(segments)
 
         if not segments:
             raise RuntimeError("Không phát hiện lời thoại nào trong video để dịch.")

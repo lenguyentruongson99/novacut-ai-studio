@@ -68,7 +68,7 @@ class JobOptions(BaseModel):
 
     # Dubbing, Expressive Prosody, Singing Mode, Multi-Speaker & Vocal Isolation options
     tts_engine: Literal["expressive_neural", "gemini_tts", "openai_tts"] = "expressive_neural"
-    singing_mode: Literal["auto", "always_sing", "speech_only"] = "auto"
+    singing_mode: Literal["auto", "always_sing", "speech_only"] = "speech_only"
     emotion_style: Literal[
         "auto_expressive",
         "storytelling_warm",

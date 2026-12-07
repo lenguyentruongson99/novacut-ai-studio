@@ -22,13 +22,14 @@ try:
     _SINGING_VOCAL_BOARD: Optional[Pedalboard] = Pedalboard(
         [
             HighpassFilter(cutoff_frequency_hz=85.0),
-            PeakFilter(cutoff_frequency_hz=210.0, gain_db=1.6, q=0.85),
-            PeakFilter(cutoff_frequency_hz=3300.0, gain_db=1.8, q=1.0),
-            HighShelfFilter(cutoff_frequency_hz=6200.0, gain_db=2.0),
-            Chorus(rate_hz=1.05, depth=0.11, centre_delay_ms=7.0, feedback=0.0, mix=0.11),
-            Reverb(room_size=0.34, damping=0.56, wet_level=0.16, dry_level=0.88, width=0.8),
-            Compressor(threshold_db=-17.5, ratio=2.6, attack_ms=6.0, release_ms=110.0),
-            Gain(gain_db=1.8),
+            PeakFilter(cutoff_frequency_hz=200.0, gain_db=1.4, q=0.9),
+            PeakFilter(cutoff_frequency_hz=280.0, gain_db=-1.8, q=1.25),
+            PeakFilter(cutoff_frequency_hz=3100.0, gain_db=2.5, q=0.95),
+            HighShelfFilter(cutoff_frequency_hz=5600.0, gain_db=1.8),
+            Chorus(rate_hz=1.0, depth=0.08, centre_delay_ms=6.5, feedback=0.0, mix=0.05),
+            Reverb(room_size=0.26, damping=0.62, wet_level=0.08, dry_level=0.94, width=0.75),
+            Compressor(threshold_db=-17.5, ratio=2.6, attack_ms=6.0, release_ms=100.0),
+            Gain(gain_db=2.1),
             Limiter(threshold_db=-0.6),
         ]
     )
@@ -241,7 +242,7 @@ def synthesize_singing_vocal_from_tts(
             stretch_factor=stretch_ratio,
             pitch_shift_in_semitones=0.0,
             high_quality=True,
-            transient_mode="smooth",
+            transient_mode="crisp",
             retain_phase_continuity=True,
             preserve_formants=True,
         ).reshape(-1)
