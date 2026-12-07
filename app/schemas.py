@@ -53,23 +53,32 @@ class JobOptions(BaseModel):
     source_lang: str = "auto"
     target_lang: str = "vi"
     extra_sub_langs: list[str] = Field(default_factory=list)
-    whisper_model: str = "small"
+    whisper_model: str = "large-v3-turbo"
     prefer_bilibili_cc: bool = True
+    ocr_hardsub_mode: Literal["auto", "prefer_ocr", "whisper_only"] = "auto"
 
     # Translation options
     translation_engine: TranslationEngine = "auto"
     api_key: Optional[str] = None
     api_model: Optional[str] = None
     api_base_url: Optional[str] = None
-    translation_style: str = "Tự nhiên, gần gũi, trôi chảy để lồng tiếng và làm phụ đề"
+    translation_style: str = "Tự nhiên, truyền cảm, đúng ngữ cảnh người nói để lồng tiếng và làm phụ đề"
     custom_glossary: str = ""
 
-    # Dubbing, Multi-Speaker & Vocal Isolation options
+    # Dubbing, Expressive Prosody, Multi-Speaker & Vocal Isolation options
+    tts_engine: Literal["expressive_neural", "gemini_tts", "openai_tts"] = "expressive_neural"
+    emotion_style: Literal[
+        "auto_expressive",
+        "storytelling_warm",
+        "energetic_viral",
+        "dramatic_cinema",
+        "calm_documentary",
+    ] = "auto_expressive"
     voice_id: str = "vi-VN-HoaiMyNeural"
     voice_mode: VoiceModeType = "single"
     vocal_isolation: bool = False  # DSP Mid-Side vocal suppression to keep BGM/SFX clean
-    base_speech_rate: int = Field(default=5, ge=-25, le=40)
-    max_auto_speed: float = Field(default=1.42, ge=1.0, le=1.85)
+    base_speech_rate: int = Field(default=0, ge=-25, le=40)
+    max_auto_speed: float = Field(default=1.24, ge=1.0, le=1.85)
     orig_duck_volume: float = Field(default=0.14, ge=0.0, le=1.0)
     orig_idle_volume: float = Field(default=0.90, ge=0.0, le=1.2)
     dub_volume: float = Field(default=1.10, ge=0.5, le=2.0)

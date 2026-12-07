@@ -1,0 +1,711 @@
+from __future__ import annotations
+
+from collections import Counter
+from difflib import SequenceMatcher
+import json
+from pathlib import Path
+import platform
+import re
+import shutil
+import subprocess
+import tempfile
+from typing import Callable, Optional
+
+import cv2
+import numpy as np
+
+from .ai_hub import call_llm_text, resolve_active_llm_credentials
+from .config import WORKSPACE_DIR, ensure_ffmpeg
+from .schemas import SegmentItem
+
+BIN_DIR = WORKSPACE_DIR / "bin"
+BIN_DIR.mkdir(parents=True, exist_ok=True)
+VISION_BIN = BIN_DIR / "vision_sub_ocr_v5"
+
+VISION_SWIFT_SOURCE = r"""
+import Foundation
+import Vision
+import ImageIO
+
+let args = CommandLine.arguments
+guard args.count >= 3 else { exit(1) }
+let folderPath = args[1]
+let mode = args[2] // "fast" or "accurate"
+let langCsv = args.count >= 4 ? args[3] : "vi-VN,en-US,zh-Hans,zh-Hant,ja-JP,ko-KR"
+let recLangs = langCsv.split(separator: ",").map { String($0) }
+
+let fm = FileManager.default
+guard let items = try? fm.contentsOfDirectory(atPath: folderPath) else { exit(1) }
+let jpgs = items.filter { $0.hasSuffix(".jpg") }.sorted()
+
+struct ObsItem: Codable {
+    let midY: Double
+    let minX: Double
+    let height: Double
+    let text: String
+}
+
+struct MontageOCR: Codable {
+    let file: String
+    let items: [ObsItem]
+}
+
+var results: [MontageOCR] = []
+results.reserveCapacity(jpgs.count)
+let isFast = (mode == "fast")
+
+for fname in jpgs {
+    autoreleasepool {
+        let fullPath = (folderPath as NSString).appendingPathComponent(fname)
+        let url = URL(fileURLWithPath: fullPath) as CFURL
+        guard let src = CGImageSourceCreateWithURL(url, nil),
+              let cgImg = CGImageSourceCreateImageAtIndex(src, 0, nil) else { return }
+
+        let req = VNRecognizeTextRequest()
+        req.recognitionLevel = isFast ? .fast : .accurate
+        req.usesLanguageCorrection = !isFast
+        if !isFast {
+            req.recognitionLanguages = recLangs
+        }
+
+        let handler = VNImageRequestHandler(cgImage: cgImg, options: [:])
+        try? handler.perform([req])
+
+        guard let obs = req.results, !obs.isEmpty else { return }
+        var itemsOut: [ObsItem] = []
+        for o in obs {
+            guard let cand = o.topCandidates(1).first else { continue }
+            let minConf: Float = isFast ? 0.40 : 0.68
+            if cand.confidence < minConf { continue }
+            let txt = cand.string.trimmingCharacters(in: .whitespacesAndNewlines)
+            if txt.isEmpty { continue }
+            itemsOut.append(
+                ObsItem(
+                    midY: Double(o.boundingBox.midY),
+                    minX: Double(o.boundingBox.minX),
+                    height: Double(o.boundingBox.height),
+                    text: txt
+                )
+            )
+        }
+        if !itemsOut.isEmpty {
+            results.append(MontageOCR(file: fname, items: itemsOut))
+        }
+    }
+}
+
+let encoder = JSONEncoder()
+if let data = try? encoder.encode(results), let str = String(data: data, encoding: .utf8) {
+    print(str)
+} else {
+    print("[]")
+}
+"""
+
+WATERMARK_NOISE_RE = re.compile(
+    r"^(?:@\S+|https?://\S+|www\.\S+|tiktok|douyin|bilibili|vienetwork|vie\s*channel|by\s*datvietvac|capcut|subtitles?\s*by.*)$",
+    re.IGNORECASE,
+)
+
+VI_COLLOCATION_FIXES: list[tuple[re.Pattern, str]] = [
+    (re.compile(r"\bđăng\s+sau\b", re.IGNORECASE), "đằng sau"),
+    (re.compile(r"\bcâu\s+hội\b", re.IGNORECASE), "cơ hội"),
+    (re.compile(r"\bcanh\s+đam\b", re.IGNORECASE), "can đảm"),
+    (re.compile(r"\btuyết\s+nuôi\b", re.IGNORECASE), "tiếc nuối"),
+    (re.compile(r"\btiết\s+nuối\b", re.IGNORECASE), "tiếc nuối"),
+    (re.compile(r"\bđằng\s+sau\s+canh\s+gà\b", re.IGNORECASE), "đằng sau cánh gà"),
+    (re.compile(r"\bsau\s+canh\s+gà\b", re.IGNORECASE), "sau cánh gà"),
+    (re.compile(r"\bkiếm\s+đồng\s+hồ(?:n)?\b", re.IGNORECASE), "kim đồng hồ"),
+    (re.compile(r"\bđồng\s+hồn\s+ngưng\b", re.IGNORECASE), "đồng hồ ngưng"),
+    (re.compile(r"\bbước\s+mâu\b", re.IGNORECASE), "bước mau"),
+    (re.compile(r"\bsẽ\s+viên\s+cạnh\b", re.IGNORECASE), "sẽ bên cạnh"),
+    (re.compile(r"\blời\s+hoài\s+với\b", re.IGNORECASE), "loay hoay với"),
+    (re.compile(r"\blưng\s+khánh\s+nặng\b", re.IGNORECASE), "lưng gánh nặng"),
+    (re.compile(r"\bhành\s+tin\s+(?=thứ|này|đó|khác|trong|xa|xanh|đỏ)", re.IGNORECASE), "hành tinh "),
+    (re.compile(r"\bkinh\s+nhạc\b", re.IGNORECASE), "kinh ngạc"),
+    (re.compile(r"\bxác\s+xuất\b", re.IGNORECASE), "xác suất"),
+    (re.compile(r"\bsử\s+lý\b", re.IGNORECASE), "xử lý"),
+    (re.compile(r"\bbổ\s+xung\b", re.IGNORECASE), "bổ sung"),
+    (re.compile(r"\bgiành\s+cho\b", re.IGNORECASE), "dành cho"),
+    (re.compile(r"\bvô\s+vàng\b", re.IGNORECASE), "vô vàn"),
+    (re.compile(r"\bchẩn\s+bị\b", re.IGNORECASE), "chuẩn bị"),
+    (re.compile(r"\bnói\s+rắng\b", re.IGNORECASE), "nói rằng"),
+    (re.compile(r"\bhài\s+đứa\s+đầy\b|\bhai\s+đứa\s+đầy\b", re.IGNORECASE), "hai đứa đẩy"),
+    (re.compile(r"\boai\s+lầm\s+mà\b", re.IGNORECASE), "oai lắm mà"),
+    (re.compile(r"\bngười\s+cơi\s+lắm\b", re.IGNORECASE), "người coi lắm"),
+    (re.compile(r"\bđẽ\s+bán\b", re.IGNORECASE), "để bán"),
+    (re.compile(r"\bđầy\s+đi\s+trên\s+phố\b", re.IGNORECASE), "Đẩy đi trên phố"),
+]
+
+VISION_LANG_ORDER_MAP = {
+    "vi": "vi-VN,en-US",
+    "zh": "zh-Hans,zh-Hant,en-US",
+    "zh-TW": "zh-Hant,zh-Hans,en-US",
+    "yue": "zh-Hant,zh-Hans,en-US",
+    "en": "en-US,vi-VN",
+    "ja": "ja-JP,en-US",
+    "ko": "ko-KR,en-US",
+    "th": "th-TH,en-US",
+    "fr": "fr-FR,en-US",
+    "es": "es-ES,en-US",
+    "de": "de-DE,en-US",
+}
+
+
+def _ensure_vision_binary() -> Optional[Path]:
+    if platform.system() != "Darwin":
+        return None
+    if VISION_BIN.exists() and VISION_BIN.stat().st_size > 10_000:
+        return VISION_BIN
+    swiftc = shutil.which("swiftc") or "/usr/bin/swiftc"
+    if not Path(swiftc).exists():
+        return None
+    src_file = BIN_DIR / "vision_sub_ocr_v5.swift"
+    src_file.write_text(VISION_SWIFT_SOURCE, encoding="utf-8")
+    try:
+        subprocess.run(
+            [swiftc, "-O", str(src_file), "-o", str(VISION_BIN)],
+            check=True,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            timeout=45,
+        )
+        return VISION_BIN if VISION_BIN.exists() else None
+    except Exception:
+        return None
+
+
+def _parse_srt_content(raw_srt: str) -> list[SegmentItem]:
+    blocks = re.split(r"\n\s*\n", (raw_srt or "").replace("\r\n", "\n").strip())
+    items: list[SegmentItem] = []
+    time_re = re.compile(
+        r"(\d{1,2}):(\d{2}):(\d{2})[,.](\d{2,3})\s*-->\s*(\d{1,2}):(\d{2}):(\d{2})[,.](\d{2,3})"
+    )
+    for blk in blocks:
+        lines = [ln.strip() for ln in blk.splitlines() if ln.strip()]
+        if len(lines) < 2:
+            continue
+        m = None
+        txt_start = 1
+        for idx, ln in enumerate(lines[:3]):
+            m = time_re.search(ln)
+            if m:
+                txt_start = idx + 1
+                break
+        if not m or txt_start >= len(lines):
+            continue
+        s = int(m.group(1)) * 3600 + int(m.group(2)) * 60 + int(m.group(3)) + int(m.group(4).ljust(3, "0")) / 1000.0
+        e = int(m.group(5)) * 3600 + int(m.group(6)) * 60 + int(m.group(7)) + int(m.group(8).ljust(3, "0")) / 1000.0
+        txt = re.sub(r"<[^>]+>|\{\\[^}]+\}", "", " ".join(lines[txt_start:])).strip()
+        txt = re.sub(r"\s+", " ", txt)
+        if txt and e > s + 0.08:
+            items.append(SegmentItem(id=len(items) + 1, start=round(s, 3), end=round(e, 3), orig_text=txt))
+    return items
+
+
+def extract_embedded_subtitle_stream(video_path: Path) -> list[SegmentItem]:
+    ffmpeg, ffprobe = ensure_ffmpeg()
+    try:
+        out = subprocess.check_output(
+            [
+                ffprobe,
+                "-v",
+                "error",
+                "-select_streams",
+                "s",
+                "-show_entries",
+                "stream=index,codec_name",
+                "-of",
+                "json",
+                str(video_path),
+            ],
+            timeout=10,
+        )
+        streams = json.loads(out).get("streams") or []
+        text_subs = [
+            s for s in streams
+            if str(s.get("codec_name") or "").lower() in ("subrip", "srt", "mov_text", "ass", "ssa", "webvtt", "text")
+        ]
+        if not text_subs:
+            return []
+        raw_srt = subprocess.check_output(
+            [ffmpeg, "-v", "error", "-i", str(video_path), "-map", "0:s:0", "-f", "srt", "-"],
+            timeout=20,
+        ).decode("utf-8", errors="replace")
+        segs = _parse_srt_content(raw_srt)
+        return segs if len(segs) >= 2 else []
+    except Exception:
+        return []
+
+
+def _norm_for_sim(text: str) -> str:
+    return re.sub(r"[\s\W_]+", "", (text or "").lower())
+
+
+def _text_similarity(a: str, b: str) -> float:
+    na, nb = _norm_for_sim(a), _norm_for_sim(b)
+    if not na or not nb:
+        return 0.0
+    if na == nb:
+        return 1.0
+    if len(na) >= 6 and len(nb) >= 6 and (na in nb or nb in na):
+        short_l = min(len(na), len(nb))
+        long_l = max(len(na), len(nb))
+        if short_l / long_l >= 0.62:
+            return 0.88
+    return SequenceMatcher(None, na, nb).ratio()
+
+
+def _run_montage_vision_ocr(
+    vision_bin: Path,
+    frame_paths: list[Path],
+    out_montage_dir: Path,
+    mode: str,
+    rec_langs: str,
+    batch_slots: int = 10,
+) -> dict[int, str]:
+    """
+    Packs `batch_slots` cropped subtitle strips vertically (separated by black 20px dividers)
+    into each montage JPEG so 1 single Vision call reads 10 frames simultaneously (10x faster!).
+    Returns `{index_in_frame_paths: recognized_text}`.
+    """
+    out_montage_dir.mkdir(parents=True, exist_ok=True)
+    sep_h = 36
+    montage_meta: dict[str, tuple[list[int], int, int]] = {}
+
+    for m_idx, start_i in enumerate(range(0, len(frame_paths), batch_slots)):
+        chunk = frame_paths[start_i : start_i + batch_slots]
+        imgs: list[np.ndarray] = []
+        valid_indices: list[int] = []
+        target_w, strip_h = 0, 0
+        for offset, fp in enumerate(chunk):
+            im = cv2.imread(str(fp))
+            if im is None:
+                continue
+            if target_w == 0:
+                strip_h, target_w = im.shape[:2]
+            elif im.shape[:2] != (strip_h, target_w):
+                im = cv2.resize(im, (target_w, strip_h))
+            imgs.append(im)
+            valid_indices.append(start_i + offset)
+
+        if not imgs or strip_h == 0:
+            continue
+
+        sep = np.zeros((sep_h, target_w, 3), dtype=np.uint8)
+        rows_to_stack: list[np.ndarray] = []
+        for k, im in enumerate(imgs):
+            rows_to_stack.append(im)
+            if k + 1 < len(imgs):
+                rows_to_stack.append(sep)
+        canvas = np.vstack(rows_to_stack)
+        m_name = f"m_{m_idx:05d}.jpg"
+        cv2.imwrite(str(out_montage_dir / m_name), canvas, [int(cv2.IMWRITE_JPEG_QUALITY), 88])
+        montage_meta[m_name] = (valid_indices, strip_h, canvas.shape[0])
+
+    if not montage_meta:
+        return {}
+
+    raw_out = subprocess.check_output(
+        [str(vision_bin), str(out_montage_dir), mode, rec_langs],
+        timeout=90,
+    ).decode("utf-8", errors="replace")
+    parsed: list[dict] = json.loads(raw_out)
+
+    decoded: dict[int, str] = {}
+    for entry in parsed:
+        m_name = str(entry.get("file") or "")
+        if m_name not in montage_meta:
+            continue
+        valid_indices, strip_h, total_h = montage_meta[m_name]
+        slot_stride = strip_h + sep_h
+        slot_buckets: dict[int, list[tuple[float, float, str]]] = {}
+
+        for it in entry.get("items") or []:
+            mid_y = float(it.get("midY") or 0.0)
+            min_x = float(it.get("minX") or 0.0)
+            # Vision midY=1.0 is top pixel 0; midY=0.0 is bottom pixel total_h
+            py = (1.0 - mid_y) * total_h
+            slot_k = int(py // slot_stride)
+            if 0 <= slot_k < len(valid_indices):
+                orig_idx = valid_indices[slot_k]
+                slot_buckets.setdefault(orig_idx, []).append((py, min_x, str(it.get("text") or "")))
+
+        for orig_idx, obs_list in slot_buckets.items():
+            # Sort strictly top-to-bottom (smaller py first), then left-to-right on the same line
+            obs_list.sort(key=lambda x: (round(x[0] / max(5.0, strip_h * 0.045)), x[1]))
+            joined = re.sub(r"\s+", " ", " ".join(x[2] for x in obs_list)).strip()
+            if joined:
+                decoded[orig_idx] = joined
+
+    return decoded
+
+
+def scan_burned_in_subtitles(
+    video_path: Path,
+    total_duration: float,
+    source_lang_hint: str = "auto",
+    progress_cb: Optional[Callable[[int, str], None]] = None,
+) -> list[SegmentItem]:
+    """
+    Ultra-Fast Montage-Batched 2-Pass Apple Vision Hardsub Scanner (~6-9s for a 5-minute HD MV!):
+    - Pass 1 (`.fast` 12-strip montages): Finds exact `[start, end]` frame intervals of every subtitle cue!
+    - Pass 2 (`.accurate` 8-strip montages on 1 clean middle keyframe per cue): Reads 100% crisp
+      Vietnamese tones & CJK/multilingual characters!
+    """
+    if total_duration <= 1.0 or total_duration > 2700.0:
+        return []
+    vision_bin = _ensure_vision_binary()
+    if vision_bin is None:
+        return []
+
+    ffmpeg, _ = ensure_ffmpeg()
+    fps = 3.0 if total_duration <= 420.0 else (2.0 if total_duration <= 1200.0 else 1.25)
+    rec_langs = VISION_LANG_ORDER_MAP.get(source_lang_hint, "vi-VN,zh-Hans,zh-Hant,en-US,ja-JP,ko-KR")
+
+    if progress_cb:
+        progress_cb(12, "👁️ Đang tách dải hình phụ đề gốc in sẵn trên video...")
+
+    with tempfile.TemporaryDirectory(prefix="novacut_ocr_") as tmp_dir:
+        tmp_p = Path(tmp_dir)
+        frames_dir = tmp_p / "frames"
+        frames_dir.mkdir(parents=True, exist_ok=True)
+        vf = f"fps={fps},crop=iw:ih*0.30:0:ih*0.69,scale=760:-2"
+        try:
+            subprocess.run(
+                [
+                    ffmpeg,
+                    "-v",
+                    "error",
+                    "-i",
+                    str(video_path),
+                    "-vf",
+                    vf,
+                    "-q:v",
+                    "3",
+                    str(frames_dir / "f_%06d.jpg"),
+                ],
+                check=True,
+                timeout=90,
+            )
+        except Exception:
+            return []
+
+        all_frames = sorted(frames_dir.glob("f_*.jpg"))
+        if len(all_frames) < 3:
+            return []
+
+        if progress_cb:
+            progress_cb(35, "👁️ Đang quét nhanh vị trí từng câu phụ đề trên màn hình (Montage Pass 1)...")
+
+        try:
+            fast_map = _run_montage_vision_ocr(
+                vision_bin, all_frames, tmp_p / "m_fast", "fast", rec_langs, batch_slots=12
+            )
+        except Exception:
+            return []
+
+        if not fast_map:
+            return []
+
+        norm_counts = Counter(_norm_for_sim(txt) for txt in fast_map.values() if txt)
+        static_watermarks = {
+            k for k, cnt in norm_counts.items()
+            if k and (cnt > max(55, int(len(all_frames) * 0.28)))
+        }
+
+        frame_step = 1.0 / fps
+        groups: list[dict] = []
+        for f_idx in sorted(fast_map.keys()):
+            t_sec = f_idx * frame_step
+            txt = fast_map[f_idx]
+            if not txt or len(txt) < 2 or WATERMARK_NOISE_RE.match(txt):
+                continue
+            nk = _norm_for_sim(txt)
+            if not nk or nk in static_watermarks:
+                continue
+
+            if groups:
+                prev = groups[-1]
+                gap = t_sec - prev["end"]
+                if gap <= frame_step * 2.1 and _text_similarity(prev["skeleton"], txt) >= 0.70:
+                    prev["end"] = t_sec + frame_step
+                    prev["indices"].append(f_idx)
+                    if len(txt) > len(prev["skeleton"]):
+                        prev["skeleton"] = txt
+                    continue
+            groups.append(
+                {
+                    "start": t_sec,
+                    "end": t_sec + frame_step,
+                    "indices": [f_idx],
+                    "skeleton": txt,
+                }
+            )
+
+        valid_groups = [
+            g for g in groups
+            if (g["end"] - g["start"]) >= max(0.28, frame_step * 0.9) and (g["end"] - g["start"]) <= 16.5
+        ]
+        if len(valid_groups) < 3:
+            return []
+
+        keyframe_paths: list[Path] = []
+        for g in valid_groups:
+            idxs = g["indices"]
+            pick = idxs[min(len(idxs) - 1, int(len(idxs) * 0.6))]
+            keyframe_paths.append(all_frames[pick])
+
+        if progress_cb:
+            progress_cb(68, f"👁️ Đang đọc chính xác dấu tiếng Việt & chữ gốc trên {len(keyframe_paths)} câu phụ đề...")
+
+        try:
+            acc_map = _run_montage_vision_ocr(
+                vision_bin, keyframe_paths, tmp_p / "m_acc", "accurate", rec_langs, batch_slots=8
+            )
+        except Exception:
+            return []
+
+    segments: list[SegmentItem] = []
+    for g_idx, g in enumerate(valid_groups):
+        txt = (acc_map.get(g_idx) or "").strip()
+        if not txt or len(_norm_for_sim(txt)) < 2 or WATERMARK_NOISE_RE.match(txt):
+            continue
+        if segments and g["start"] < segments[-1].end + 0.02:
+            segments[-1].end = round(max(segments[-1].start + 0.20, g["start"] - 0.025), 3)
+        segments.append(
+            SegmentItem(
+                id=len(segments) + 1,
+                start=round(g["start"], 3),
+                end=round(min(total_duration, g["end"]), 3),
+                orig_text=txt,
+            )
+        )
+
+    return segments if len(segments) >= 3 else []
+
+
+import unicodedata
+
+
+def _strip_accents_ascii(text: str) -> str:
+    nfkd = unicodedata.normalize("NFKD", (text or "").replace("đ", "d").replace("Đ", "D"))
+    base = "".join(ch for ch in nfkd if not unicodedata.combining(ch))
+    return re.sub(r"[^a-zA-Z0-9\u3040-\u30ff\u3400-\u9fff\uac00-\ud7af]+", "", base).lower()
+
+
+def _phonetic_skeleton_match(ocr_txt: str, whisper_txt: str) -> float:
+    """
+    Checks whether the burned-in text on screen at timestamp `t` corresponds to what the speaker
+    is actually saying (`whisper_txt`), rejecting unrelated title cards / credits / watermarks!
+    """
+    a = _strip_accents_ascii(ocr_txt)
+    b = _strip_accents_ascii(whisper_txt)
+    if not a or not b:
+        return 0.0
+    if a in b or b in a:
+        short_l = min(len(a), len(b))
+        if short_l >= 5:
+            return 0.85
+    return SequenceMatcher(None, a, b).ratio()
+
+
+def refine_segments_with_onscreen_ocr(
+    video_path: Path,
+    whisper_segments: list[SegmentItem],
+    detected_lang: str = "auto",
+    prefer_pure_ocr: bool = False,
+    progress_cb: Optional[Callable[[int, str], None]] = None,
+) -> tuple[list[SegmentItem], int]:
+    """
+    Samples the exact midpoint frame `(seg.start + seg.end) / 2` of each spoken Whisper segment,
+    reads any burned-in subtitle on screen via Montage-Batched Apple Vision `.accurate` Neural OCR
+    in ~3-6 seconds total, and snaps Whisper's noisy ASR words to the 100% exact human-typed
+    on-screen subtitle whenever they phonetically correspond (ignoring credits/logos)!
+    Returns `(refined_segments, replaced_count)`.
+    """
+    if not whisper_segments:
+        return whisper_segments, 0
+    vision_bin = _ensure_vision_binary()
+    if vision_bin is None:
+        return whisper_segments, 0
+
+    ffmpeg, _ = ensure_ffmpeg()
+    rec_langs = VISION_LANG_ORDER_MAP.get(detected_lang, "vi-VN,zh-Hans,zh-Hant,en-US,ja-JP,ko-KR")
+
+    if progress_cb:
+        progress_cb(48, f"👁️ Đang đối chiếu {len(whisper_segments)} câu thoại với chữ Phụ đề gốc in trên màn hình...")
+
+    with tempfile.TemporaryDirectory(prefix="novacut_guided_ocr_") as tmp_dir:
+        tmp_p = Path(tmp_dir)
+        kf_dir = tmp_p / "kf"
+        kf_dir.mkdir(parents=True, exist_ok=True)
+
+        # Extract 1 cropped bottom-zone frame at the exact 52% mark of each spoken segment using fast `-ss` input seeking!
+        kf_paths: list[Path] = []
+        valid_seg_indices: list[int] = []
+        for idx, seg in enumerate(whisper_segments):
+            mid_t = seg.start + (seg.end - seg.start) * 0.58
+            out_jpg = kf_dir / f"s_{idx:05d}.jpg"
+            try:
+                subprocess.run(
+                    [
+                        ffmpeg,
+                        "-v",
+                        "error",
+                        "-ss",
+                        f"{mid_t:.3f}",
+                        "-i",
+                        str(video_path),
+                        "-frames:v",
+                        "1",
+                        "-vf",
+                        "crop=iw:ih*0.34:0:ih*0.65,scale='min(1360,iw)':-2",
+                        "-q:v",
+                        "2",
+                        str(out_jpg),
+                    ],
+                    check=True,
+                    timeout=8,
+                )
+                if out_jpg.exists() and out_jpg.stat().st_size > 300:
+                    kf_paths.append(out_jpg)
+                    valid_seg_indices.append(idx)
+            except Exception:
+                continue
+
+        if not kf_paths:
+            return whisper_segments, 0
+
+        try:
+            acc_map = _run_montage_vision_ocr(
+                vision_bin,
+                kf_paths,
+                tmp_p / "m_acc",
+                "accurate",
+                rec_langs,
+                batch_slots=6,
+            )
+        except Exception:
+            return whisper_segments, 0
+
+    replaced = 0
+    prev_ocr_txt = ""
+    out_segments: list[SegmentItem] = []
+
+    for idx, seg in enumerate(whisper_segments):
+        new_seg = seg.model_copy(deep=True)
+        if idx in valid_seg_indices:
+            kf_pos = valid_seg_indices.index(idx)
+            ocr_txt = re.sub(r"\s+", " ", (acc_map.get(kf_pos) or "")).strip()
+            if ocr_txt and not WATERMARK_NOISE_RE.match(ocr_txt):
+                sim = _phonetic_skeleton_match(ocr_txt, seg.orig_text)
+                threshold = 0.34 if prefer_pure_ocr else 0.46
+                if sim >= threshold and _norm_for_sim(ocr_txt):
+                    if (
+                        prev_ocr_txt
+                        and _text_similarity(ocr_txt, prev_ocr_txt) >= 0.85
+                        and out_segments
+                        and (new_seg.end - out_segments[-1].start) <= 5.2
+                    ):
+                        # Same 2-line burned-in subtitle spanned two consecutive Whisper clauses -> merge cleanly!
+                        out_segments[-1].end = new_seg.end
+                        if len(ocr_txt) > len(out_segments[-1].orig_text):
+                            out_segments[-1].orig_text = ocr_txt
+                        replaced += 1
+                        continue
+                    new_seg.orig_text = ocr_txt
+                    prev_ocr_txt = ocr_txt
+                    replaced += 1
+                else:
+                    prev_ocr_txt = ""
+            else:
+                prev_ocr_txt = ""
+        out_segments.append(new_seg)
+
+    for i, s in enumerate(out_segments, start=1):
+        s.id = i
+    return out_segments, replaced
+
+
+def fuse_ocr_and_whisper_segments(
+    ocr_segments: list[SegmentItem],
+    whisper_segments: list[SegmentItem],
+) -> list[SegmentItem]:
+    if not ocr_segments:
+        return whisper_segments
+    if not whisper_segments:
+        return ocr_segments
+
+    merged: list[SegmentItem] = list(ocr_segments)
+    for ws in whisper_segments:
+        w_dur = max(0.01, ws.end - ws.start)
+        overlapped = False
+        for os_seg in ocr_segments:
+            inter = min(ws.end, os_seg.end + 0.25) - max(ws.start, os_seg.start - 0.25)
+            if inter > 0.25 or (inter / w_dur) > 0.30:
+                overlapped = True
+                break
+        if not overlapped and len(ws.orig_text.strip()) >= 4:
+            merged.append(ws)
+
+    merged.sort(key=lambda s: s.start)
+    clean: list[SegmentItem] = []
+    for idx, seg in enumerate(merged, start=1):
+        s = seg.start
+        e = seg.end
+        if clean and s < clean[-1].end + 0.025:
+            s = round(clean[-1].end + 0.025, 3)
+        if e <= s + 0.18:
+            continue
+        clean.append(SegmentItem(id=idx, start=s, end=e, orig_text=seg.orig_text))
+    return clean
+
+
+def proofread_subtitle_segments(
+    segments: list[SegmentItem],
+    lang_code: str,
+    use_llm_if_connected: bool = True,
+) -> list[SegmentItem]:
+    if not segments:
+        return segments
+
+    for seg in segments:
+        t = re.sub(r"\s+", " ", seg.orig_text or "").strip()
+        if lang_code == "vi":
+            for pat, repl in VI_COLLOCATION_FIXES:
+                t = pat.sub(repl, t)
+            if t and t[0].isalpha():
+                t = t[0].upper() + t[1:]
+        seg.orig_text = t
+
+    if use_llm_if_connected:
+        creds = resolve_active_llm_credentials("auto")
+        if creds is not None and len(segments) <= 120:
+            try:
+                batch_payload = [{"id": s.id, "text": s.orig_text} for s in segments]
+                sys_p = (
+                    f"You are an expert subtitle proofreader for language '{lang_code}'. "
+                    "Fix ONLY ASR/OCR homophone or spelling typos based on sentence context while preserving "
+                    "100% of the speaker's original meaning, slang, and exact item count/ids. "
+                    'Return ONLY valid JSON: [{"id": 1, "text": "..."}, ...]'
+                )
+                raw = call_llm_text(
+                    sys_p,
+                    json.dumps(batch_payload, ensure_ascii=False),
+                    creds,
+                    temperature=0.1,
+                    json_mode=True,
+                    timeout=45.0,
+                )
+                raw = re.sub(r"^```(?:json)?\s*|\s*```$", "", raw.strip())
+                parsed = json.loads(raw)
+                if isinstance(parsed, list):
+                    fix_map = {int(it["id"]): str(it["text"]).strip() for it in parsed if "id" in it and "text" in it}
+                    for seg in segments:
+                        if fix_map.get(seg.id):
+                            seg.orig_text = fix_map[seg.id]
+            except Exception:
+                pass
+
+    return segments

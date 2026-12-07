@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>NovaCut AI Studio — Tải 4K • Dịch Đa Ngữ • Giọng Đọc TTS • Edit Logo & Làm Mờ • Tạo Phim AI</title>
-  <link rel="stylesheet" href="/style.css?v=7.4" />
+  <link rel="stylesheet" href="/style.css?v=7.5" />
 </head>
 <body>
   <div class="bg-glow bg-glow-pink"></div>
@@ -272,10 +272,10 @@
           </div>
         </div>
 
-        <!-- BẢNG CHUẨN HOÁ AI NGHE TỪNG CHỮ, DỊCH NGỮ CẢNH & TỪ ĐIỂN XƯNG HÔ -->
+        <!-- BẢNG CHUẨN HOÁ AI QUÉT SUB TRÊN HÌNH, GIỌNG ĐỌC CẢM XÚC NHẤN NHÁ & TỪ ĐIỂN -->
         <div class="subpanel" style="margin-top:10px;margin-bottom:10px;border-color:rgba(16,185,129,0.45);background:linear-gradient(180deg,rgba(16,185,129,0.08),rgba(15,23,42,0.55));">
           <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;">
-            <h4>🎯 Chuẩn Hoá AI Nghe Khớp Môi (±40ms) • Dịch Ngữ Cảnh Đa Câu • Từ Điển Xưng Hô</h4>
+            <h4>🎯 Quét Đúng Chữ Sub Gốc Trên Hình (Chống Sai Chính Tả) • Giọng Cảm Xúc Có Nhấn Nhá • Dịch Ngữ Cảnh</h4>
             <div style="display:flex;gap:6px;flex-wrap:wrap;">
               <button type="button" class="btn-ghost-sm tr-glossary-preset" data-gloss="I=mình, you=các bạn, we=chúng mình">👤 Xưng hô Review (mình/các bạn)</button>
               <button type="button" class="btn-ghost-sm tr-glossary-preset" data-gloss="师父=Sư phụ, 师兄=Sư huynh, 宗门=Tông môn, 修炼=Tu luyện">⚔️ Tiên hiệp / Cổ trang</button>
@@ -284,14 +284,42 @@
           </div>
           <div class="quick-row-4" style="margin-top:10px;">
             <div class="form-group">
-              <label class="field-label">🧠 Mô hình AI Nghe (Whisper)</label>
-              <select id="whisperModelSelect">
-                <option value="small" selected>Small (Nhanh & Chuẩn - Khuyên dùng)</option>
-                <option value="large-v3-turbo">🔥 Large-v3 Turbo (Siêu chuẩn rạp phim ~800MB)</option>
-                <option value="medium">Medium (Độ chi tiết cao - đa ngôn ngữ khó)</option>
-                <option value="base">Base (Siêu tốc cho video dài 1 - 3 tiếng)</option>
+              <label class="field-label">👁️ Bắt Chữ Sub Gốc Trên Video</label>
+              <select id="ocrHardsubSelect">
+                <option value="auto" selected>👁️ Tự động đọc Sub in sẵn trên hình + AI Nghe (Chuẩn 99.9%)</option>
+                <option value="prefer_ocr">🔍 Ưu tiên tối đa chữ Phụ đề in sẵn trên màn hình</option>
+                <option value="whisper_only">🎧 Chỉ dùng AI Nghe âm thanh (Video không có chữ)</option>
               </select>
             </div>
+            <div class="form-group">
+              <label class="field-label">🧠 Mô hình AI Nghe (Whisper)</label>
+              <select id="whisperModelSelect">
+                <option value="large-v3-turbo" selected>🔥 Large-v3 Turbo (~800MB - Ít sai chính tả nhất!)</option>
+                <option value="small">⚡ Small (Nhanh & Nhẹ cho thoại rõ)</option>
+                <option value="medium">💎 Medium (Chi tiết cao đa ngữ)</option>
+                <option value="base">🚀 Base (Siêu tốc cho phim 1 - 3 tiếng)</option>
+              </select>
+            </div>
+            <div class="form-group">
+              <label class="field-label">🎙️ Động Cơ Giọng Đọc AI</label>
+              <select id="ttsEngineSelect">
+                <option value="expressive_neural" selected>🎙️ Neural Cảm Xúc + Master Phòng Thu (Miễn phí - Có nhấn nhá)</option>
+                <option value="gemini_tts">💎 Gemini 2.5 Acting Voice (Diễn cảm & thở như diễn viên thật!)</option>
+                <option value="openai_tts">🧠 OpenAI GPT-4o-mini-TTS (Giọng Podcast truyền cảm)</option>
+              </select>
+            </div>
+            <div class="form-group">
+              <label class="field-label">🎭 Cảm Xúc & Nhấn Nhá Giọng Nói</label>
+              <select id="emotionStyleSelect">
+                <option value="auto_expressive" selected>🎭 Tự bắt cảm xúc, nhấn nhá & nhịp thở theo người nói gốc</option>
+                <option value="storytelling_warm">📖 Kể chuyện / Tâm sự sâu lắng (Trầm ấm, lắng đọng)</option>
+                <option value="energetic_viral">🔥 Review cuốn hút / TikTok năng lượng cao (Nhấn từ khoá)</option>
+                <option value="dramatic_cinema">🎬 Thuyết minh phim điện ảnh (Kịch tính, dứt khoát)</option>
+                <option value="calm_documentary">🌿 Tài liệu / Khoa học điềm đạm (Rõ chữ, truyền cảm)</option>
+              </select>
+            </div>
+          </div>
+          <div class="quick-row-3" style="margin-top:10px;">
             <div class="form-group">
               <label class="field-label">🌐 Bộ Dịch AI Ngữ Cảnh</label>
               <select id="translationEngineSelect">
@@ -316,7 +344,7 @@
           </div>
           <div style="display:flex;gap:14px;align-items:center;flex-wrap:wrap;margin-top:10px;">
             <label class="check-pill"><input type="checkbox" id="bilingualCheck" /><span>📖 Bật Phụ đề Song ngữ (Dòng dịch + Dòng gốc)</span></label>
-            <label class="check-pill"><input type="checkbox" id="preferCcCheck" checked /><span>⚡ Ưu tiên lấy Sub CC gốc chính chủ (Bilibili / YouTube)</span></label>
+            <label class="check-pill"><input type="checkbox" id="preferCcCheck" checked /><span>⚡ Ưu tiên lấy Sub CC gốc chính chủ (Bilibili / YouTube / File mềm)</span></label>
             <div style="display:flex;align-items:center;gap:8px;margin-left:auto;">
               <span class="field-label" style="margin:0;">📏 Cỡ chữ Sub (<strong id="fontSizeLabel">22</strong>):</span>
               <input type="range" id="fontSizeRange" min="15" max="36" value="22" style="width:120px;" />
@@ -332,7 +360,7 @@
               <label class="check-item"><input type="checkbox" id="colorBoostCheck" /><span>✨ Tăng tươi màu rực rỡ</span></label>
             </div>
             <div class="form-group"><label class="field-label">Âm lượng nhạc nền khi lồng tiếng: <strong id="duckVolLabel">14%</strong></label><input type="range" id="duckVolRange" min="0" max="60" value="14" /></div>
-            <div class="form-group"><label class="field-label">Tốc độ giọng đọc AI: <strong id="speechRateLabel">+5%</strong></label><input type="range" id="speechRateRange" min="-20" max="35" value="5" /></div>
+            <div class="form-group"><label class="field-label">Tốc độ giọng đọc AI: <strong id="speechRateLabel">0%</strong></label><input type="range" id="speechRateRange" min="-20" max="35" value="0" /></div>
           </div>
         </details>
 
@@ -2323,6 +2351,6 @@
     </div>
   </div>
 
-  <script src="/app.js?v=7.4"></script>
+  <script src="/app.js?v=7.5"></script>
 </body>
 </html>

@@ -11,6 +11,11 @@ from typing import Optional
 from .config import JOBS_DIR, TARGET_LANG_MAP
 from .downloader import download_video_from_url
 from .dubber import build_dubbed_audio
+from .hardsub_ocr import (
+    extract_embedded_subtitle_stream,
+    proofread_subtitle_segments,
+    refine_segments_with_onscreen_ocr,
+)
 from .media_utils import extract_audio_wav, fast_copy_file, get_media_info, normalize_video_to_mp4
 from .schemas import JobOptions, JobStatusResponse, SegmentItem, SocialPostPack
 from .storage_manager import save_to_output_folder
@@ -214,6 +219,11 @@ class JobManager:
         job.duration = round(float(media_info["duration"]), 2)
         self._save_state(job)
 
+        if not pre_segments and job.options.prefer_bilibili_cc:
+            embedded = await asyncio.to_thread(extract_embedded_subtitle_stream, source_mp4)
+            if embedded:
+                pre_segments = embedded
+
         if pre_segments:
             segments = pre_segments
             job.detected_language = pre_lang if pre_lang and pre_lang != "auto" else (job.options.source_lang or "auto")
@@ -222,12 +232,12 @@ class JobManager:
             if not media_info["has_audio"]:
                 raise RuntimeError("Video này không có luồng âm thanh để nhận diện giọng nói.")
 
-            self._update(job_id, step="transcribe", progress=26, message="Đang trích xuất âm thanh chuẩn 16kHz cho AI nhận diện...")
+            self._update(job_id, step="transcribe", progress=24, message="Đang trích xuất âm thanh chuẩn 16kHz cho AI nhận diện...")
             wav_16k = job_dir / "speech_16k.wav"
             await asyncio.to_thread(extract_audio_wav, source_mp4, wav_16k, 16000, 1)
 
             def _stt_prog(pct: int, msg: str) -> None:
-                self._update(job_id, step="transcribe", progress=28 + int(pct * 0.27), message=msg)
+                self._update(job_id, step="transcribe", progress=26 + int(pct * 0.21), message=msg)
 
             segments, detected_lang = await asyncio.to_thread(
                 transcribe_audio,
@@ -238,6 +248,35 @@ class JobManager:
                 _stt_prog,
             )
             job.detected_language = detected_lang
+
+            # Layer 3: Apple Vision On-Screen Hardsub Verification (fixes ASR typos using burned-in subtitles on video!)
+            if segments and job.options.ocr_hardsub_mode != "whisper_only":
+                def _ocr_prog(pct: int, msg: str) -> None:
+                    self._update(job_id, step="transcribe", progress=48 + int(pct * 0.06), message=msg)
+
+                segments, rep_cnt = await asyncio.to_thread(
+                    refine_segments_with_onscreen_ocr,
+                    source_mp4,
+                    segments,
+                    job.detected_language,
+                    job.options.ocr_hardsub_mode == "prefer_ocr",
+                    _ocr_prog,
+                )
+                if rep_cnt > 0:
+                    self._update(
+                        job_id,
+                        step="transcribe",
+                        progress=54,
+                        message=f"👁️ Đã đối chiếu & chuẩn hoá {rep_cnt} câu theo đúng Phụ đề gốc trên hình!",
+                    )
+
+        if segments:
+            segments = await asyncio.to_thread(
+                proofread_subtitle_segments,
+                segments,
+                job.detected_language or "auto",
+                True,
+            )
 
         if not segments:
             raise RuntimeError("Không phát hiện lời thoại nào trong video để dịch.")

@@ -1,21 +1,54 @@
 from __future__ import annotations
 
 import asyncio
+import base64
 from pathlib import Path
 import re
 from typing import Callable, Literal, Optional
 
 import edge_tts
+import httpx
 import numpy as np
 import soundfile as sf
 
+from .ai_hub import resolve_active_llm_credentials
 from .config import SUPPORTED_VOICES, default_voice_for_lang, ensure_ffmpeg
 from .media_utils import extract_audio_wav, run_cmd
 from .schemas import JobOptions, SegmentItem
 
+try:
+    from pedalboard import Compressor, Gain, HighpassFilter, Limiter, PeakFilter, Pedalboard
+
+    _VOICE_MASTER_BOARD: Optional[Pedalboard] = Pedalboard(
+        [
+            HighpassFilter(cutoff_frequency_hz=75.0),
+            PeakFilter(cutoff_frequency_hz=170.0, gain_db=2.2, q=0.9),   # Warm human chest body
+            PeakFilter(cutoff_frequency_hz=3150.0, gain_db=1.5, q=1.1),  # Articulate vocal presence
+            PeakFilter(cutoff_frequency_hz=6800.0, gain_db=-1.8, q=1.4), # Smooth digital sibilance
+            Compressor(threshold_db=-19.0, ratio=2.3, attack_ms=8.0, release_ms=95.0),
+            Gain(gain_db=1.4),
+            Limiter(threshold_db=-0.8),
+        ]
+    )
+except Exception:
+    _VOICE_MASTER_BOARD = None
+
 SAMPLE_RATE = 44100
+LATIN_LANGS = {"vi", "en", "es", "fr", "de", "id", "ms", "fil", "it", "pt", "tr", "nl", "pl", "sv"}
 FOREIGN_FOR_LATIN_RE = re.compile(
     r"[\u0e00-\u0e7f\u3040-\u30ff\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff\uac00-\ud7af]+"
+)
+QUESTION_TAIL_RE = re.compile(
+    r"(?:\b(?:sao|chưa|không|đâu|hả|nhỉ|à|ư|vậy sao|thế nào|tại sao|làm sao)\s*$|[吗呢か？\?]\s*$)",
+    re.IGNORECASE,
+)
+SAD_OR_DEEP_WORDS_RE = re.compile(
+    r"\b(?:tiếc nuối|đau|buồn|khóc|nước mắt|cô đơn|lặng lẽ|nhớ|thương|nghẹn|ước|xót xa|mệt mỏi|thở dài|sorry|sad|alone|miss|regret|tears)\b",
+    re.IGNORECASE,
+)
+EXCITED_WORDS_RE = re.compile(
+    r"\b(?:tuyệt vời|kinh ngạc|bất ngờ|không thể tin|cực kỳ|siêu|đỉnh|bùng nổ|ngay lập tức|chấn động|amazing|incredible|shocking|wow|unbelievable)\b",
+    re.IGNORECASE,
 )
 
 
@@ -42,15 +75,14 @@ def detect_segment_speaker_gender(
     if seg.size < int(0.18 * sr):
         return "female"
 
-    # Downsample to ~8000 Hz for fast & clean pitch autocorrelation
     step = max(1, sr // 8000)
     x = seg[::step].astype(np.float32)
     eff_sr = sr / step
 
-    frame_len = int(0.04 * eff_sr)  # 40ms window
+    frame_len = int(0.04 * eff_sr)
     hop_len = int(0.02 * eff_sr)
-    min_lag = max(2, int(eff_sr / 320.0))  # 320 Hz max F0
-    max_lag = int(eff_sr / 75.0)  # 75 Hz min F0
+    min_lag = max(2, int(eff_sr / 320.0))
+    max_lag = int(eff_sr / 75.0)
 
     f0_estimates: list[float] = []
     for idx in range(0, x.size - frame_len, hop_len):
@@ -81,7 +113,6 @@ def suppress_center_vocals_stereo(stereo: np.ndarray, sr: int = SAMPLE_RATE) -> 
 
     left = stereo[:, 0]
     right = stereo[:, 1]
-    # Check if input is actually dual-mono (L == R); if dual-mono, apply vocal band EQ notch instead of full cancel
     diff_energy = float(np.mean((left - right) ** 2))
     mid_energy = float(np.mean(((left + right) * 0.5) ** 2)) + 1e-9
     is_true_stereo = (diff_energy / mid_energy) > 0.02
@@ -92,7 +123,6 @@ def suppress_center_vocals_stereo(stereo: np.ndarray, sr: int = SAMPLE_RATE) -> 
     window = np.hanning(win_len).astype(np.float32)
     freqs = np.fft.rfftfreq(win_len, d=1.0 / sr)
 
-    # Smooth vocal attenuation mask: keep sub-bass & highs, suppress 220Hz-3800Hz vocal fundamental & formants
     mid_mask = np.ones_like(freqs, dtype=np.float32)
     vocal_band = (freqs >= 200.0) & (freqs <= 4000.0)
     transition_low = (freqs >= 130.0) & (freqs < 200.0)
@@ -120,7 +150,6 @@ def suppress_center_vocals_stereo(stereo: np.ndarray, sr: int = SAMPLE_RATE) -> 
         mid_spec = np.fft.rfft(mid) * mid_mask
         mid_clean = np.fft.irfft(mid_spec, n=win_len).astype(np.float32)
 
-        # Boost stereo side slightly for lush preserved BGM
         side_boost = side * (1.12 if is_true_stereo else 1.0)
         out_l[pos : pos + win_len] += (mid_clean + side_boost) * window
         out_r[pos : pos + win_len] += (mid_clean - side_boost) * window
@@ -134,82 +163,320 @@ def suppress_center_vocals_stereo(stereo: np.ndarray, sr: int = SAMPLE_RATE) -> 
     return np.clip(res, -1.0, 1.0).astype(np.float32)
 
 
-LATIN_LANGS = {"vi", "en", "es", "fr", "de", "id", "ms", "fil", "it", "pt", "tr", "nl", "pl", "sv"}
-
-
-def _prepare_tts_text(raw_text: str, target_lang: str) -> str:
+def _prepare_expressive_tts_text(raw_text: str, target_lang: str) -> str:
+    """
+    Preserves & enriches expressive punctuation (`?`, `!`, `…`, `,`) and natural breath pauses
+    so Neural & Acting TTS engines deliver genuine human intonation, emotion, and emphasis!
+    """
     text = (raw_text or "").strip()
     if not text:
         return ""
     if target_lang in LATIN_LANGS:
         text = FOREIGN_FOR_LATIN_RE.sub(" ", text)
-    text = re.sub(r"\s+", " ", text).strip(" -–—•·,.;:!?")
+    # Strip only leading bullets/dashes, NEVER strip ending `.`, `?`, `!`, `…`!
+    text = re.sub(r"\s+", " ", text).lstrip(" -–—•·").strip()
     if not any(ch.isalnum() or ord(ch) >= 0x0590 for ch in text):
         return ""
+
+    # Insert subtle natural breath comma on long breathless Vietnamese/English clauses
+    if target_lang == "vi" and "," not in text and ";" not in text and len(text.split()) >= 13:
+        text = re.sub(
+            r"\s+(nhưng|vì vậy|tuy nhiên|cho nên|để rồi|bởi vì|trong khi)\s+",
+            r", \1 ",
+            text,
+            count=1,
+            flags=re.IGNORECASE,
+        )
+    elif target_lang == "en" and "," not in text and len(text.split()) >= 14:
+        text = re.sub(
+            r"\s+(but|because|however|while|although)\s+",
+            r", \1 ",
+            text,
+            count=1,
+            flags=re.IGNORECASE,
+        )
+
+    # Ensure ending intonation punctuation exists so TTS naturally resolves pitch contour
+    if text[-1] not in ".?!…？！。":
+        if QUESTION_TAIL_RE.search(text):
+            text = f"{text}?"
+        elif EXCITED_WORDS_RE.search(text):
+            text = f"{text}!"
+        else:
+            text = f"{text}."
     return text
 
 
-def _trim_silence(samples: np.ndarray, threshold: float = 0.0045) -> np.ndarray:
+def _compute_segment_prosody(
+    text: str,
+    seg_idx: int,
+    energy_ratio: float,
+    base_rate: int,
+    emotion_style: str,
+) -> tuple[str, str, str, str]:
+    """
+    Computes dynamic `(rate_str, pitch_str, volume_str, acting_instruction)` per sentence
+    from original speaker vocal energy + punctuation + semantic emotion + chosen style!
+    """
+    rate_d = base_rate
+    pitch_d = 0
+    vol_d = 2
+
+    # Subtle human conversational micro-cadence across consecutive sentences
+    cadence_cycle = (-1, +2, 0, +1, -2)
+    pitch_d += cadence_cycle[seg_idx % len(cadence_cycle)]
+
+    is_question = text.endswith(("?", "？")) or bool(QUESTION_TAIL_RE.search(text))
+    is_exclaim = text.endswith(("!", "！")) or bool(EXCITED_WORDS_RE.search(text))
+    is_deep_sad = "..." in text or "…" in text or bool(SAD_OR_DEEP_WORDS_RE.search(text))
+
+    # Style baseline
+    if emotion_style == "storytelling_warm":
+        rate_d -= 4
+        pitch_d -= 3
+        acting_note = "Read with warm, heartfelt storytelling emotion, gentle pauses, and deep empathy."
+    elif emotion_style == "energetic_viral":
+        rate_d += 4
+        pitch_d += 3
+        vol_d += 6
+        acting_note = "Read with vibrant, engaging creator energy, punchy keyword emphasis, and lively intonation."
+    elif emotion_style == "dramatic_cinema":
+        rate_d -= 2
+        pitch_d -= 4
+        vol_d += 5
+        acting_note = "Read like a dramatic movie trailer / cinema narrator with suspense, weight, and crisp emphasis."
+    elif emotion_style == "calm_documentary":
+        rate_d -= 2
+        pitch_d -= 1
+        acting_note = "Read like an articulate, calm National Geographic documentary narrator with clear emphasis."
+    else:
+        acting_note = "Read naturally like a real human speaker with authentic emotion, breathing, and word emphasis."
+
+    # Mirror original speaker's real vocal intensity & text emotion
+    if is_deep_sad:
+        rate_d -= 4
+        pitch_d -= 2
+        acting_note += " This line is emotional/reflective — soften tone and linger slightly."
+    elif is_exclaim or energy_ratio > 1.28:
+        rate_d += 3
+        pitch_d += 4
+        vol_d += 6
+        acting_note += " This line has high excitement/emphasis — project warm energy!"
+    elif is_question:
+        pitch_d += 3
+        acting_note += " This line is a question — use natural rising curiosity inflection."
+    elif energy_ratio < 0.68:
+        rate_d -= 3
+        pitch_d -= 2
+
+    rate_clamped = max(-22, min(32, rate_d))
+    pitch_clamped = max(-10, min(12, pitch_d))
+    vol_clamped = max(-10, min(18, vol_d))
+    return f"{rate_clamped:+d}%", f"{pitch_clamped:+d}Hz", f"{vol_clamped:+d}%", acting_note
+
+
+def _master_voice_audio(samples: np.ndarray) -> np.ndarray:
+    if samples.size == 0:
+        return samples
+    audio = samples.astype(np.float32)
+    if _VOICE_MASTER_BOARD is not None:
+        try:
+            mastered = _VOICE_MASTER_BOARD(audio, SAMPLE_RATE)
+            return np.clip(mastered, -0.98, 0.98).astype(np.float32)
+        except Exception:
+            pass
+    peak = float(np.max(np.abs(audio)))
+    if peak > 1e-4:
+        audio = audio * min(1.35, 0.88 / peak)
+    return np.clip(audio, -0.98, 0.98).astype(np.float32)
+
+
+def _trim_silence(samples: np.ndarray, threshold: float = 0.0040) -> np.ndarray:
     if samples.size == 0:
         return samples
     active = np.where(np.abs(samples) > threshold)[0]
     if active.size == 0:
         return np.zeros(0, dtype=np.float32)
-    pad = int(0.02 * SAMPLE_RATE)
-    s = max(0, int(active[0]) - pad)
-    e = min(samples.size, int(active[-1]) + pad)
+    # Keep natural 35ms onset & 65ms release breath tail so words never sound chopped!
+    pad_head = int(0.035 * SAMPLE_RATE)
+    pad_tail = int(0.065 * SAMPLE_RATE)
+    s = max(0, int(active[0]) - pad_head)
+    e = min(samples.size, int(active[-1]) + pad_tail)
     return samples[s:e]
+
+
+async def _try_gemini_acting_tts(
+    text: str,
+    gender: str,
+    acting_note: str,
+    api_key: str,
+    out_raw_wav: Path,
+) -> bool:
+    """Calls Gemini 2.5 Native Audio Acting TTS (`gemini-2.5-flash-preview-tts`) for real human acting!"""
+    if not api_key:
+        return False
+    voice_name = "Aoede" if gender == "female" else "Charon"
+    prompt_txt = f"[{acting_note}]\n{text}"
+    url = "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-preview-tts:generateContent"
+    try:
+        async with httpx.AsyncClient(timeout=35.0) as client:
+            resp = await client.post(
+                url,
+                headers={"x-goog-api-key": api_key, "Content-Type": "application/json"},
+                json={
+                    "contents": [{"parts": [{"text": prompt_txt}]}],
+                    "generationConfig": {
+                        "responseModalities": ["AUDIO"],
+                        "speechConfig": {
+                            "voiceConfig": {
+                                "prebuiltVoiceConfig": {"voiceName": voice_name}
+                            }
+                        },
+                    },
+                },
+            )
+            if resp.status_code != 200:
+                return False
+            part = (
+                resp.json()
+                .get("candidates", [{}])[0]
+                .get("content", {})
+                .get("parts", [{}])[0]
+                .get("inlineData", {})
+            )
+            b64 = part.get("data")
+            if not b64:
+                return False
+            pcm_bytes = base64.b64decode(b64)
+            pcm_24k = np.frombuffer(pcm_bytes, dtype=np.int16).astype(np.float32) / 32768.0
+            tmp_24k = out_raw_wav.with_name(out_raw_wav.stem + "_24k.wav")
+            await asyncio.to_thread(sf.write, str(tmp_24k), pcm_24k, 24000, subtype="PCM_16")
+            ffmpeg, _ = ensure_ffmpeg()
+            await asyncio.to_thread(
+                run_cmd,
+                [ffmpeg, "-y", "-i", str(tmp_24k), "-ac", "1", "-ar", str(SAMPLE_RATE), "-acodec", "pcm_s16le", str(out_raw_wav)],
+            )
+            tmp_24k.unlink(missing_ok=True)
+            return out_raw_wav.exists() and out_raw_wav.stat().st_size > 200
+    except Exception:
+        return False
+
+
+async def _try_openai_acting_tts(
+    text: str,
+    gender: str,
+    acting_note: str,
+    api_key: str,
+    base_url: str,
+    out_mp3: Path,
+) -> bool:
+    """Calls OpenAI `gpt-4o-mini-tts` with acting instructions!"""
+    if not api_key:
+        return False
+    voice_name = "coral" if gender == "female" else "ash"
+    clean_base = (base_url or "https://api.openai.com/v1").rstrip("/")
+    try:
+        async with httpx.AsyncClient(timeout=35.0) as client:
+            resp = await client.post(
+                f"{clean_base}/audio/speech",
+                headers={"Authorization": f"Bearer {api_key}", "Content-Type": "application/json"},
+                json={
+                    "model": "gpt-4o-mini-tts",
+                    "voice": voice_name,
+                    "input": text,
+                    "instructions": acting_note,
+                    "response_format": "mp3",
+                },
+            )
+            if resp.status_code != 200 or len(resp.content) < 200:
+                return False
+            out_mp3.write_bytes(resp.content)
+            return True
+    except Exception:
+        return False
 
 
 async def _synthesize_one_tts(
     seg: SegmentItem,
+    seg_idx: int,
     tts_dir: Path,
     voice_id: str,
+    gender: str,
     target_lang: str,
-    rate_str: str,
+    energy_ratio: float,
+    options: JobOptions,
+    gemini_key: str,
+    openai_key: str,
+    openai_base: str,
     sem: asyncio.Semaphore,
 ) -> tuple[int, Optional[Path]]:
-    text = _prepare_tts_text(seg.vi_text or "", target_lang)
+    text = _prepare_expressive_tts_text(seg.vi_text or "", target_lang)
     if not text:
         return seg.id, None
+
+    rate_str, pitch_str, vol_str, acting_note = _compute_segment_prosody(
+        text=text,
+        seg_idx=seg_idx,
+        energy_ratio=energy_ratio,
+        base_rate=options.base_speech_rate,
+        emotion_style=options.emotion_style,
+    )
 
     mp3_path = tts_dir / f"seg_{seg.id:04d}.mp3"
     wav_path = tts_dir / f"seg_{seg.id:04d}_trim.wav"
 
     async with sem:
-        for attempt in range(3):
-            try:
-                comm = edge_tts.Communicate(text=text, voice=voice_id, rate=rate_str)
-                await comm.save(str(mp3_path))
-                if mp3_path.exists() and mp3_path.stat().st_size > 100:
-                    break
-            except Exception:
-                await asyncio.sleep(0.6 * (attempt + 1))
-        else:
-            return seg.id, None
+        used_cloud_wav = False
+        if options.tts_engine == "gemini_tts" and gemini_key:
+            used_cloud_wav = await _try_gemini_acting_tts(text, gender, acting_note, gemini_key, wav_path)
 
-        ffmpeg, _ = ensure_ffmpeg()
-        await asyncio.to_thread(
-            run_cmd,
-            [
-                ffmpeg,
-                "-y",
-                "-i",
-                str(mp3_path),
-                "-ac",
-                "1",
-                "-ar",
-                str(SAMPLE_RATE),
-                "-acodec",
-                "pcm_s16le",
-                str(wav_path),
-            ],
-        )
+        used_cloud_mp3 = False
+        if not used_cloud_wav and options.tts_engine == "openai_tts" and openai_key:
+            used_cloud_mp3 = await _try_openai_acting_tts(text, gender, acting_note, openai_key, openai_base, mp3_path)
+
+        if not used_cloud_wav and not used_cloud_mp3:
+            for attempt in range(3):
+                try:
+                    comm = edge_tts.Communicate(
+                        text=text,
+                        voice=voice_id,
+                        rate=rate_str,
+                        pitch=pitch_str,
+                        volume=vol_str,
+                    )
+                    await comm.save(str(mp3_path))
+                    if mp3_path.exists() and mp3_path.stat().st_size > 100:
+                        break
+                except Exception:
+                    await asyncio.sleep(0.6 * (attempt + 1))
+            else:
+                return seg.id, None
+
+        if not used_cloud_wav:
+            ffmpeg, _ = ensure_ffmpeg()
+            await asyncio.to_thread(
+                run_cmd,
+                [
+                    ffmpeg,
+                    "-y",
+                    "-i",
+                    str(mp3_path),
+                    "-ac",
+                    "1",
+                    "-ar",
+                    str(SAMPLE_RATE),
+                    "-acodec",
+                    "pcm_s16le",
+                    str(wav_path),
+                ],
+            )
+
         raw_audio, _ = await asyncio.to_thread(sf.read, str(wav_path), dtype="float32")
         trimmed = _trim_silence(raw_audio)
         if trimmed.size == 0:
             return seg.id, None
-        await asyncio.to_thread(sf.write, str(wav_path), trimmed, SAMPLE_RATE, subtype="PCM_16")
+        mastered = await asyncio.to_thread(_master_voice_audio, trimmed)
+        await asyncio.to_thread(sf.write, str(wav_path), mastered, SAMPLE_RATE, subtype="PCM_16")
         return seg.id, wav_path
 
 
@@ -249,75 +516,108 @@ async def build_dubbed_audio(
     tts_dir = job_dir / "tts_clips"
     tts_dir.mkdir(parents=True, exist_ok=True)
 
-    # Extract 44.1kHz stereo original audio upfront so we can run pitch gender detection & vocal suppression
     orig_wav = job_dir / "orig_44k.wav"
     if has_orig_audio and not orig_wav.exists():
         await asyncio.to_thread(extract_audio_wav, source_video, orig_wav, SAMPLE_RATE, 2)
 
     base_voice = _resolve_voice_for_target(options.voice_id, options.target_lang)
     options.voice_id = base_voice
-    rate_str = f"{options.base_speech_rate:+d}%"
-    sem = asyncio.Semaphore(8)
+    sem = asyncio.Semaphore(6 if options.tts_engine in ("gemini_tts", "openai_tts") else 8)
     total = max(1, len(segments))
     completed_count = 0
 
-    def _detect_all_genders() -> dict[int, str]:
+    # Resolve optional Cloud Acting TTS credentials from inline options or AI Hub
+    gem_creds = resolve_active_llm_credentials("gemini", inline_api_key=options.api_key if options.translation_engine == "gemini" else None)
+    oa_creds = resolve_active_llm_credentials("openai", inline_api_key=options.api_key if options.translation_engine == "openai" else None, inline_base_url=options.api_base_url)
+    gemini_key = gem_creds["api_key"] if gem_creds else ""
+    openai_key = oa_creds["api_key"] if oa_creds else ""
+    openai_base = oa_creds["base_url"] if oa_creds else "https://api.openai.com/v1"
+
+    def _analyze_speakers_and_energy() -> tuple[dict[int, str], dict[int, str], dict[int, float]]:
         voices_out: dict[int, str] = {}
-        can_pitch = has_orig_audio and orig_wav.exists() and options.voice_mode == "auto_gender"
-        f_pitch = sf.SoundFile(str(orig_wav), "r") if can_pitch else None
+        genders_out: dict[int, str] = {}
+        rms_map: dict[int, float] = {}
+        has_wav = has_orig_audio and orig_wav.exists()
+        f_pitch = sf.SoundFile(str(orig_wav), "r") if has_wav else None
         try:
             for idx, seg in enumerate(segments):
-                if seg.speaker_gender in ("female", "male"):
-                    chosen_gender: Optional[str] = seg.speaker_gender
-                elif f_pitch is not None:
+                chosen_gender: Optional[str] = seg.speaker_gender
+                seg_rms = 0.05
+                if f_pitch is not None:
                     s0 = max(0, min(len(f_pitch), int(seg.start * SAMPLE_RATE)))
-                    s1 = max(s0, min(len(f_pitch), int(min(seg.end, seg.start + 3.0) * SAMPLE_RATE)))
+                    s1 = max(s0, min(len(f_pitch), int(min(seg.end, seg.start + 3.2) * SAMPLE_RATE)))
                     if s1 - s0 > int(0.15 * SAMPLE_RATE):
                         f_pitch.seek(s0)
                         sl = f_pitch.read(s1 - s0, dtype="float32", always_2d=True)
                         mono_sl = np.mean(sl, axis=1)
-                        chosen_gender = detect_segment_speaker_gender(mono_sl, SAMPLE_RATE, 0.0, (s1 - s0) / SAMPLE_RATE)
+                        seg_rms = float(np.sqrt(np.mean(mono_sl * mono_sl))) + 1e-6
+                        if options.voice_mode == "auto_gender" and chosen_gender not in ("female", "male"):
+                            chosen_gender = detect_segment_speaker_gender(
+                                mono_sl, SAMPLE_RATE, 0.0, (s1 - s0) / SAMPLE_RATE
+                            )
+                if chosen_gender not in ("female", "male"):
+                    if options.voice_mode == "alternating":
+                        chosen_gender = "female" if idx % 2 == 0 else "male"
                     else:
-                        chosen_gender = "female"
-                    seg.speaker_gender = chosen_gender  # type: ignore[assignment]
-                elif options.voice_mode == "alternating":
-                    chosen_gender = "female" if idx % 2 == 0 else "male"
-                    seg.speaker_gender = chosen_gender  # type: ignore[assignment]
-                else:
-                    chosen_gender = None
-                voices_out[seg.id] = _resolve_voice_for_target(base_voice, options.target_lang, chosen_gender)
+                        v_meta = next((v for v in SUPPORTED_VOICES if v["id"] == base_voice), None)
+                        chosen_gender = v_meta["gender"] if v_meta else "female"
+                seg.speaker_gender = chosen_gender  # type: ignore[assignment]
+                genders_out[seg.id] = chosen_gender
+                rms_map[seg.id] = seg_rms
+                voice_for_seg = (
+                    _resolve_voice_for_target(base_voice, options.target_lang, chosen_gender)
+                    if options.voice_mode in ("auto_gender", "alternating")
+                    else base_voice
+                )
+                voices_out[seg.id] = voice_for_seg
         finally:
             if f_pitch is not None:
                 f_pitch.close()
-        return voices_out
 
-    seg_voices = await asyncio.to_thread(_detect_all_genders)
+        med_rms = float(np.median(list(rms_map.values()))) if rms_map else 0.05
+        med_rms = max(1e-4, med_rms)
+        energy_ratios = {sid: float(r / med_rms) for sid, r in rms_map.items()}
+        return voices_out, genders_out, energy_ratios
+
+    seg_voices, seg_genders, seg_energies = await asyncio.to_thread(_analyze_speakers_and_energy)
     wav_map: dict[int, Optional[Path]] = {}
 
-    async def _wrapped(seg: SegmentItem) -> None:
+    async def _wrapped(idx: int, seg: SegmentItem) -> None:
         nonlocal completed_count
         v_id = seg_voices[seg.id]
-        seg_id, wpath = await _synthesize_one_tts(seg, tts_dir, v_id, options.target_lang, rate_str, sem)
+        gen = seg_genders[seg.id]
+        en_r = seg_energies.get(seg.id, 1.0)
+        seg_id, wpath = await _synthesize_one_tts(
+            seg=seg,
+            seg_idx=idx,
+            tts_dir=tts_dir,
+            voice_id=v_id,
+            gender=gen,
+            target_lang=options.target_lang,
+            energy_ratio=en_r,
+            options=options,
+            gemini_key=gemini_key,
+            openai_key=openai_key,
+            openai_base=openai_base,
+            sem=sem,
+        )
         wav_map[seg_id] = wpath
         completed_count += 1
         if progress_cb:
             pct = min(82, int(completed_count * 80 / total))
-            progress_cb(pct, f"Đang tạo giọng lồng tiếng AI tốc độ cao ({completed_count}/{total} câu)...")
+            progress_cb(pct, f"🎙️ Đang thu âm giọng AI truyền cảm & nhấn nhá ({completed_count}/{total} câu)...")
 
-    await asyncio.gather(*(_wrapped(s) for s in segments))
+    await asyncio.gather(*(_wrapped(i, s) for i, s in enumerate(segments)))
 
     if progress_cb:
         msg = (
-            "Đang tách lọc giọng gốc giữ nhạc nền & trộn luồng âm thanh..."
+            "Đang tách lọc giọng gốc giữ nhạc nền & trộn luồng âm thanh ấm phòng thu..."
             if options.vocal_isolation
-            else "Đang căn chỉnh tốc độ khớp khẩu hình & trộn âm thanh nền (Streaming Mixer)..."
+            else "Đang căn nhịp thở tự nhiên & trộn âm thanh nền (Studio Streaming Mixer)..."
         )
         progress_cb(85, msg)
 
     def _mix_streaming() -> Path:
-        """
-        Block-streaming 60s mixer: handles 10GB–50GB+ multi-hour movies using <45MB RAM!
-        """
         placed_meta: list[tuple[int, int, Path]] = []
         cursor_sec = 0.0
         n_segs = len(segments)
@@ -338,19 +638,20 @@ async def build_dubbed_audio(
             target_start = max(seg.start, cursor_sec)
             orig_dur = max(0.35, seg.end - seg.start)
 
+            # Borrow silent gap before next sentence generously so speech stays un-rushed & emotional!
             if i + 1 < n_segs:
-                next_boundary = max(target_start + 0.35, segments[i + 1].start - 0.04)
-                allowed_dur = min(next_boundary - target_start, orig_dur + 0.70)
+                next_boundary = max(target_start + 0.40, segments[i + 1].start - 0.05)
+                allowed_dur = min(next_boundary - target_start, orig_dur + 1.85)
             else:
-                end_bound = max(video_duration, seg.end + 0.80)
-                allowed_dur = min(max(0.5, end_bound - target_start), orig_dur + 0.80)
+                end_bound = max(video_duration, seg.end + 1.50)
+                allowed_dur = min(max(0.5, end_bound - target_start), orig_dur + 1.85)
 
             allowed_dur = max(0.35, allowed_dur)
             final_clip_path = wpath
             speed = 1.0
-            if tts_dur > allowed_dur * 1.03:
+            if tts_dur > allowed_dur * 1.04:
                 speed = min(options.max_auto_speed, tts_dur / allowed_dur)
-                if speed > 1.03:
+                if speed > 1.04:
                     stretched_path = tts_dir / f"seg_{seg.id:04d}_stretch.wav"
                     _time_stretch_wav(wpath, stretched_path, speed)
                     final_clip_path = stretched_path
@@ -363,10 +664,15 @@ async def build_dubbed_audio(
             seg.dub_start = round(target_start, 3)
             seg.dub_end = round(target_start + actual_dur, 3)
             seg.speed_factor = round(speed, 2)
-            cursor_sec = target_start + actual_dur + 0.035
+            # Leave a natural 55ms breath gap between consecutive spoken sentences
+            cursor_sec = target_start + actual_dur + 0.055
             placed_meta.append((s_idx, e_idx, final_clip_path))
 
-        orig_total_frames = sf.info(str(orig_wav)).frames if (has_orig_audio and orig_wav.exists()) else int(max(1.0, video_duration) * SAMPLE_RATE)
+        orig_total_frames = (
+            sf.info(str(orig_wav)).frames
+            if (has_orig_audio and orig_wav.exists())
+            else int(max(1.0, video_duration) * SAMPLE_RATE)
+        )
         max_end_sample = orig_total_frames
         if placed_meta:
             max_end_sample = max(max_end_sample, max(e for _, e, _ in placed_meta) + int(0.1 * SAMPLE_RATE))
@@ -374,7 +680,7 @@ async def build_dubbed_audio(
         merged_intervals: list[list[int]] = []
         bridge_samples = int(0.55 * SAMPLE_RATE)
         lead_samples = int(0.10 * SAMPLE_RATE)
-        tail_samples = int(0.16 * SAMPLE_RATE)
+        tail_samples = int(0.18 * SAMPLE_RATE)
         for s_idx, e_idx, _ in placed_meta:
             ds = max(0, s_idx - lead_samples)
             de = min(max_end_sample, e_idx + tail_samples)
@@ -388,7 +694,7 @@ async def build_dubbed_audio(
         vi_gain = float(options.dub_volume)
 
         out_wav = job_dir / "mixed_dub.wav"
-        block_frames = 60 * SAMPLE_RATE  # 60-second streaming blocks
+        block_frames = 60 * SAMPLE_RATE
         fade_ramp = int(0.12 * SAMPLE_RATE)
 
         in_sf = sf.SoundFile(str(orig_wav), "r") if (has_orig_audio and orig_wav.exists()) else None
@@ -419,7 +725,6 @@ async def build_dubbed_audio(
                         ls = max(0, ds - pos)
                         le = min(cur_len, de - pos)
                         gain_b[ls:le] = duck_vol
-                        # Smooth ramp at boundaries inside block
                         if ds >= pos and ls + fade_ramp <= cur_len:
                             gain_b[ls : ls + fade_ramp] = np.linspace(idle_vol, duck_vol, fade_ramp, dtype=np.float32)
                         if de <= b_end and le - fade_ramp >= 0:
@@ -432,7 +737,7 @@ async def build_dubbed_audio(
                         clip_arr, _ = sf.read(str(cpath), dtype="float32")
                         if clip_arr.ndim > 1:
                             clip_arr = clip_arr[:, 0]
-                        fl = min(int(0.012 * SAMPLE_RATE), clip_arr.size // 4)
+                        fl = min(int(0.015 * SAMPLE_RATE), clip_arr.size // 4)
                         if fl > 2:
                             fc_arr = np.linspace(0.0, 1.0, fl, dtype=np.float32)
                             clip_arr[:fl] *= fc_arr
@@ -453,6 +758,4 @@ async def build_dubbed_audio(
         return out_wav
 
     mixed_wav = await asyncio.to_thread(_mix_streaming)
-    if progress_cb:
-        progress_cb(98, "Đã hoàn tất lồng tiếng và trộn âm thanh!")
     return mixed_wav

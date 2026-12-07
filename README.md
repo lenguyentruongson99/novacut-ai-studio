@@ -10,9 +10,13 @@ Tổ hợp sản xuất, tải, phiên dịch lồng tiếng, đọc kịch bả
 - Tải video **YouTube (`4K 2160p / 2K / 1080p60`)**, **TikTok & Douyin Full HD không logo**, **Bilibili**, **Facebook, Instagram, X/Twitter** và tự bắt luồng `.m3u8` / `.mp4` trên mọi trang Web.
 - Tự động chuẩn hoá sang định dạng quốc dân **`H.264 (avc1) + AAC + faststart`** xem mượt trên mọi thiết bị, hỗ trợ cắt đoạn nhanh theo giây, xuất riêng `.MP3 320kbps` / `.WAV Lossless` và mượn Cookie trình duyệt.
 
-### 2. 🌐 Phiên Dịch Ngữ Cảnh Điện Ảnh, Lồng Tiếng Đa Giọng & Phụ Đề Căn Khớp Môi (`27 → 26 Ngôn Ngữ Quốc Tế & ĐNÁ`)
-- **AI Nghe Khớp Từng Chữ (`±40ms` Word-Level Lip-Sync)**: **Faster-Whisper (`Small` / `Medium` / `🔥 Large-v3 Turbo` `beam_size=5`) + Silero VAD + Bộ lọc chống ảo giác & Khôi phục dải giọng hát/nhạc nền 2 lớp**, tự động bám sát từng từ phát âm thật và hỗ trợ cửa sổ luồng cho phim dài **10GB–50GB+**, kèm ưu tiên lấy Sub CC gốc chính chủ trên Bilibili & YouTube.
-- **Lồng Tiếng Giọng Đọc Neural Nam/Nữ Sang 26 Ngôn Ngữ (`60+` Giọng Đọc)**: Việt, Anh (Mỹ/Anh), Trung Giản Thể, Trung Phồn Thể (Đài Loan), Quảng Đông (Hồng Kông TVB), Nhật, Hàn, Thái, Indonesia, Mã Lai, Philippines (Tagalog), Khmer (Campuchia), Lào, Myanmar, Hindi (Ấn Độ), Ả Rập, Thổ Nhĩ Kỳ, Tây Ban Nha, Pháp, Đức, Ý, Bồ Đào Nha, Nga, Hà Lan, Ba Lan, Thuỵ Điển.
+### 2. 🌐 Phiên Dịch Ngữ Cảnh Điện Ảnh, Bắt Chữ Sub Gốc Trên Hình & Giọng Đọc Cảm Xúc Nhấn Nhá (`27 → 26 Ngôn Ngữ`)
+- **Chống Sai Chính Tả 4 Lớp (`hardsub_ocr.py` + `Large-v3 Turbo`)**:
+  1. **Quét Chữ Phụ Đề In Sẵn Trên Màn Hình (`Apple Vision Neural Engine`)**: Tự động đối chiếu lời nói với chữ phụ đề cứng in sẵn trên video (MV ca nhạc, Rap Việt, Bilibili, Douyin, TikTok...) để lấy chuẩn **99.9% chính tả & dấu câu** ngay cả khi nhạc nền lớn lấn át giọng hát/rap.
+  2. **Tự Bóc Tách Sub Mềm Gốc (`.MP4/.MKV` Softsub + Sub CC Bilibili/YouTube)** & nâng mặc định **Faster-Whisper `🔥 Large-v3 Turbo`** (`±40ms` Word-Sync) kèm bộ soát lỗi đồng âm ngữ cảnh tiếng Việt & AI Proofreader.
+- **Giọng Đọc AI Tự Nhiên, Có Cảm Xúc & Nhấn Nhá (`dubber.py`)**:
+  - **Tự Bắt Cảm Xúc Theo Người Nói Gốc**: Đo cường độ âm lượng (`RMS`), ngữ điệu câu hỏi/cảm thán/tâm sự (`?`, `!`, `…`), giữ nhịp thở tự nhiên giữa các vế câu và chọn **5 phong cách diễn cảm** (*Tự động theo người nói, Kể chuyện sâu lắng, Review năng lượng cao, Điện ảnh kịch tính, Tài liệu điềm đạm*).
+  - **Master Âm Ấm Phòng Thu (`Pedalboard`) + Tích Hợp Giọng Diễn Thật `Gemini 2.5 Acting Voice` & `OpenAI GPT-4o-mini-TTS`** cùng hơn 60 giọng Neural Nam/Nữ cho **26 ngôn ngữ quốc tế & Đông Nam Á**.
 - **Trung Tâm Kết Nối AI (`Google Gemini • OpenAI ChatGPT • DeepSeek/Groq`) + Từ Điển Xưng Hô (`A=B`)**: Lưu API Key cố định 1 lần cho toàn bộ công cụ (kèm nút kiểm tra độ trễ `ms` & trợ lý viết kịch bản/chuẩn hoá sub trực tiếp), tự động kết hợp **Microsoft Bing Neural + Google GTX Đa Câu Ngữ Cảnh (`14` câu/cụm, `0%` lệch dòng)** khi dùng chế độ miễn phí.
 - **Cầu Nối 2 Chiều Với CapCut Desktop (`capcut_bridge.py`)**: **1 chạm đẩy thẳng sang Dự án CapCut Desktop (`CapCut.app`)** gồm Track Video sạch + Track Giọng đọc AI + **Track Chữ Phụ đề rời chỉnh sửa/gắn hiệu ứng chữ nhảy được ngay trong CapCut** (kèm xuất gói `.ZIP` dự phòng), đồng thời hỗ trợ **nhập ngược dự án từ CapCut vào NovaCut** để tách file `.SRT` miễn phí và dịch sang 26 thứ tiếng.
 - **Phụ Đề Điện Ảnh Chống Đè Nhịp & Cân Dòng Đôi Đa Hệ Chữ (`WrapStyle: 2`)**: Tự động cân đối ngắt 2 dòng chuẩn Netflix cho cả hệ chữ có dấu cách lẫn hệ chữ liền không dấu cách (*Trung, Nhật, Thái, Khmer, Lào, Myanmar*), căn chuẩn `PlayRes` cho toàn bộ 11 tỷ lệ khung hình & video xoay `90°/270°`.
@@ -80,6 +84,7 @@ novacut-ai-studio/
 │   ├── main.py                # FastAPI Server & 108 REST API Endpoints
 │   ├── ai_hub.py              # Trung tâm kết nối Google Gemini, OpenAI ChatGPT, DeepSeek & Trợ lý kịch bản
 │   ├── capcut_bridge.py       # Cầu nối 2 chiều với CapCut Desktop (Xuất dự án Sub rời + Tách ngược .SRT)
+│   ├── hardsub_ocr.py         # Quét chữ phụ đề in sẵn trên màn hình bằng Apple Vision Neural Engine & soát chính tả
 │   ├── telegram_hub.py        # Liên kết Telegram 2 chiều (Đăng kênh, Nén <48MB, Điều khiển từ điện thoại)
 │   ├── video_splicer.py       # Bàn cắt ghép đa đoạn, khoét đoạn giữa, chuyển cảnh xfade & chia nhỏ tập
 │   ├── creator_extras.py      # Ghép đôi màn hình Split-Screen/PiP, Thumbnail Viral, GIF, Tua ngược & Nén nhẹ

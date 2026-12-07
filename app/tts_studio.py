@@ -15,6 +15,7 @@ from pydantic import BaseModel, Field
 import soundfile as sf
 
 from .config import SUPPORTED_VOICES, WORKSPACE_DIR, ensure_ffmpeg
+from .dubber import _compute_segment_prosody, _master_voice_audio, _prepare_expressive_tts_text
 from .media_utils import run_cmd
 from .storage_manager import save_to_output_folder
 
@@ -242,10 +243,27 @@ class TTSStudioManager:
                 nonlocal done_cnt
                 mp3_p = clips_dir / f"c_{idx:04d}.mp3"
                 wav_p = clips_dir / f"c_{idx:04d}.wav"
+                exp_txt = _prepare_expressive_tts_text(sentence, req.lang) or sentence
+                dyn_rate, dyn_pitch, dyn_vol, _ = _compute_segment_prosody(
+                    text=exp_txt,
+                    seg_idx=idx,
+                    energy_ratio=1.0,
+                    base_rate=req.rate_pct,
+                    emotion_style="auto_expressive",
+                )
+                # Blend user pitch_hz offset cleanly
+                p_val = max(-20, min(20, int(dyn_pitch.replace("Hz", "")) + req.pitch_hz))
+                final_pitch = f"{p_val:+d}Hz"
                 async with sem:
                     for attempt in range(3):
                         try:
-                            comm = edge_tts.Communicate(text=sentence, voice=voice, rate=rate_str, pitch=pitch_str)
+                            comm = edge_tts.Communicate(
+                                text=exp_txt,
+                                voice=voice,
+                                rate=dyn_rate,
+                                pitch=final_pitch,
+                                volume=dyn_vol,
+                            )
                             await comm.save(str(mp3_p))
                             if mp3_p.exists() and mp3_p.stat().st_size > 100:
                                 break
@@ -256,6 +274,10 @@ class TTSStudioManager:
                             run_cmd,
                             [ffmpeg, "-y", "-i", str(mp3_p), "-ac", "2", "-ar", str(SAMPLE_RATE), "-acodec", "pcm_s16le", str(wav_p)],
                         )
+                        raw_a, _ = await asyncio.to_thread(sf.read, str(wav_p), dtype="float32", always_2d=True)
+                        mono_m = await asyncio.to_thread(_master_voice_audio, raw_a[:, 0])
+                        stereo_m = np.column_stack([mono_m, mono_m])
+                        await asyncio.to_thread(sf.write, str(wav_p), stereo_m, SAMPLE_RATE, subtype="PCM_16")
                         wav_paths[idx] = wav_p
                 done_cnt += 1
                 job.progress = min(84, max(5, int(done_cnt * 82 / total)))
