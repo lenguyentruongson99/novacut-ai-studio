@@ -627,7 +627,7 @@ async def build_dubbed_audio(
 
     base_voice = _resolve_voice_for_target(options.voice_id, options.target_lang)
     options.voice_id = base_voice
-    sem = asyncio.Semaphore(6 if options.tts_engine in ("gemini_tts", "openai_tts") else 18)
+    sem = asyncio.Semaphore(6 if options.tts_engine in ("gemini_tts", "openai_tts") else 24)
     total = max(1, len(segments))
     completed_count = 0
 
@@ -857,10 +857,15 @@ async def build_dubbed_audio(
         fade_ramp = int(0.12 * SAMPLE_RATE)
 
         in_sf = sf.SoundFile(str(orig_wav), "r") if (has_orig_audio and orig_wav.exists()) else None
+        clip_cursor_idx = 0
+        n_placed = len(placed_meta)
+        total_min_est = max(1, int(round(max_end_sample / float(60 * SAMPLE_RATE))))
+        block_no = 0
         try:
             with sf.SoundFile(str(out_wav), "w", samplerate=SAMPLE_RATE, channels=2, subtype="PCM_16") as out_sf:
                 pos = 0
                 while pos < max_end_sample:
+                    block_no += 1
                     cur_len = min(block_frames, max_end_sample - pos)
                     b_end = pos + cur_len
 
@@ -927,8 +932,13 @@ async def build_dubbed_audio(
                             bg_b[haas_delay:, 1] = bg_b[:-haas_delay, 1] * 0.96 - bg_b[haas_delay:, 0] * 0.04
 
                     dub_b = np.zeros(cur_len, dtype=np.float32)
-                    for cs, ce, cpath in placed_meta:
-                        if ce <= pos or cs >= b_end:
+                    while clip_cursor_idx < n_placed and placed_meta[clip_cursor_idx][1] <= pos:
+                        clip_cursor_idx += 1
+                    for p_i in range(clip_cursor_idx, n_placed):
+                        cs, ce, cpath = placed_meta[p_i]
+                        if cs >= b_end:
+                            break
+                        if ce <= pos:
                             continue
                         clip_arr, _ = sf.read(str(cpath), dtype="float32")
                         if clip_arr.ndim > 1:
@@ -953,6 +963,12 @@ async def build_dubbed_audio(
                         mixed_b = np.clip(mixed_raw, -0.96, 0.96).astype(np.float32)
                     out_sf.write(mixed_b)
                     pos = b_end
+                    if progress_cb and total_min_est > 1:
+                        mix_pct = min(99, 85 + int(block_no * 14 / total_min_est))
+                        progress_cb(
+                            mix_pct,
+                            f"🎚️ Đang tách giọng gốc & trộn âm phòng thu ({min(block_no, total_min_est)}/{total_min_est} phút)...",
+                        )
         finally:
             if in_sf is not None:
                 in_sf.close()

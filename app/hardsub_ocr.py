@@ -739,7 +739,7 @@ def refine_segments_with_onscreen_ocr(
                         non_wm_lines += 1
                         if _phonetic_skeleton_match(p_txt, ordered_ws[seg_i].orig_text) >= 0.34:
                             matched_probe += 1
-                    if matched_probe == 0 and non_wm_lines <= 1:
+                    if matched_probe <= 1:
                         return deduplicate_subtitle_segments(ordered_ws), 0
                 except Exception:
                     pass
@@ -755,8 +755,16 @@ def refine_segments_with_onscreen_ocr(
                 return True
             return _extract_kf_at(mid_t, out_jpg)
 
+        seg_ok_flags: list[bool] = []
+        chunk_step = 48
         with ThreadPoolExecutor(max_workers=8) as pool:
-            seg_ok_flags = list(pool.map(_ensure_seg_kf, seg_tasks))
+            for st_i in range(0, len(seg_tasks), chunk_step):
+                part = seg_tasks[st_i : st_i + chunk_step]
+                seg_ok_flags.extend(pool.map(_ensure_seg_kf, part))
+                if progress_cb and len(seg_tasks) > chunk_step:
+                    done_k = min(len(seg_tasks), st_i + len(part))
+                    pct_k = min(65, int(done_k * 65 / len(seg_tasks)))
+                    progress_cb(pct_k, f"👁️ Đang chụp & đối chiếu chữ gốc trên hình ({done_k}/{len(seg_tasks)} câu)...")
 
         kf_paths: list[Path] = []
         valid_seg_indices: list[int] = []
@@ -782,13 +790,16 @@ def refine_segments_with_onscreen_ocr(
             return deduplicate_subtitle_segments(ordered_ws), 0
 
         try:
+            ocr_level = "fast" if (not prefer_pure_ocr and len(kf_paths) > 320) else "accurate"
+            if progress_cb:
+                progress_cb(72, f"👁️ Apple Vision Neural Engine đang đọc {len(kf_paths)} khung phụ đề...")
             acc_map = _run_montage_vision_ocr(
                 vision_bin,
                 kf_paths,
                 tmp_p / "m_acc",
-                "accurate",
+                ocr_level,
                 rec_langs,
-                batch_slots=6,
+                batch_slots=8 if ocr_level == "fast" else 6,
             )
         except Exception:
             return deduplicate_subtitle_segments(ordered_ws), 0

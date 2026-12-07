@@ -514,7 +514,7 @@ def _translate_texts_free(
 
     enriched = _build_glossary_candidates(gpairs, target_lang, source_lang)
     results: list[str] = [""] * len(texts)
-    batch_size = 16
+    batch_size = 20
     total = len(texts)
     batch_starts = list(range(0, total, batch_size))
     done_lines = 0
@@ -570,7 +570,7 @@ def _translate_texts_free(
                 pct = int(done_lines * 100 / total)
             progress_cb(pct, f"⚡ Đang dịch đa luồng chuẩn ngữ cảnh sang {lang_label or target_lang} ({done_lines}/{total} câu)...")
 
-    workers = min(6, max(1, len(batch_starts)))
+    workers = min(8, max(1, len(batch_starts)))
     if workers == 1:
         _process_context_batch(0)
     else:

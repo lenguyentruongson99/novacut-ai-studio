@@ -208,6 +208,7 @@ async def _on_startup() -> None:
     _load_ai_jobs()
     publisher_manager.ensure_scheduler()
     telegram_daemon.sync_from_config()
+    job_manager.schedule_resumable_jobs()
 
 
 @app.middleware("http")
@@ -525,6 +526,15 @@ async def api_delete_job(job_id: str):
     if not ok:
         raise HTTPException(status_code=404, detail="Không tìm thấy mục dịch cần xoá.")
     return {"deleted": job_id}
+
+
+@app.post("/api/jobs/{job_id}/retry")
+async def api_retry_job(job_id: str):
+    job = job_manager.get_job(job_id)
+    if not job:
+        raise HTTPException(status_code=404, detail="Không tìm thấy tiến trình này.")
+    asyncio.create_task(job_manager.resume_existing_job(job_id))
+    return job
 
 
 @app.get("/api/jobs/{job_id}")

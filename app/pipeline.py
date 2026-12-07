@@ -109,6 +109,7 @@ class JobManager:
     def __init__(self) -> None:
         self.jobs: dict[str, JobStatusResponse] = {}
         self._queue_sem = asyncio.Semaphore(1)
+        self._resumable_job_ids: list[str] = []
         self._load_existing_jobs()
 
     def _job_dir(self, job_id: str) -> Path:
@@ -126,12 +127,53 @@ class JobManager:
                 data = json.loads(jfile.read_text(encoding="utf-8"))
                 job = JobStatusResponse.model_validate(data)
                 if job.status in ("queued", "running"):
-                    job.status = "failed"
-                    job.error = "Tiến trình bị gián đoạn do máy chủ khởi động lại."
+                    src_mp4 = jfile.parent / "source.mp4"
+                    if src_mp4.is_file() and src_mp4.stat().st_size > 1024:
+                        job.status = "running"
+                        job.error = None
+                        job.message = "⚡ Đang kích hoạt GPU Apple Metal để tiếp tục xử lý tốc độ cao..."
+                        self._resumable_job_ids.append(job.job_id)
+                    elif job.source_url:
+                        job.status = "queued"
+                        job.error = None
+                        job.message = "⚡ Đang tự động chạy tiếp tiến trình..."
+                        self._resumable_job_ids.append(job.job_id)
+                    else:
+                        job.status = "failed"
+                        job.error = "Tiến trình bị gián đoạn do máy chủ khởi động lại."
                     self._save_state(job)
                 self.jobs[job.job_id] = job
             except Exception:
                 continue
+
+    def schedule_resumable_jobs(self) -> None:
+        ids = list(reversed(self._resumable_job_ids))
+        self._resumable_job_ids.clear()
+        for jid in ids:
+            asyncio.create_task(self.resume_existing_job(jid))
+
+    async def resume_existing_job(self, job_id: str) -> None:
+        job = self.jobs.get(job_id)
+        if not job:
+            return
+        job_dir = self._job_dir(job_id)
+        source_mp4 = job_dir / "source.mp4"
+        if source_mp4.is_file() and source_mp4.stat().st_size > 1024:
+            async with self._queue_sem:
+                try:
+                    job.status = "running"
+                    job.error = None
+                    job.orig_video_url = f"/api/jobs/{job_id}/media/source.mp4"
+                    self._save_state(job)
+                    if job.segments and all(bool((s.vi_text or "").strip()) for s in job.segments):
+                        media_info = await asyncio.to_thread(get_media_info, source_mp4)
+                        await self._synthesize_and_render(job_id, source_mp4, media_info)
+                    else:
+                        await self._process_downloaded_video(job_id, source_mp4, pre_segments=[], pre_lang="auto")
+                except Exception as exc:
+                    self._update(job_id, status="failed", step="error", message=f"Lỗi: {exc}", error=str(exc))
+        elif job.source_url:
+            await self.run_url_job(job_id, job.source_url)
 
     def _update(
         self,
