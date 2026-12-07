@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>NovaCut AI Studio — Tải 4K • Dịch Đa Ngữ • Giọng Đọc TTS • Edit Logo & Làm Mờ • Tạo Phim AI</title>
-  <link rel="stylesheet" href="/style.css?v=7.6" />
+  <link rel="stylesheet" href="/style.css?v=7.7" />
 </head>
 <body>
   <div class="bg-glow bg-glow-pink"></div>
@@ -353,6 +353,12 @@
           <div style="display:flex;gap:14px;align-items:center;flex-wrap:wrap;margin-top:10px;">
             <label class="check-pill"><input type="checkbox" id="bilingualCheck" /><span>📖 Bật Phụ đề Song ngữ (Dòng dịch + Dòng gốc)</span></label>
             <label class="check-pill"><input type="checkbox" id="preferCcCheck" checked /><span>⚡ Ưu tiên lấy Sub CC gốc chính chủ (Bilibili / YouTube / File mềm)</span></label>
+            <div style="display:flex;align-items:center;gap:6px;">
+              <button type="button" class="btn-probe" id="trLoadSrtBtn" style="padding:5px 11px;font-size:12px;">📄 Nạp file .SRT / .VTT có sẵn (Lồng tiếng theo Sub)</button>
+              <input type="file" id="trSrtFileInput" accept=".srt,.vtt,text/plain" hidden />
+              <span class="small-note hidden" id="trSrtNameBadge" style="color:#6ee7b7;font-weight:600;"></span>
+              <button type="button" class="btn-ghost-sm hidden" id="trClearSrtBtn">✖ Bỏ SRT</button>
+            </div>
             <div style="display:flex;align-items:center;gap:8px;margin-left:auto;">
               <span class="field-label" style="margin:0;">📏 Cỡ chữ Sub (<strong id="fontSizeLabel">22</strong>):</span>
               <input type="range" id="fontSizeRange" min="15" max="36" value="22" style="width:120px;" />
@@ -423,8 +429,43 @@
                 <button type="button" class="btn-undo" id="segRedoBtn" disabled>↪️ Làm lại (Redo)</button>
               </div>
             </div>
-            <button type="button" class="btn-rerender" id="rerenderBtn">🔄 Xuất lại</button>
+            <button type="button" class="btn-rerender" id="rerenderBtn">💾 Lưu sửa Sub & Xuất lại</button>
           </div>
+
+          <!-- THANH LỒNG TIẾNG AI 1 CHẠM NGAY THEO ĐÚNG BẢN SUB ĐANG HIỆN -->
+          <div class="subpanel" id="dubFromSubBox" style="margin:10px 0 12px 0;padding:12px;border-color:rgba(16,185,129,0.55);background:linear-gradient(135deg,rgba(16,185,129,0.14),rgba(14,165,233,0.10));">
+            <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:8px;">
+              <strong style="font-size:13.5px;color:#6ee7b7;">🎙️ Sub Xong → Lồng Tiếng AI Chuẩn 100% Theo Đúng Bản Sub Này</strong>
+              <span id="resDubStatusHint" style="font-size:11.5px;color:#cbd5e1;">💬 Kiểm tra / sửa chữ Sub bên dưới rồi bấm Lồng Tiếng ngay</span>
+            </div>
+            <div class="quick-row-3" style="gap:8px;">
+              <div class="form-group">
+                <label class="field-label">Ngôn ngữ Lồng tiếng</label>
+                <select id="resDubLangSelect"></select>
+              </div>
+              <div class="form-group">
+                <label class="field-label">Giọng đọc AI</label>
+                <select id="resDubVoiceSelect"></select>
+              </div>
+              <div class="form-group">
+                <label class="field-label">Phân vai Nam / Nữ</label>
+                <select id="resDubVoiceModeSelect">
+                  <option value="auto_gender" selected>🎭 Tự theo Nam / Nữ từng câu</option>
+                  <option value="single">👤 1 Giọng chính xuyên suốt</option>
+                  <option value="alternating">🔄 Đối thoại Nữ - Nam luân phiên</option>
+                </select>
+              </div>
+            </div>
+            <div style="display:flex;gap:10px;align-items:center;justify-content:space-between;flex-wrap:wrap;margin-top:10px;">
+              <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
+                <label class="check-pill"><input type="checkbox" id="resDubKeepSubCheck" checked /><span>💬 Giữ cả Phụ đề trên hình</span></label>
+                <label class="check-pill"><input type="checkbox" id="resDubVocalIsoCheck" /><span>🎵 Tách giọng gốc giữ nhạc nền</span></label>
+                <label class="check-pill"><input type="checkbox" id="resDubSingCheck" checked /><span>🎤 Tự hát theo nhạc (MV)</span></label>
+              </div>
+              <button type="button" class="btn-primary" id="dubFromCurrentSubBtn" style="width:auto;margin:0;padding:9px 16px;font-size:13px;">🎙️ Lồng Tiếng Theo Đúng Bản Sub Này</button>
+            </div>
+          </div>
+
           <div class="segments-list" id="segmentsList"></div>
         </div>
       </section>
@@ -2359,6 +2400,6 @@
     </div>
   </div>
 
-  <script src="/app.js?v=7.6"></script>
+  <script src="/app.js?v=7.7"></script>
 </body>
 </html>

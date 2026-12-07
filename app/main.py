@@ -595,8 +595,9 @@ async def rerender_job(job_id: str, req: RerenderRequest):
     job = job_manager.get_job(job_id)
     if not job:
         raise HTTPException(status_code=404, detail="Không tìm thấy tiến trình này.")
-    if job.status == "running":
+    if job.status in ("running", "queued"):
         raise HTTPException(status_code=409, detail="Tiến trình đang chạy.")
+    job_manager.mark_rerender_queued(job_id)
     asyncio.create_task(job_manager.rerender_job(job_id, req.segments, req.options))
     return job_manager.get_job(job_id)
 

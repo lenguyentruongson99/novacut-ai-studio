@@ -12,8 +12,9 @@ Tổ hợp sản xuất, tải, phiên dịch lồng tiếng, đọc kịch bả
 
 ### 2. 🌐 Phiên Dịch Ngữ Cảnh Điện Ảnh, Bắt Chữ Sub Gốc Trên Hình & Giọng Đọc Cảm Xúc Nhấn Nhá (`27 → 26 Ngôn Ngữ`)
 - **Chống Sai Chính Tả 4 Lớp Cho Cả Video Không Có Chữ Lẫn Video Có Sub Cứng (`transcriber.py` + `hardsub_ocr.py`)**:
-  1. **Tách Giọng Nói/Hát Sạch Trước Khi Đưa Vào AI Nghe (`prepare_clean_asr_audio_16k`)**: Với các video nước ngoài thuần giọng nói không có chữ trên màn hình, hệ thống tự tách dải giọng trung tâm khỏi nhạc nền/tiếng ồn stereo + khử nhiễu phổ `noisereduce` (giữ trọn âm gió phụ âm `85Hz–7600Hz`) rồi đưa vào **Faster-Whisper `🔥 Large-v3 Turbo`** (`condition_on_previous_text=True` nhớ mạch từ vựng xuyên suốt + chống lặp từ).
-  2. **Quét Chữ Phụ Đề In Sẵn Trên Màn Hình (`Apple Vision Neural Engine`)**: Khi video có chữ in cứng, tự đối chiếu để khoá chuẩn **99.9% chính tả & dấu câu**, kết hợp bộ soát lỗi đồng âm ngữ cảnh & AI Proofreader.
+  1. **Tách Giọng Nói/Hát Sạch + Nhận Diện Chuẩn 100% Đa Ngữ Không Bỏ Sót Câu (`prepare_clean_asr_audio_16k` + `Large-v3 Turbo`)**: Với các video nước ngoài (*Trung, Thái, Tây Ban Nha, Anh, Pháp, Nhật, Hàn...*) không có chữ trên màn hình, hệ thống tự tách dải giọng trung tâm khỏi nhạc nền stereo + khử nhiễu `noisereduce`, khóa trước ngôn ngữ trên 4 phân đoạn thoại thật (`detect_language`), bơm ngữ cảnh chính tả bản xứ (`INITIAL_PROMPTS_BY_LANG`) và chạy **Pass 3 Quét Khoảng Trống Không Bỏ Sót Câu (`_recover_missed_speech_gaps`)** trên mô hình **Faster-Whisper `🔥 Large-v3 Turbo`** đã nạp sẵn trên ổ cứng.
+  2. **Quét Chữ Phụ Đề In Sẵn Trên Màn Hình (`Apple Vision Neural Engine`)**: Khi video có chữ in cứng, tự đối chiếu để khoá chuẩn **99.9% chính tả & dấu câu**, kết hợp bộ soát lỗi đồng âm ngữ cảnh & bộ chặn rò chữ ngoại ngữ 100% khi dịch.
+  3. **🎙️ Sub Xong → Lồng Tiếng AI Ngay Theo Đúng Bản Sub (`1 Chạm`) + Nạp Thẳng File `.SRT / .VTT`**: Cho phép xuất chế độ **Chỉ Gắn Phụ Đề** để kiểm tra/chỉnh sửa từng câu chữ rồi bấm **1 chạm Lồng Tiếng AI bám chuẩn 100% theo đúng bản Sub đang hiện** ngay trên khung kết quả, hoặc nạp sẵn tệp `.SRT / .VTT` để khóa cứng lời đọc từng mili-giây.
 - **🎤 AI Hát Theo Giai Điệu Nhạc Gốc (`singing_engine.py`) & Giọng Đọc Cảm Xúc Nhấn Nhá (`dubber.py`)**:
   - **Video Hát Thì Hát Theo Luôn (`Melody Pitch-Tracking + Vibrato + Plate Reverb`)**: Tự động phát hiện bài hát / MV ca nhạc, bóc tách giai điệu từng nốt nhạc (`12-TET Semitone + Vibrato`) của ca sĩ gốc, tự tách sạch nền nhạc beat Karaoke stereo và dùng động cơ **RubberBand Formant-Preserving (`pedalboard.time_stretch`)** uốn giọng AI **hát đúng cao độ, ngân dài nguyên âm và phủ Chorus + Reverb phòng thu** theo giai điệu bài hát gốc!
   - **Tự Bắt Cảm Xúc Theo Người Nói Gốc**: Đo cường độ âm lượng (`RMS`), ngữ điệu câu hỏi/cảm thán/tâm sự (`?`, `!`, `…`), giữ nhịp thở tự nhiên giữa các vế câu và chọn **5 phong cách diễn cảm** (*Tự động theo người nói, Kể chuyện sâu lắng, Review năng lượng cao, Điện ảnh kịch tính, Tài liệu điềm đạm*).
@@ -92,9 +93,9 @@ novacut-ai-studio/
 │   ├── creator_extras.py      # Ghép đôi màn hình Split-Screen/PiP, Thumbnail Viral, GIF, Tua ngược & Nén nhẹ
 │   ├── oss_powertools.py      # 6 động cơ GitHub Open-Source (Auto-Editor, PySceneDetect, OpenCV, Pedalboard, NoiseReduce, Rembg ONNX)
 │   ├── downloader.py          # Bộ tải 4K đa nền tảng & chuẩn hoá H.264 (avc1)
-│   ├── transcriber.py         # Whisper cửa sổ luồng 10GB+ & lọc chống ảo giác
-│   ├── translator.py          # Dịch đa luồng 15 -> 12 ngôn ngữ
-│   ├── dubber.py              # Lồng tiếng phân vai Nam/Nữ & trộn âm khối 60s
+│   ├── transcriber.py         # Faster-Whisper Large-v3 Turbo 3-Pass 0 bỏ sót câu & lọc giọng sạch
+│   ├── translator.py          # Dịch ngữ cảnh đa câu 27 -> 26 ngôn ngữ & chống rò chữ ngoại ngữ
+│   ├── dubber.py              # Lồng tiếng cảm xúc phân vai Nam/Nữ bám chuẩn 100% theo Sub
 │   ├── video_narrator.py      # Gửi nội dung -> AI đọc trong video + căn khớp Sub
 │   ├── tts_studio.py          # Phòng thu giọng đọc AI TTS độc lập
 │   ├── video_editor.py        # Biên tập đa Logo, Blur/Mosaic, Đen trắng & Màu sắc
@@ -106,7 +107,7 @@ novacut-ai-studio/
 │   ├── continuity_memory.py   # Bộ nhớ lịch sử nhân vật & tạo Prompt hàng loạt
 │   └── ai_creator/            # Động cơ Veo 3, Muse, Kling, Nữ nhảy FLUX & Nữ MC
 ├── static/
-│   ├── index.html             # Giao diện 7 Phòng NovaCut AI Studio
+│   ├── index.html             # Giao diện 8 Phòng NovaCut AI Studio
 │   ├── style.css              # Thiết kế Dark Glassmorphism hiện đại
 │   └── app.js                 # Canvas kéo thả, Live Preview & Undo không giới hạn
 ├── requirements.txt

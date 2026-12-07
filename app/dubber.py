@@ -437,20 +437,30 @@ async def _synthesize_one_tts(
             used_cloud_mp3 = await _try_openai_acting_tts(text, gender, acting_note, openai_key, openai_base, mp3_path)
 
         if not used_cloud_wav and not used_cloud_mp3:
-            for attempt in range(3):
+            sibling_voices = [
+                v["id"] for v in SUPPORTED_VOICES if v["lang"] == target_lang and v["id"] != voice_id
+            ]
+            alt_voice = sibling_voices[0] if sibling_voices else voice_id
+            attempt_specs = [
+                (voice_id, rate_str, pitch_str, vol_str),
+                (voice_id, rate_str, pitch_str, vol_str),
+                (voice_id, "+0%", "+0Hz", "+0%"),
+                (alt_voice, rate_str, "+0Hz", "+0%"),
+            ]
+            for attempt, (v_try, r_try, p_try, vol_try) in enumerate(attempt_specs):
                 try:
                     comm = edge_tts.Communicate(
                         text=text,
-                        voice=voice_id,
-                        rate=rate_str,
-                        pitch=pitch_str,
-                        volume=vol_str,
+                        voice=v_try,
+                        rate=r_try,
+                        pitch=p_try,
+                        volume=vol_try,
                     )
                     await comm.save(str(mp3_path))
                     if mp3_path.exists() and mp3_path.stat().st_size > 100:
                         break
                 except Exception:
-                    await asyncio.sleep(0.6 * (attempt + 1))
+                    await asyncio.sleep(0.55 * (attempt + 1))
             else:
                 return seg.id, None
 

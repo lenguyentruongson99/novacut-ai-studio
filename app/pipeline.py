@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import re
 import shutil
 import time
 import uuid
@@ -12,6 +13,7 @@ from .config import JOBS_DIR, TARGET_LANG_MAP
 from .downloader import download_video_from_url
 from .dubber import build_dubbed_audio
 from .hardsub_ocr import (
+    _parse_srt_content,
     extract_embedded_subtitle_stream,
     proofread_subtitle_segments,
     refine_segments_with_onscreen_ocr,
@@ -64,6 +66,41 @@ def build_social_post_pack(title: str, segments: list[SegmentItem], target_lang:
         tags = f"#viral #trending #{target_lang} #shorts"
 
     return SocialPostPack(summary=lead, titles=titles, hashtags=tags)
+
+
+_VI_UNIQUE_DIACRITIC_RE = re.compile(
+    r"[ăâđêôơưĂÂĐÊÔƠƯắằẳẵặấầẩẫậếềểễệốồổỗộớờởỡợứừửữựỳỷỹỵ]"
+)
+
+
+def _detect_srt_text_lang(segments: list[SegmentItem]) -> str:
+    """Lightweight script/orthography detector so an already-translated .SRT (e.g. Vietnamese) is dubbed 100% verbatim!"""
+    sample = " ".join(s.orig_text for s in segments[:30] if s.orig_text)
+    if not sample.strip():
+        return "auto"
+    if len(_VI_UNIQUE_DIACRITIC_RE.findall(sample)) >= 2:
+        return "vi"
+    if len(re.findall(r"[\u0e00-\u0e7f]", sample)) >= 3:
+        return "th"
+    if len(re.findall(r"[\u0e80-\u0eff]", sample)) >= 3:
+        return "lo"
+    if len(re.findall(r"[\u1780-\u17ff]", sample)) >= 3:
+        return "km"
+    if len(re.findall(r"[\u1000-\u109f]", sample)) >= 3:
+        return "my"
+    if len(re.findall(r"[\u3040-\u30ff]", sample)) >= 2:
+        return "ja"
+    if len(re.findall(r"[\uac00-\ud7af]", sample)) >= 2:
+        return "ko"
+    if len(re.findall(r"[\u4e00-\u9fff]", sample)) >= 2:
+        return "zh"
+    if len(re.findall(r"[\u0400-\u04ff]", sample)) >= 3:
+        return "ru"
+    if len(re.findall(r"[\u0600-\u06ff]", sample)) >= 3:
+        return "ar"
+    if len(re.findall(r"[\u0900-\u097f]", sample)) >= 3:
+        return "hi"
+    return "auto"
 
 
 class JobManager:
@@ -140,6 +177,20 @@ class JobManager:
 
     def get_job(self, job_id: str) -> Optional[JobStatusResponse]:
         return self.jobs.get(job_id)
+
+    def mark_rerender_queued(self, job_id: str) -> None:
+        self._update(
+            job_id,
+            status="queued",
+            step="dub",
+            progress=62,
+            message="Đang chuẩn bị lồng tiếng & xuất video theo bản Phụ đề...",
+            error="",
+        )
+        job = self.jobs.get(job_id)
+        if job:
+            job.error = None
+            self._save_state(job)
 
     async def run_url_job(self, job_id: str, raw_url: str) -> None:
         async with self._queue_sem:
@@ -219,6 +270,16 @@ class JobManager:
         job.duration = round(float(media_info["duration"]), 2)
         self._save_state(job)
 
+        custom_srt_raw = (job.options.custom_srt_text or "").strip()
+        used_custom_srt = False
+        if custom_srt_raw:
+            parsed_custom = _parse_srt_content(custom_srt_raw)
+            if parsed_custom:
+                pre_segments = parsed_custom
+                used_custom_srt = True
+                det_srt_lg = _detect_srt_text_lang(parsed_custom)
+                pre_lang = det_srt_lg if det_srt_lg != "auto" else (job.options.source_lang or "auto")
+
         if not pre_segments and job.options.prefer_bilibili_cc:
             embedded = await asyncio.to_thread(extract_embedded_subtitle_stream, source_mp4)
             if embedded:
@@ -288,18 +349,37 @@ class JobManager:
 
         job.segments = segments
         target_name = TARGET_LANG_MAP.get(job.options.target_lang, TARGET_LANG_MAP["vi"])["name"]
-        self._update(job_id, step="translate", progress=56, message=f"Đang dịch {len(segments)} câu thoại sang {target_name}...")
 
-        def _tr_prog(pct: int, msg: str) -> None:
-            self._update(job_id, step="translate", progress=56 + int(pct * 0.14), message=msg)
+        # If user uploaded a custom .SRT already written in the target language, lock it 100% verbatim for voiceover!
+        if used_custom_srt and job.detected_language == job.options.target_lang:
+            for seg in job.segments:
+                seg.vi_text = seg.orig_text
+                seg.extra_translations[job.options.target_lang] = seg.orig_text
+            if any(lg != job.options.target_lang for lg in job.options.extra_sub_langs):
+                saved_verbatim = [s.orig_text for s in job.segments]
+                job.segments = await asyncio.to_thread(
+                    translate_segments,
+                    job.segments,
+                    job.options,
+                    job.detected_language,
+                    None,
+                )
+                for seg, vb in zip(job.segments, saved_verbatim):
+                    seg.vi_text = vb
+                    seg.extra_translations[job.options.target_lang] = vb
+        else:
+            self._update(job_id, step="translate", progress=56, message=f"Đang dịch {len(segments)} câu thoại sang {target_name}...")
 
-        job.segments = await asyncio.to_thread(
-            translate_segments,
-            job.segments,
-            job.options,
-            job.detected_language,
-            _tr_prog,
-        )
+            def _tr_prog(pct: int, msg: str) -> None:
+                self._update(job_id, step="translate", progress=56 + int(pct * 0.14), message=msg)
+
+            job.segments = await asyncio.to_thread(
+                translate_segments,
+                job.segments,
+                job.options,
+                job.detected_language,
+                _tr_prog,
+            )
         self._save_state(job)
 
         await self._synthesize_and_render(job_id, source_mp4, media_info)
@@ -350,6 +430,11 @@ class JobManager:
                         seg.extra_translations[updated_options.target_lang] = seg.vi_text
 
                 self._update(job_id, status="running", step="dub", progress=72, message="Đang cập nhật bản lồng tiếng & phụ đề mới...")
+
+                if updated_options.output_mode == "sub_only":
+                    for seg in job.segments:
+                        seg.dub_start = None
+                        seg.dub_end = None
 
                 tts_dir = job_dir / "tts_clips"
                 if tts_dir.exists():

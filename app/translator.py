@@ -385,6 +385,29 @@ def _translate_sogou_context_batch(
     return _extract_anchored_lines(str(full_translated), len(batch))
 
 
+NON_LATIN_SCRIPT_RE = re.compile(
+    r"[\u0400-\u04ff\u0600-\u06ff\u0900-\u097f\u0e00-\u0eff\u1000-\u109f\u1780-\u17ff\u3040-\u30ff\u3400-\u9fff\uac00-\ud7af]"
+)
+LATIN_TARGET_SET = {"vi", "en", "es", "fr", "de", "id", "ms", "fil", "it", "pt", "tr", "nl", "pl", "sv"}
+
+
+def _has_untranslated_leakage(orig_line: str, tr_line: str, target_lang: str, source_lang: str) -> bool:
+    if not tr_line or not tr_line.strip():
+        return bool(orig_line and orig_line.strip())
+    if source_lang == target_lang:
+        return False
+    # Check if non-Latin characters leaked into a Latin target subtitle (e.g. leftover Chinese/Thai/Russian in Vietnamese!)
+    if target_lang in LATIN_TARGET_SET and len(NON_LATIN_SCRIPT_RE.findall(tr_line)) >= 1:
+        return True
+    # Check if a 4+ word foreign Latin sentence (e.g. Spanish/French/English) was echoed verbatim untranslated!
+    if len((orig_line or "").split()) >= 4:
+        norm_o = re.sub(r"[\W_]+", "", orig_line.lower())
+        norm_t = re.sub(r"[\W_]+", "", tr_line.lower())
+        if norm_o and norm_o == norm_t:
+            return True
+    return False
+
+
 def _translate_single_free(text: str, target_lang: str, source_lang: str = "auto") -> str:
     clean = text.replace("\n", " ").strip()
     if not clean:
@@ -392,7 +415,9 @@ def _translate_single_free(text: str, target_lang: str, source_lang: str = "auto
     if source_lang == target_lang:
         return clean
 
-    # 1. Microsoft Bing & Sogou Neural MT (fast, zero rate-limit, top Sino-Vietnamese & English context)
+    first_nonempty = ""
+
+    # 1. Microsoft Bing & Sogou Neural MT
     for engine in ("bing", "sogou"):
         try:
             from_code = _engine_lang_code(engine, source_lang, is_source=True)
@@ -404,7 +429,11 @@ def _translate_single_free(text: str, target_lang: str, source_lang: str = "auto
                 to_language=to_code,
             )
             if out and out.strip():
-                return out.strip()
+                cand = out.strip()
+                if not first_nonempty:
+                    first_nonempty = cand
+                if not _has_untranslated_leakage(clean, cand, target_lang, source_lang):
+                    return cand
         except Exception:
             continue
 
@@ -412,7 +441,11 @@ def _translate_single_free(text: str, target_lang: str, source_lang: str = "auto
     try:
         gtx_res = _translate_google_gtx_context_batch([clean], target_lang, source_lang)
         if gtx_res and gtx_res[0].strip():
-            return gtx_res[0].strip()
+            cand = gtx_res[0].strip()
+            if not first_nonempty:
+                first_nonempty = cand
+            if not _has_untranslated_leakage(clean, cand, target_lang, source_lang):
+                return cand
     except Exception:
         pass
 
@@ -422,7 +455,11 @@ def _translate_single_free(text: str, target_lang: str, source_lang: str = "auto
         g_to = _engine_lang_code("google", target_lang)
         out = GoogleTranslator(source=g_from, target=g_to).translate(clean)
         if out and out.strip():
-            return out.strip()
+            cand = out.strip()
+            if not first_nonempty:
+                first_nonempty = cand
+            if not _has_untranslated_leakage(clean, cand, target_lang, source_lang):
+                return cand
     except Exception:
         pass
 
@@ -431,7 +468,11 @@ def _translate_single_free(text: str, target_lang: str, source_lang: str = "auto
         to_code = _engine_lang_code("alibaba", target_lang)
         out = ts.translate_text(clean, translator="alibaba", from_language=from_code, to_language=to_code)
         if out and out.strip():
-            return out.strip()
+            cand = out.strip()
+            if not first_nonempty:
+                first_nonempty = cand
+            if not _has_untranslated_leakage(clean, cand, target_lang, source_lang):
+                return cand
     except Exception:
         pass
 
@@ -442,11 +483,15 @@ def _translate_single_free(text: str, target_lang: str, source_lang: str = "auto
         if mm_src != mm_tgt:
             out = MyMemoryTranslator(source=mm_src, target=mm_tgt).translate(clean)
             if out and out.strip():
-                return out.strip()
+                cand = out.strip()
+                if not first_nonempty:
+                    first_nonempty = cand
+                if not _has_untranslated_leakage(clean, cand, target_lang, source_lang):
+                    return cand
     except Exception:
         pass
 
-    return clean
+    return first_nonempty or clean
 
 
 def _translate_texts_free(
@@ -494,13 +539,22 @@ def _translate_texts_free(
                 )
 
         for offset, tr in enumerate(translated_lines):
-            results[start_idx + offset] = _polish_subtitle_text(
-                tr,
+            orig_ln = batch[offset]
+            cand_tr = tr
+            if _has_untranslated_leakage(orig_ln, cand_tr, target_lang, source_lang):
+                cand_tr = _translate_single_free(orig_ln, target_lang, source_lang)
+            polished = _polish_subtitle_text(
+                cand_tr,
                 target_lang,
                 gpairs,
-                orig_line=batch[offset],
+                orig_line=orig_ln,
                 enriched_glossary=enriched,
             )
+            if target_lang in LATIN_TARGET_SET and source_lang != target_lang:
+                cleaned_lat = re.sub(r"\s+", " ", NON_LATIN_SCRIPT_RE.sub(" ", polished)).strip()
+                if cleaned_lat:
+                    polished = cleaned_lat
+            results[start_idx + offset] = polished
 
         if progress_cb:
             done = min(total, start_idx + len(batch))

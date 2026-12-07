@@ -56,6 +56,7 @@ class JobOptions(BaseModel):
     whisper_model: str = "large-v3-turbo"
     prefer_bilibili_cc: bool = True
     ocr_hardsub_mode: Literal["auto", "prefer_ocr", "whisper_only"] = "auto"
+    custom_srt_text: str = ""
 
     # Translation options
     translation_engine: TranslationEngine = "auto"
