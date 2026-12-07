@@ -25,6 +25,7 @@ from .storage_manager import save_to_output_folder
 from .subtitles import render_final_video, write_all_subtitle_tracks, write_styled_ass
 from .transcriber import prepare_clean_asr_audio_16k, transcribe_audio
 from .translator import _translate_single_free, translate_segments
+from .video_editor import register_protected_subtitle_bundle
 
 
 def build_social_post_pack(title: str, segments: list[SegmentItem], target_lang: str) -> SocialPostPack:
@@ -564,7 +565,11 @@ class JobManager:
                     primary_timings_snapshot = [(s.dub_start, s.dub_end, s.speed_factor) for s in job.segments]
 
                 ass_lg: Optional[Path] = None
-                if lg_opts.output_mode in ("sub_only", "dub_and_sub") or bool((lg_opts.watermark_text or "").strip()):
+                if (
+                    lg_opts.output_mode in ("sub_only", "dub_and_sub")
+                    or bool((lg_opts.watermark_text or "").strip())
+                    or bool((lg_opts.scrolling_ticker_text or "").strip())
+                ):
                     ass_lg = await asyncio.to_thread(
                         write_styled_ass,
                         job.segments,
@@ -639,13 +644,40 @@ class JobManager:
 
             for lg_saved in langs_to_dub:
                 srt_f = job_dir / f"subtitles_{lg_saved}.srt"
+                saved_srt_out: Optional[Path] = None
                 if srt_f.exists():
-                    await asyncio.to_thread(
+                    saved_srt_out = await asyncio.to_thread(
                         save_to_output_folder,
                         srt_f,
                         "translated",
                         f"{job.title}_{lg_saved.upper()}",
                     )
+                # Register clean unburned `source.mp4` + `mixed_dub_{lg}.wav` + `.SRT` so Room 5 Rotate/Flip NEVER flips subtitles!
+                prior_tf = []
+                if job.options.rotate_deg or job.options.mirror_flip or job.options.vertical_flip:
+                    prior_tf.append(
+                        {
+                            "rotate": int(job.options.rotate_deg),
+                            "hflip": bool(job.options.mirror_flip),
+                            "vflip": bool(job.options.vertical_flip),
+                        }
+                    )
+                var_info = job.dubbed_variants.get(lg_saved)
+                dub_wav_p = job_dir / f"mixed_dub_{lg_saved}.wav"
+                for target_mp4 in (
+                    Path(var_info.saved_disk_path) if (var_info and var_info.saved_disk_path) else None,
+                    job_dir / f"output_{lg_saved}.mp4",
+                    (job_dir / "output.mp4") if lg_saved == primary_lg else None,
+                ):
+                    if target_mp4 is not None:
+                        await asyncio.to_thread(
+                            register_protected_subtitle_bundle,
+                            target_mp4,
+                            source_mp4,
+                            saved_srt_out or srt_f,
+                            dub_wav_p if dub_wav_p.exists() else None,
+                            prior_tf,
+                        )
 
             # Refresh URLs of any previously-dubbed variants still present on disk
             for prev_lg, vinfo in list(job.dubbed_variants.items()):
@@ -678,7 +710,11 @@ class JobManager:
             job.subtitle_tracks = tracks
 
             ass_path: Optional[Path] = None
-            if job.options.output_mode in ("sub_only", "dub_and_sub") or bool((job.options.watermark_text or "").strip()):
+            if (
+                job.options.output_mode in ("sub_only", "dub_and_sub")
+                or bool((job.options.watermark_text or "").strip())
+                or bool((job.options.scrolling_ticker_text or "").strip())
+            ):
                 ass_path = await asyncio.to_thread(
                     write_styled_ass,
                     job.segments,
@@ -716,13 +752,36 @@ class JobManager:
                 )
                 job.saved_disk_path = str(saved_out)
             prim_srt_file = job_dir / f"subtitles_{primary_lg}.srt"
+            saved_prim_srt: Optional[Path] = None
             if prim_srt_file.exists():
-                await asyncio.to_thread(
+                saved_prim_srt = await asyncio.to_thread(
                     save_to_output_folder,
                     prim_srt_file,
                     "translated",
-                    f"{job.title}_{primary_lg.upper()}",
+                    f"{job.title}_{primary_lg.upper()}_SUB",
                 )
+            prior_tf_sub = []
+            if job.options.rotate_deg or job.options.mirror_flip or job.options.vertical_flip:
+                prior_tf_sub.append(
+                    {
+                        "rotate": int(job.options.rotate_deg),
+                        "hflip": bool(job.options.mirror_flip),
+                        "vflip": bool(job.options.vertical_flip),
+                    }
+                )
+            for target_mp4 in (
+                Path(job.saved_disk_path) if job.saved_disk_path else None,
+                out_mp4_path if out_mp4_path.exists() else None,
+            ):
+                if target_mp4 is not None:
+                    await asyncio.to_thread(
+                        register_protected_subtitle_bundle,
+                        target_mp4,
+                        source_mp4,
+                        saved_prim_srt or prim_srt_file,
+                        None,
+                        prior_tf_sub,
+                    )
 
         job.social_pack = await asyncio.to_thread(
             build_social_post_pack,

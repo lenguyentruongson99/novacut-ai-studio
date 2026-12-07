@@ -284,6 +284,79 @@
           </div>
         </div>
 
+        <!-- BẢNG KHUNG VIỀN GHI CHỮ VIRAL (YOUTUBE 2 MÀU • FB CHỮ CHẠY • 3 MẪU TIKTOK) & KHIÊN CHỐNG BẢN QUYỀN -->
+        <div class="subpanel" style="margin-top:10px;margin-bottom:10px;border-color:rgba(250,204,92,0.55);background:linear-gradient(180deg,rgba(245,158,11,0.10),rgba(15,23,42,0.62));">
+          <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;">
+            <h4 style="color:#fde68a;">🖼️ Khung Viền Ghi Chữ Viral (YouTube 2 Màu • FB Khung Màu Chữ Chạy • TikTok News) & 🛡️ Chống Bản Quyền</h4>
+            <span style="font-size:11.5px;color:#6ee7b7;font-weight:600;">🔒 Đã bật Khoá Phụ đề: Xoay / Lật video chỉ xoay hình, Sub luôn đứng thẳng 100%!</span>
+          </div>
+
+          <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:8px;">
+            <button type="button" class="btn-ghost-sm tr-vframe-btn" data-vfpreset="none">🚫 Không khung (Gốc)</button>
+            <button type="button" class="btn-ghost-sm tr-vframe-btn" data-vfpreset="yt_review_2color" style="border-color:#facc15;color:#fef08a;">🎬 YT Review Phim 2 Màu Chữ (16:9)</button>
+            <button type="button" class="btn-ghost-sm tr-vframe-btn" data-vfpreset="fb_reels_meme" style="border-color:#f43f5e;color:#fecdd3;">😂 FB Reels Khung Màu + Chữ Chạy Hồng (9:16)</button>
+            <button type="button" class="btn-ghost-sm tr-vframe-btn" data-vfpreset="tiktok_news_60s" style="border-color:#38bdf8;color:#bae6fd;">📱 TikTok 60giay Nền Mờ + Ngày Nghiêng (9:16)</button>
+            <button type="button" class="btn-ghost-sm tr-vframe-btn" data-vfpreset="tiktok_hanoinews" style="border-color:#fde047;color:#fef9c3;">📰 TikTok Bản Tin 2 Màu Hà Nội News (9:16)</button>
+            <button type="button" class="btn-ghost-sm tr-vframe-btn" data-vfpreset="tiktok_trending_glow" style="border-color:#fb923c;color:#fed7aa;">🔥 TikTok Khung Viền Cam Phát Sáng (9:16)</button>
+          </div>
+
+          <div class="quick-row-4" style="margin-top:10px;">
+            <div class="form-group">
+              <label class="field-label">🖼️ Mẫu Khung Nền Tảng</label>
+              <select id="trViralFrameSelect">
+                <option value="none" selected>🚫 Không đóng khung mẫu</option>
+                <option value="yt_review_2color">🎬 YouTube Review Phim 2 Màu Đen-Vàng (16:9)</option>
+                <option value="fb_reels_meme">😂 Facebook Reels Khung Đỏ Meme Doodle (9:16)</option>
+                <option value="tiktok_news_60s">📱 TikTok Tin Tức Nền Mờ 60giay + Nhãn Nghiêng (9:16)</option>
+                <option value="tiktok_hanoinews">📰 TikTok Bản Tin 2 Màu + Logo Chữ Xếp Tầng (9:16)</option>
+                <option value="tiktok_trending_glow">🔥 TikTok Khung Viền Cam Phát Sáng EyePlus (9:16)</option>
+              </select>
+            </div>
+            <div class="form-group">
+              <label class="field-label">🏃 Hiệu Ứng Chữ Phụ Đề Chạy</label>
+              <select id="trSubAnimSelect">
+                <option value="auto_theme" selected>✨ Tự động theo Mẫu Khung / Màu Sub</option>
+                <option value="karaoke_word_pop">🔥 Chữ chạy nhảy màu từng từ (Chuẩn FB Reels / TikTok)</option>
+                <option value="karaoke_sweep">🎤 Chữ chạy quét màu Karaoke mượt từng âm</option>
+                <option value="static_clean">💬 Phụ đề tĩnh rõ nét chuẩn Điện ảnh</option>
+              </select>
+            </div>
+            <div class="form-group">
+              <label class="field-label">🎨 Màu Nền Khung & Màu Nhấn Chữ `[...]`</label>
+              <div style="display:flex;gap:8px;align-items:center;">
+                <label class="small-note" style="display:flex;align-items:center;gap:4px;">Khung <input type="color" id="trFrameBarColorInput" value="#C93333" style="width:34px;height:30px;padding:0;border:none;background:none;cursor:pointer;" /></label>
+                <label class="small-note" style="display:flex;align-items:center;gap:4px;">Nhấn <input type="color" id="trFrameAccentColorInput" value="#F5D033" style="width:34px;height:30px;padding:0;border:none;background:none;cursor:pointer;" /></label>
+                <label class="small-note" style="display:flex;align-items:center;gap:4px;">Chữ chạy <input type="color" id="trSubHighlightColorInput" value="#FF3DC8" style="width:34px;height:30px;padding:0;border:none;background:none;cursor:pointer;" /></label>
+              </div>
+            </div>
+            <div class="form-group checkbox-stack" style="justify-content:center;">
+              <label class="check-item"><input type="checkbox" id="trSubUppercaseCheck" /><span>🔠 IN HOA phụ đề nổi bật</span></label>
+              <label class="check-item"><input type="checkbox" id="trAntiCopyrightCheck" /><span style="color:#6ee7b7;font-weight:700;">🛡️ Khiên Chống Bản Quyền YT/FB/TikTok</span></label>
+            </div>
+          </div>
+
+          <div class="grid-2-gap" style="margin-top:8px;">
+            <div class="form-group">
+              <label class="field-label">✍️ Ghi chữ lên Khung Trên — Bọc `[từ khoá]` để tô màu nhấn Vàng/Cam!</label>
+              <input type="text" id="trFrameTopTextInput" placeholder="VD: Hoàng Hậu Ly Hôn Nhà Vua [Để Yêu] Hoàng Tử Điển Trai (hoặc GIẢI BOXING CHO NGƯỜI KHUYẾT TẬT)" />
+            </div>
+            <div class="form-group">
+              <label class="field-label">✍️ Ghi chữ lên Khung Dưới (2 màu chữ tự động hoặc dùng `[...]`) </label>
+              <input type="text" id="trFrameBotTextInput" placeholder="VD: Review Phim: [Hoàng Hậu Tái Hôn] (Bản Full)" />
+            </div>
+          </div>
+          <div class="grid-2-gap" style="margin-top:6px;">
+            <div class="form-group">
+              <label class="field-label">🏷️ Nhãn Hashtag / Ngày đăng nghiêng / Tên Kênh</label>
+              <input type="text" id="trFrameBadgeTextInput" placeholder="VD: #SƠ HỞ LÀ HÀI  hoặc  NGÀY ĐĂNG: 07/12/2026  hoặc  HÀ NỘI | NEWS" />
+            </div>
+            <div class="form-group">
+              <label class="field-label">📰 Dòng chữ chạy ngang băng chuyền (FB / Bản tin — tuỳ chọn)</label>
+              <input type="text" id="trScrollingTickerInput" placeholder="Gõ dòng chữ muốn cho chạy ngang liên tục dưới màn hình (bỏ trống nếu không dùng)..." />
+            </div>
+          </div>
+        </div>
+
         <!-- BẢNG CHUẨN HOÁ AI QUÉT SUB TRÊN HÌNH, GIỌNG ĐỌC CẢM XÚC NHẤN NHÁ & TỪ ĐIỂN -->
         <div class="subpanel" style="margin-top:10px;margin-bottom:10px;border-color:rgba(16,185,129,0.45);background:linear-gradient(180deg,rgba(16,185,129,0.08),rgba(15,23,42,0.55));">
           <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;">
@@ -1227,21 +1300,42 @@
               <input type="text" id="edBotBannerInput" placeholder="Dòng chữ chạy dưới đáy (tuỳ chọn)" style="margin-top:6px;" />
             </div>
 
-            <!-- 1B. TỶ LỆ TIKTOK / FACEBOOK / YOUTUBE, BÓP KHÍT TỶ LỆ VIDEO LỚN & VIỀN STUDIO 3D -->
+            <!-- 1B. TỶ LỆ TIKTOK / FACEBOOK / YOUTUBE, KHUNG VIỀN GHI CHỮ 2 MÀU & VIỀN STUDIO 3D -->
             <div class="subpanel" style="margin-top:12px;border-color:rgba(250,204,92,0.42);">
-              <h4>📐 Chuẩn Tỷ Lệ TikTok • Facebook • YouTube & Tự Bóp Khít Mọi Video Kích Thước Lớn (4K/8K)</h4>
-              <div class="small-note" style="margin-top:4px;color:#fde68a;">Chọn nhanh mẫu chuẩn thuật toán từng nền tảng:</div>
+              <h4>📐 Khung Viền Ghi Chữ Viral (YT 2 Màu • FB Khung Đỏ Chữ Chạy • TikTok News) & Chuẩn Tỷ Lệ 4K</h4>
+              <div class="small-note" style="margin-top:4px;color:#fde68a;">1 chạm áp dụng ngay mẫu khung Hot Trend (tự bật chống bản quyền & căn chữ chuẩn):</div>
               <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:6px;">
-                <button type="button" class="btn-ghost-sm ed-fpreset" data-fpreset="tt_crop_viral">🎵 TikTok 9:16 Tràn Màn + Xu Hướng</button>
+                <button type="button" class="btn-ghost-sm ed-fpreset" data-fpreset="viral_yt_2color" style="border-color:#facc15;color:#fef08a;">🎬 YT Review 2 Màu Chữ (16:9)</button>
+                <button type="button" class="btn-ghost-sm ed-fpreset" data-fpreset="viral_fb_meme" style="border-color:#f43f5e;color:#fecdd3;">😂 FB Khung Màu + Chữ Chạy Hồng (9:16)</button>
+                <button type="button" class="btn-ghost-sm ed-fpreset" data-fpreset="viral_tt_60s" style="border-color:#38bdf8;color:#bae6fd;">📱 TikTok 60giay + Ngày Nghiêng (9:16)</button>
+                <button type="button" class="btn-ghost-sm ed-fpreset" data-fpreset="viral_tt_hanoi" style="border-color:#fde047;color:#fef9c3;">📰 TikTok Bản Tin 2 Màu (9:16)</button>
+                <button type="button" class="btn-ghost-sm ed-fpreset" data-fpreset="viral_tt_glow" style="border-color:#fb923c;color:#fed7aa;">🔥 TikTok Viền Cam Glow (9:16)</button>
+                <button type="button" class="btn-ghost-sm ed-fpreset" data-fpreset="tt_crop_viral">🎵 TikTok 9:16 Tràn Màn</button>
                 <button type="button" class="btn-ghost-sm ed-fpreset" data-fpreset="tt_stretch">🎵 TikTok 9:16 Bóp Khít 100%</button>
-                <button type="button" class="btn-ghost-sm ed-fpreset" data-fpreset="tt_card_88">🎵 TikTok 9:16 Thẻ Bo Góc 88%</button>
-                <button type="button" class="btn-ghost-sm ed-fpreset" data-fpreset="fb_4_5">📘 FB Bảng Tin 4:5 (Ăn Đề Xuất)</button>
-                <button type="button" class="btn-ghost-sm ed-fpreset" data-fpreset="fb_9_16">📘 FB Reels / Story 9:16</button>
-                <button type="button" class="btn-ghost-sm ed-fpreset" data-fpreset="sq_1_1">📘 FB / IG Vuông 1:1</button>
+                <button type="button" class="btn-ghost-sm ed-fpreset" data-fpreset="fb_4_5">📘 FB Bảng Tin 4:5</button>
                 <button type="button" class="btn-ghost-sm ed-fpreset" data-fpreset="yt_gold_76">🏆 YT Thu Nhỏ 76% Viền Vàng</button>
-                <button type="button" class="btn-ghost-sm ed-fpreset" data-fpreset="yt_ambient_80">✨ YT Thu Nhỏ 80% Nền Mờ</button>
-                <button type="button" class="btn-ghost-sm ed-fpreset" data-fpreset="yt_news_78">📺 YT Bản Tin 78%</button>
                 <button type="button" class="btn-ghost-sm ed-fpreset" data-fpreset="reset_100" style="color:#93c5fd;">🔄 Về Gốc 100%</button>
+              </div>
+
+              <div class="grid-2-gap" style="margin-top:10px;">
+                <div class="form-group">
+                  <label class="field-label">🌟 Mẫu Khung Viền Ghi Chữ Chuyên Biệt (YT / FB / TikTok)</label>
+                  <select id="edViralFrameSelect">
+                    <option value="none" selected>🎨 Tự tuỳ chỉnh Khung / Tỷ lệ bên dưới</option>
+                    <option value="yt_review_2color">🎬 YouTube Review Phim 2 Màu Đen-Vàng (16:9)</option>
+                    <option value="fb_reels_meme">😂 Facebook Reels Khung Màu Meme Doodle (9:16)</option>
+                    <option value="tiktok_news_60s">📱 TikTok Tin Tức Nền Mờ 60giay + Nhãn Nghiêng (9:16)</option>
+                    <option value="tiktok_hanoinews">📰 TikTok Bản Tin 2 Màu + Logo Xếp Tầng (9:16)</option>
+                    <option value="tiktok_trending_glow">🔥 TikTok Khung Viền Cam Phát Sáng EyePlus (9:16)</option>
+                  </select>
+                </div>
+                <div class="form-group">
+                  <label class="field-label">🎨 Màu Khung FB & Màu Chữ Nhấn `[từ khoá]`</label>
+                  <div style="display:flex;gap:10px;align-items:center;">
+                    <label class="small-note" style="display:flex;align-items:center;gap:5px;">Màu khung <input type="color" id="edFrameBarColorInput" value="#C93333" style="width:36px;height:30px;padding:0;border:none;background:none;cursor:pointer;" /></label>
+                    <label class="small-note" style="display:flex;align-items:center;gap:5px;">Màu nhấn <input type="color" id="edFrameAccentColorInput" value="#F5D033" style="width:36px;height:30px;padding:0;border:none;background:none;cursor:pointer;" /></label>
+                  </div>
+                </div>
               </div>
 
               <div class="grid-2-gap" style="margin-top:10px;">
@@ -1346,8 +1440,12 @@
               </div>
 
               <div class="grid-2-gap" style="margin-top:8px;">
-                <input type="text" id="edFrameTopTextInput" placeholder="Chữ trên lề Viền Trên (VD: TẬP 1 • BÍ ẨN VŨ TRỤ)" />
-                <input type="text" id="edFrameBotTextInput" placeholder="Chữ trên lề Viền Dưới (VD: 🔔 Đăng ký kênh để đón xem tập mới)" />
+                <input type="text" id="edFrameTopTextInput" placeholder="✍️ Chữ Khung Trên — Bọc [từ khoá] để tô màu nhấn! (VD: Hoàng Hậu [Để Yêu] Hoàng Tử)" />
+                <input type="text" id="edFrameBotTextInput" placeholder="✍️ Chữ Khung Dưới (VD: Review Phim: [Hoàng Hậu Tái Hôn] (Bản Full))" />
+              </div>
+              <div class="grid-2-gap" style="margin-top:6px;">
+                <input type="text" id="edFrameBadgeInput" placeholder="🏷️ Nhãn Hashtag / Ngày đăng nghiêng (VD: #SƠ HỞ LÀ HÀI hoặc NGÀY ĐĂNG: 07/12/2026)" />
+                <input type="text" id="edScrollingTickerInput" placeholder="📰 Chữ chạy ngang băng chuyền tin tức FB (tuỳ chọn)" />
               </div>
             </div>
 
@@ -1431,19 +1529,45 @@
                 </div>
               </div>
 
-              <details class="advanced-panel" style="margin-top:10px;">
-                <summary>💬 Gắn thêm Phụ đề tự gõ / tệp .SRT & căn chỉnh độ cao Sub trực tiếp</summary>
+              <details class="advanced-panel" open style="margin-top:10px;border-color:rgba(52,211,153,0.45);">
+                <summary style="color:#6ee7b7;font-weight:700;">💬 Khoá Bảo Vệ Phụ Đề (.SRT) Khi Xoay / Lật Video & Chữ Chạy Nhảy Màu Từng Từ (FB / TikTok)</summary>
                 <div style="margin-top:8px;">
-                  <textarea id="edCustomSrtInput" rows="3" placeholder="Dán nội dung tệp .SRT hoặc gõ từng dòng chữ (mỗi dòng 1 câu, hệ thống sẽ tự chia đều khớp thời lượng video)..."></textarea>
-                  <div class="grid-2-gap" style="margin-top:6px;">
+                  <div id="edProtectedSrtBadge" class="hidden" style="margin-bottom:8px;padding:8px 10px;border-radius:8px;background:rgba(16,185,129,0.16);border:1px solid rgba(52,211,153,0.5);font-size:12px;color:#a7f3d0;"></div>
+                  <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:6px;margin-bottom:6px;">
+                    <label class="check-item"><input type="checkbox" id="edPreserveSubCheck" checked /><span>🔒 <strong>Khoá Phụ đề không bị lật ngược / xoay nghiêng</strong> khi Xoay 90°/180° hoặc Lật video</span></label>
+                    <div style="display:flex;gap:6px;">
+                      <button type="button" class="btn-ghost-sm" id="edLoadSrtFileBtn">📄 Nạp file .SRT</button>
+                      <input type="file" id="edSrtFileInput" accept=".srt,.vtt,.txt" hidden />
+                      <button type="button" class="btn-ghost-sm" id="edSaveSrtFileBtn" style="color:#6ee7b7;border-color:#34d399;">💾 Lưu file .SRT rời</button>
+                    </div>
+                  </div>
+                  <textarea id="edCustomSrtInput" rows="3" placeholder="Phụ đề gốc của video đã dịch sẽ tự động nạp vào đây (hoặc dán .SRT / gõ từng dòng câu thoại)... Khi bạn Lật ngang / Xoay video, chữ Sub luôn đứng thẳng dễ đọc!"></textarea>
+                  <div class="grid-2-gap" style="margin-top:8px;">
                     <div class="form-group">
-                      <label class="field-label">Độ cao Sub từ đáy lên: <strong id="edSubPosLbl">12%</strong></label>
-                      <input type="range" id="edSubPosRange" min="4" max="46" value="12" />
+                      <label class="field-label">🎨 Mẫu Màu Phụ Đề</label>
+                      <select id="edSubThemeSelect"></select>
+                    </div>
+                    <div class="form-group">
+                      <label class="field-label">🏃 Kiểu Chữ Chạy FB / TikTok</label>
+                      <select id="edSubAnimSelect">
+                        <option value="auto_theme" selected>✨ Tự động theo Mẫu Khung / Màu Sub</option>
+                        <option value="karaoke_word_pop">🔥 Chữ chạy nhảy màu từng từ (FB Reels / TikTok)</option>
+                        <option value="karaoke_sweep">🎤 Chữ chạy quét màu Karaoke mượt</option>
+                        <option value="static_clean">💬 Phụ đề tĩnh rõ nét</option>
+                      </select>
+                    </div>
+                    <div class="form-group">
+                      <label class="field-label">Độ cao Sub từ đáy lên: <strong id="edSubPosLbl">14%</strong></label>
+                      <input type="range" id="edSubPosRange" min="4" max="46" value="14" />
                     </div>
                     <div class="form-group">
                       <label class="field-label">Cỡ chữ Sub: <strong id="edSubSizeLbl">24</strong></label>
-                      <input type="range" id="edSubSizeRange" min="15" max="42" value="24" />
+                      <input type="range" id="edSubSizeRange" min="15" max="44" value="24" />
                     </div>
+                  </div>
+                  <div style="display:flex;gap:14px;align-items:center;margin-top:6px;flex-wrap:wrap;">
+                    <label class="small-note" style="display:flex;align-items:center;gap:5px;">🎨 Màu từ đang đọc: <input type="color" id="edSubHighlightColorInput" value="#FF3DC8" style="width:36px;height:28px;padding:0;border:none;background:none;cursor:pointer;" /></label>
+                    <label class="check-item"><input type="checkbox" id="edSubUppercaseCheck" /><span>🔠 IN HOA toàn bộ chữ chạy</span></label>
                   </div>
                 </div>
               </details>
@@ -2406,6 +2530,6 @@
     </div>
   </div>
 
-  <script src="/app.js?v=8.1"></script>
+  <script src="/app.js?v=8.2"></script>
 </body>
 </html>

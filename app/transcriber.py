@@ -8,7 +8,7 @@ import threading
 import unicodedata
 from typing import Callable, Optional
 
-from faster_whisper import WhisperModel
+from faster_whisper import BatchedInferencePipeline, WhisperModel
 import numpy as np
 import soundfile as sf
 
@@ -18,6 +18,7 @@ from .schemas import SegmentItem
 
 _MODEL_LOCK = threading.Lock()
 _MODEL_CACHE: dict[str, WhisperModel] = {}
+_BATCHED_CACHE: dict[str, BatchedInferencePipeline] = {}
 
 CJK_NOSPACE_LANGS = {"zh", "zh-TW", "yue", "ja"}
 BRAHMIC_NOSPACE_LANGS = {"th", "km", "lo", "my"}
@@ -111,6 +112,14 @@ def get_whisper_model(model_name: str) -> WhisperModel:
         return _MODEL_CACHE[model_name]
 
 
+def get_batched_whisper_pipeline(model_name: str) -> BatchedInferencePipeline:
+    with _MODEL_LOCK:
+        if model_name not in _BATCHED_CACHE:
+            base_model = get_whisper_model(model_name)
+            _BATCHED_CACHE[model_name] = BatchedInferencePipeline(model=base_model)
+        return _BATCHED_CACHE[model_name]
+
+
 def _is_hallucination(text: str, initial_prompt: str = "") -> bool:
     t = (text or "").strip()
     if not t:
@@ -174,28 +183,41 @@ def prepare_clean_asr_audio_16k(
 
     if stereo_bgm_ratio > 0.34 and mid.size >= 4096:
         win = 2048
-        hop = 512
+        hop = 512  # win == 4 * hop -> vectorized 4-phase 2D STFT (~40x faster!)
         w_fn = np.hanning(win).astype(np.float32)
+        w_sq = w_fn * w_fn
         pad = win
-        m_pad = np.pad(mid, (pad, pad))
-        s_pad = np.pad(side, (pad, pad))
-        out_pad = np.zeros_like(m_pad)
-        norm_pad = np.zeros_like(m_pad)
+        raw_padded = mid.size + 2 * pad
+        rem = (raw_padded - win) % hop
+        extra_tail = (hop - rem) % hop
+        m_pad = np.pad(mid, (pad, pad + extra_tail))
+        s_pad = np.pad(side, (pad, pad + extra_tail))
+
         freqs = np.fft.rfftfreq(win, d=1.0 / sr)
         band_weight = np.ones_like(freqs, dtype=np.float32)
         band_weight[freqs < 80.0] = 0.12
         band_weight[(freqs >= 200.0) & (freqs <= 5200.0)] = 1.15
 
-        for pos in range(0, m_pad.size - win, hop):
-            M = np.fft.rfft(m_pad[pos : pos + win] * w_fn)
-            S = np.fft.rfft(s_pad[pos : pos + win] * w_fn)
-            mag_m = np.abs(M) + 1e-8
-            mag_s = np.abs(S)
-            mask = np.clip((mag_m - 0.68 * mag_s) / mag_m, 0.26, 1.0).astype(np.float32)
-            clean_frame = np.fft.irfft(M * mask * band_weight, n=win).astype(np.float32)
-            out_pad[pos : pos + win] += clean_frame * w_fn
-            norm_pad[pos : pos + win] += w_fn * w_fn
+        m_frames = np.lib.stride_tricks.sliding_window_view(m_pad, win)[::hop] * w_fn
+        s_frames = np.lib.stride_tricks.sliding_window_view(s_pad, win)[::hop] * w_fn
+        M = np.fft.rfft(m_frames, axis=-1)
+        S = np.fft.rfft(s_frames, axis=-1)
+        mag_m = np.abs(M) + 1e-8
+        mag_s = np.abs(S)
+        mask = np.clip((mag_m - 0.68 * mag_s) / mag_m, 0.26, 1.0).astype(np.float32)
+        clean_frames = np.fft.irfft(M * mask * band_weight[None, :], n=win, axis=-1).astype(np.float32) * w_fn
 
+        n_frames = clean_frames.shape[0]
+        n_ph = win // hop
+        out_2d = np.zeros((n_frames + n_ph - 1, hop), dtype=np.float32)
+        norm_2d = np.zeros((n_frames + n_ph - 1, hop), dtype=np.float32)
+        for ph in range(n_ph):
+            c0, c1 = ph * hop, (ph + 1) * hop
+            out_2d[ph : ph + n_frames] += clean_frames[:, c0:c1]
+            norm_2d[ph : ph + n_frames] += w_sq[c0:c1]
+
+        out_pad = out_2d.reshape(-1)
+        norm_pad = norm_2d.reshape(-1)
         valid = norm_pad > 1e-6
         out_pad[valid] /= norm_pad[valid]
         vocal_44k = out_pad[pad : pad + mid.size]
@@ -457,18 +479,19 @@ def _recover_missed_speech_gaps(
     ref_rms = float(np.median(speech_rms_vals)) if speech_rms_vals else 0.04
 
     sorted_ch = sorted(existing_chunks, key=lambda x: x["start"])
+    min_gap_sec = 1.65 if total_dur <= 420.0 else 2.55
     gaps: list[tuple[float, float]] = []
     if not sorted_ch:
         gaps.append((0.0, total_dur))
     else:
-        if sorted_ch[0]["start"] >= 1.50:
+        if sorted_ch[0]["start"] >= min_gap_sec:
             gaps.append((0.0, sorted_ch[0]["start"] - 0.08))
         for idx in range(len(sorted_ch) - 1):
             g_s = sorted_ch[idx]["end"] + 0.08
             g_e = sorted_ch[idx + 1]["start"] - 0.08
-            if g_e - g_s >= 1.50:
+            if g_e - g_s >= min_gap_sec:
                 gaps.append((g_s, g_e))
-        if total_dur - sorted_ch[-1]["end"] >= 1.60:
+        if total_dur - sorted_ch[-1]["end"] >= min_gap_sec + 0.10:
             gaps.append((sorted_ch[-1]["end"] + 0.08, total_dur))
 
     if not gaps:
@@ -499,24 +522,23 @@ def _recover_missed_speech_gaps(
         if i1 - i0 < int(0.55 * sr):
             continue
         raw_sl = waveform[i0:i1]
-        # Enhance vocal frequencies (220Hz-4800Hz) and attenuate sub-bass drums (<95Hz) before checking energy!
-        voc_sl = _enhance_vocal_band_16k(raw_sl, sr)
-        # Measure vocal-band RMS vs raw RMS to ignore pure sub-bass / silent ambient tails
         raw_win_rms = [
             float(np.sqrt(np.mean(raw_sl[p : p + win_300] ** 2)))
             for p in range(0, max(1, raw_sl.size - win_300), hop_150)
         ]
         max_raw_rms = max(raw_win_rms) if raw_win_rms else 0.0
-        if max_raw_rms < max(0.012, ref_rms * 0.26):
+        if max_raw_rms < max(0.014, ref_rms * 0.28):
             continue
+        # Enhance vocal frequencies (220Hz-4800Hz) and attenuate sub-bass drums (<95Hz)
+        voc_sl = _enhance_vocal_band_16k(raw_sl, sr)
 
         try:
             seg_g, _ = model.transcribe(
                 voc_sl,
                 language=lang_arg or detected_lang,
                 initial_prompt=init_prompt or None,
-                beam_size=5,
-                temperature=(0.0, 0.2),
+                beam_size=3,
+                temperature=0.0,
                 repetition_penalty=1.08,
                 no_repeat_ngram_size=4,
                 vad_filter=False,
@@ -546,6 +568,7 @@ def _recover_missed_speech_gaps(
 
 def _transcribe_waveform_block(
     model: WhisperModel,
+    batched_pipeline: Optional[BatchedInferencePipeline],
     audio_waveform: np.ndarray,
     sr: int,
     lang_arg: Optional[str],
@@ -569,31 +592,61 @@ def _transcribe_waveform_block(
     prompt_key = source_lang if source_lang != "auto" else (lang_arg or detected_lang)
     init_prompt = INITIAL_PROMPTS_BY_LANG.get(prompt_key, "")
 
-    # Pass 1: Bounded 14s VAD windows (`max_speech_duration_s=14.0`) + `condition_on_previous_text=False`
-    # + `log_prob_threshold=None` so Whisper NEVER freezes or drops 30s-60s rap/music/narration blocks!
-    segments_gen, info = model.transcribe(
-        audio_waveform,
-        language=lang_arg,
-        initial_prompt=init_prompt or None,
-        beam_size=5,
-        best_of=5,
-        temperature=(0.0, 0.2, 0.4),
-        repetition_penalty=1.07,
-        no_repeat_ngram_size=4,
-        compression_ratio_threshold=3.55,
-        vad_filter=True,
-        vad_parameters={
-            "threshold": 0.18,
-            "min_speech_duration_ms": 120,
-            "max_speech_duration_s": 14.0,
-            "min_silence_duration_ms": 220,
-            "speech_pad_ms": 260,
-        },
-        no_speech_threshold=0.92,
-        log_prob_threshold=None,
-        word_timestamps=True,
-        condition_on_previous_text=False,
-    )
+    vad_cfg = {
+        "threshold": 0.18,
+        "min_speech_duration_ms": 120,
+        "max_speech_duration_s": 15.0,
+        "min_silence_duration_ms": 220,
+        "speech_pad_ms": 240,
+    }
+
+    # Pass 1: Parallel BatchedInferencePipeline (`batch_size=10`, `chunk_length=15`) for ~2x-3x faster multi-chunk GEMM decoding
+    # with word-level timestamps so `_split_words_into_chunks` produces exact 2s-5s sentence timings!
+    use_batched = batched_pipeline is not None and block_dur >= 18.0
+    segments_gen = None
+    info = None
+    if use_batched and batched_pipeline is not None:
+        try:
+            segments_gen, info = batched_pipeline.transcribe(
+                audio_waveform,
+                language=lang_arg,
+                initial_prompt=init_prompt or None,
+                beam_size=4,
+                best_of=4,
+                temperature=(0.0, 0.2),
+                repetition_penalty=1.07,
+                no_repeat_ngram_size=4,
+                compression_ratio_threshold=3.55,
+                vad_filter=True,
+                vad_parameters=vad_cfg,
+                chunk_length=15,
+                batch_size=10,
+                no_speech_threshold=0.92,
+                log_prob_threshold=None,
+                word_timestamps=True,
+                condition_on_previous_text=False,
+            )
+        except Exception:
+            segments_gen = None
+
+    if segments_gen is None:
+        segments_gen, info = model.transcribe(
+            audio_waveform,
+            language=lang_arg,
+            initial_prompt=init_prompt or None,
+            beam_size=4,
+            best_of=4,
+            temperature=(0.0, 0.2),
+            repetition_penalty=1.07,
+            no_repeat_ngram_size=4,
+            compression_ratio_threshold=3.55,
+            vad_filter=True,
+            vad_parameters=vad_cfg,
+            no_speech_threshold=0.92,
+            log_prob_threshold=None,
+            word_timestamps=True,
+            condition_on_previous_text=False,
+        )
 
     detected_lang = (
         source_lang
@@ -631,6 +684,7 @@ def transcribe_audio(
         progress_cb(2, f"Đang khởi tạo mô hình AI Nghe ({model_name})...")
 
     model = get_whisper_model(model_name)
+    batched_pipeline = get_batched_whisper_pipeline(model_name)
     whisper_lang_map = {
         "zh-TW": "zh",
         "fil": "tl",
@@ -659,6 +713,7 @@ def transcribe_audio(
                 offset_sec = offset_frames / float(sr)
                 win_chunks, det_w, lang_arg = _transcribe_waveform_block(
                     model=model,
+                    batched_pipeline=batched_pipeline,
                     audio_waveform=block,
                     sr=sr,
                     lang_arg=lang_arg,
@@ -686,6 +741,7 @@ def transcribe_audio(
             audio_waveform = np.mean(audio_waveform, axis=1, dtype=np.float32)
         raw_chunks, detected_lang, _ = _transcribe_waveform_block(
             model=model,
+            batched_pipeline=batched_pipeline,
             audio_waveform=audio_waveform,
             sr=sr,
             lang_arg=lang_arg,

@@ -145,6 +145,7 @@ from .video_editor import (
     editor_manager,
     extract_snapshot_png,
     extract_video_mp3,
+    resolve_protected_subtitle_bundle,
 )
 from .oss_powertools import (
     remove_logo_background_rembg,
@@ -953,6 +954,23 @@ async def api_narrator_file(nar_id: str, filename: str, download: bool = False):
         stem = "".join(c if c.isalnum() or c in " -_()" else "_" for c in (j.title if j else nar_id)).strip()[:60] or nar_id
         return FileResponse(fpath, media_type=mime, filename=f"{stem}{Path(filename).suffix}")
     return FileResponse(fpath, media_type=mime)
+
+
+@app.get("/api/editor/companion-srt")
+async def api_editor_companion_srt(video_path: str):
+    vp = Path(video_path).expanduser().resolve()
+    if not vp.exists():
+        return {"found": False, "has_clean_source": False, "srt_text": "", "srt_path": ""}
+    bundle = await asyncio.to_thread(resolve_protected_subtitle_bundle, vp)
+    srt_txt = (bundle.get("srt_text") or "").strip()
+    has_clean = bool(bundle.get("clean_video") and Path(bundle["clean_video"]).is_file())
+    srt_p = str(bundle.get("srt_path") or "")
+    return {
+        "found": bool(srt_txt),
+        "has_clean_source": has_clean,
+        "srt_text": srt_txt,
+        "srt_path": srt_p,
+    }
 
 
 @app.get("/api/editor/list")

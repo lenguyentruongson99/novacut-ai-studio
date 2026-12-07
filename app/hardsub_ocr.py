@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from collections import Counter
+from concurrent.futures import ThreadPoolExecutor
 from difflib import SequenceMatcher
 import json
 from pathlib import Path
@@ -665,67 +666,117 @@ def refine_segments_with_onscreen_ocr(
         kf_dir = tmp_p / "kf"
         kf_dir.mkdir(parents=True, exist_ok=True)
 
+        def _extract_kf_at(ts_val: float, dest_jpg: Path) -> bool:
+            try:
+                subprocess.run(
+                    [
+                        ffmpeg,
+                        "-v",
+                        "error",
+                        "-ss",
+                        f"{max(0.0, ts_val):.3f}",
+                        "-i",
+                        str(video_path),
+                        "-frames:v",
+                        "1",
+                        "-vf",
+                        "crop=iw:ih*0.34:0:ih*0.65,scale='min(1360,iw)':-2",
+                        "-q:v",
+                        "2",
+                        str(dest_jpg),
+                    ],
+                    check=True,
+                    timeout=8,
+                )
+                return dest_jpg.exists() and dest_jpg.stat().st_size > 300
+            except Exception:
+                return False
+
+        # Fast Early-Exit Probe on long non-hardsubbed videos (e.g. 56-minute review movies with pure voiceover):
+        # Sample 14 evenly-spaced Whisper midpoints in parallel (<0.4s); if <2 match spoken words, skip scanning 900+ frames!
+        pre_extracted_seg_jpgs: dict[int, Path] = {}
+        if not prefer_pure_ocr and len(ordered_ws) > 18:
+            probe_dir = tmp_p / "probe_kf"
+            probe_dir.mkdir(parents=True, exist_ok=True)
+            probe_indices = sorted({int(round(x)) for x in np.linspace(0, len(ordered_ws) - 1, 14)})
+            probe_tasks = [
+                (p_idx, ordered_ws[p_idx].start + (ordered_ws[p_idx].end - ordered_ws[p_idx].start) * 0.55, kf_dir / f"s_{p_idx:05d}.jpg")
+                for p_idx in probe_indices
+            ]
+            with ThreadPoolExecutor(max_workers=8) as pool:
+                probe_ok = list(pool.map(lambda item: _extract_kf_at(item[1], item[2]), probe_tasks))
+
+            probe_paths: list[Path] = []
+            probe_seg_list: list[int] = []
+            for (p_idx, _, p_jpg), ok in zip(probe_tasks, probe_ok):
+                if ok:
+                    pre_extracted_seg_jpgs[p_idx] = p_jpg
+                    probe_paths.append(p_jpg)
+                    probe_seg_list.append(p_idx)
+
+            if len(probe_paths) >= 6:
+                try:
+                    probe_map = _run_montage_vision_ocr(
+                        vision_bin,
+                        probe_paths,
+                        probe_dir,
+                        "fast",
+                        rec_langs,
+                        batch_slots=7,
+                    )
+                    p_norm_freq = Counter(_norm_for_sim(v) for v in probe_map.values() if v)
+                    p_wm = {
+                        k for k, cnt in p_norm_freq.items()
+                        if k and cnt >= max(4, int(len(probe_paths) * 0.40))
+                    }
+                    matched_probe = 0
+                    non_wm_lines = 0
+                    for local_i, seg_i in enumerate(probe_seg_list):
+                        p_txt = _clean_ocr_text_line(probe_map.get(local_i) or "")
+                        p_nk = _norm_for_sim(p_txt)
+                        if not p_txt or not p_nk or p_nk in p_wm or WATERMARK_NOISE_RE.match(p_txt):
+                            continue
+                        non_wm_lines += 1
+                        if _phonetic_skeleton_match(p_txt, ordered_ws[seg_i].orig_text) >= 0.34:
+                            matched_probe += 1
+                    if matched_probe == 0 and non_wm_lines <= 1:
+                        return deduplicate_subtitle_segments(ordered_ws), 0
+                except Exception:
+                    pass
+
+        seg_tasks = [
+            (idx, seg.start + (seg.end - seg.start) * 0.55, kf_dir / f"s_{idx:05d}.jpg")
+            for idx, seg in enumerate(ordered_ws)
+        ]
+
+        def _ensure_seg_kf(item: tuple[int, float, Path]) -> bool:
+            idx_s, mid_t, out_jpg = item
+            if idx_s in pre_extracted_seg_jpgs and out_jpg.exists():
+                return True
+            return _extract_kf_at(mid_t, out_jpg)
+
+        with ThreadPoolExecutor(max_workers=8) as pool:
+            seg_ok_flags = list(pool.map(_ensure_seg_kf, seg_tasks))
+
         kf_paths: list[Path] = []
         valid_seg_indices: list[int] = []
-        for idx, seg in enumerate(ordered_ws):
-            mid_t = seg.start + (seg.end - seg.start) * 0.55
-            out_jpg = kf_dir / f"s_{idx:05d}.jpg"
-            try:
-                subprocess.run(
-                    [
-                        ffmpeg,
-                        "-v",
-                        "error",
-                        "-ss",
-                        f"{mid_t:.3f}",
-                        "-i",
-                        str(video_path),
-                        "-frames:v",
-                        "1",
-                        "-vf",
-                        "crop=iw:ih*0.34:0:ih*0.65,scale='min(1360,iw)':-2",
-                        "-q:v",
-                        "2",
-                        str(out_jpg),
-                    ],
-                    check=True,
-                    timeout=8,
-                )
-                if out_jpg.exists() and out_jpg.stat().st_size > 300:
-                    kf_paths.append(out_jpg)
-                    valid_seg_indices.append(idx)
-            except Exception:
-                continue
+        for (idx, _, out_jpg), ok in zip(seg_tasks, seg_ok_flags):
+            if ok:
+                kf_paths.append(out_jpg)
+                valid_seg_indices.append(idx)
+
+        gap_tasks = [
+            (g_idx, g_t, kf_dir / f"g_{g_idx:05d}.jpg")
+            for g_idx, g_t in enumerate(gap_timestamps)
+        ]
+        with ThreadPoolExecutor(max_workers=8) as pool:
+            gap_ok_flags = list(pool.map(lambda item: _extract_kf_at(item[1], item[2]), gap_tasks))
 
         gap_kf_indices: list[tuple[int, float]] = []
-        for g_idx, g_t in enumerate(gap_timestamps):
-            out_jpg = kf_dir / f"g_{g_idx:05d}.jpg"
-            try:
-                subprocess.run(
-                    [
-                        ffmpeg,
-                        "-v",
-                        "error",
-                        "-ss",
-                        f"{g_t:.3f}",
-                        "-i",
-                        str(video_path),
-                        "-frames:v",
-                        "1",
-                        "-vf",
-                        "crop=iw:ih*0.34:0:ih*0.65,scale='min(1360,iw)':-2",
-                        "-q:v",
-                        "2",
-                        str(out_jpg),
-                    ],
-                    check=True,
-                    timeout=8,
-                )
-                if out_jpg.exists() and out_jpg.stat().st_size > 300:
-                    gap_kf_indices.append((len(kf_paths), g_t))
-                    kf_paths.append(out_jpg)
-            except Exception:
-                continue
+        for (_, g_t, out_jpg), ok in zip(gap_tasks, gap_ok_flags):
+            if ok:
+                gap_kf_indices.append((len(kf_paths), g_t))
+                kf_paths.append(out_jpg)
 
         if not kf_paths:
             return deduplicate_subtitle_segments(ordered_ws), 0

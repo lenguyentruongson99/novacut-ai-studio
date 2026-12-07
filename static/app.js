@@ -1109,6 +1109,83 @@
     showAppToast("Đã bỏ tệp .SRT tải lên — Hệ thống sẽ dùng AI Nghe trực tiếp từ video.");
   });
 
+  // Viral Social Frame Quick Presets in Room 2 (YouTube 2-Color • FB Reels Meme + Running Pink Sub • 3 TikTok News/Glow)
+  function applyRoom2ViralFramePreset(preset) {
+    document.getElementById("trViralFrameSelect").value = preset;
+    document.querySelectorAll(".tr-vframe-btn").forEach((b) => {
+      b.classList.toggle("active", b.dataset.vfpreset === preset);
+    });
+    const todayStr = new Date().toLocaleDateString("vi-VN");
+    if (preset === "yt_review_2color") {
+      document.getElementById("targetAspectSelect").value = "16:9_blur";
+      document.getElementById("trFrameAccentColorInput").value = "#F5D033";
+      document.getElementById("trSubAnimSelect").value = "static_clean";
+      subThemeSelect.value = "classic_white";
+      document.getElementById("trAntiCopyrightCheck").checked = true;
+      if (!document.getElementById("trFrameTopTextInput").value.trim()) {
+        document.getElementById("trFrameTopTextInput").value = "Tóm Tắt Phim Hay [Kịch Tính] Không Thể Rời Mắt";
+      }
+      if (!document.getElementById("trFrameBotTextInput").value.trim()) {
+        document.getElementById("trFrameBotTextInput").value = "Review Phim: [Siêu Phẩm Chọn Lọc] (Bản Full)";
+      }
+    } else if (preset === "fb_reels_meme") {
+      document.getElementById("targetAspectSelect").value = "9:16_blur";
+      document.getElementById("trFrameBarColorInput").value = "#C93333";
+      document.getElementById("trFrameAccentColorInput").value = "#F5D033";
+      document.getElementById("trSubHighlightColorInput").value = "#FF3DC8";
+      document.getElementById("trSubAnimSelect").value = "karaoke_word_pop";
+      document.getElementById("trSubUppercaseCheck").checked = true;
+      document.getElementById("trAntiCopyrightCheck").checked = true;
+      subThemeSelect.value = "fb_karaoke_pink";
+      if (!document.getElementById("trFrameTopTextInput").value.trim()) {
+        document.getElementById("trFrameTopTextInput").value = "KHOẢNH KHẮC HÀI HƯỚC KHÔNG NHỊN ĐƯỢC CƯỜI";
+      }
+      if (!document.getElementById("trFrameBadgeTextInput").value.trim()) {
+        document.getElementById("trFrameBadgeTextInput").value = "#XU HƯỚNG REELS";
+      }
+    } else if (preset === "tiktok_news_60s") {
+      document.getElementById("targetAspectSelect").value = "9:16_blur";
+      document.getElementById("trFrameAccentColorInput").value = "#F5D033";
+      document.getElementById("trSubHighlightColorInput").value = "#FFD615";
+      document.getElementById("trSubAnimSelect").value = "karaoke_word_pop";
+      document.getElementById("trAntiCopyrightCheck").checked = true;
+      subThemeSelect.value = "tiktok_karaoke_gold";
+      if (!document.getElementById("trFrameTopTextInput").value.trim()) {
+        document.getElementById("trFrameTopTextInput").value = "THEO: [TIN NÓNG 24H]";
+      }
+      if (!document.getElementById("trFrameBadgeTextInput").value.trim()) {
+        document.getElementById("trFrameBadgeTextInput").value = `NGÀY ĐĂNG: ${todayStr}`;
+      }
+    } else if (preset === "tiktok_hanoinews") {
+      document.getElementById("targetAspectSelect").value = "9:16_blur";
+      document.getElementById("trFrameAccentColorInput").value = "#FFE600";
+      document.getElementById("trSubHighlightColorInput").value = "#FFD615";
+      document.getElementById("trSubAnimSelect").value = "karaoke_word_pop";
+      document.getElementById("trAntiCopyrightCheck").checked = true;
+      subThemeSelect.value = "tiktok_karaoke_gold";
+      if (!document.getElementById("trFrameBadgeTextInput").value.trim()) {
+        document.getElementById("trFrameBadgeTextInput").value = `TIN TỨC | NEWS | NGÀY ĐĂNG: ${todayStr}`;
+      }
+    } else if (preset === "tiktok_trending_glow") {
+      document.getElementById("targetAspectSelect").value = "9:16_blur";
+      document.getElementById("trFrameAccentColorInput").value = "#FF7A00";
+      document.getElementById("trSubHighlightColorInput").value = "#22E6F2";
+      document.getElementById("trSubAnimSelect").value = "karaoke_word_pop";
+      document.getElementById("trAntiCopyrightCheck").checked = true;
+      subThemeSelect.value = "reels_karaoke_cyan";
+      if (!document.getElementById("trFrameBadgeTextInput").value.trim()) {
+        document.getElementById("trFrameBadgeTextInput").value = "TRENDING VIRAL";
+      }
+    }
+  }
+
+  document.querySelectorAll(".tr-vframe-btn").forEach((btn) => {
+    btn.addEventListener("click", () => applyRoom2ViralFramePreset(btn.dataset.vfpreset || "none"));
+  });
+  document.getElementById("trViralFrameSelect").addEventListener("change", (ev) => {
+    applyRoom2ViralFramePreset(ev.target.value || "none");
+  });
+
   function collectTranslateOptions() {
     const checkedMode = document.querySelector("input[name='outputMode']:checked");
     const tgt = targetLangSelect.value || "vi";
@@ -1137,9 +1214,20 @@
       orig_duck_volume: parseInt(document.getElementById("duckVolRange").value, 10) / 100.0,
       bilingual_sub: document.getElementById("bilingualCheck").checked,
       sub_theme: subThemeSelect.value,
+      sub_animation_mode: document.getElementById("trSubAnimSelect").value || "auto_theme",
+      sub_highlight_color: document.getElementById("trSubHighlightColorInput").value || "#FF3DC8",
+      sub_uppercase: document.getElementById("trSubUppercaseCheck").checked,
       sub_font_size: parseInt(document.getElementById("fontSizeRange").value, 10),
       blur_original_sub: document.getElementById("blurOrigSubCheck").checked,
       target_aspect: document.getElementById("targetAspectSelect").value,
+      viral_frame_preset: document.getElementById("trViralFrameSelect").value || "none",
+      frame_top_text: document.getElementById("trFrameTopTextInput").value.trim(),
+      frame_bottom_text: document.getElementById("trFrameBotTextInput").value.trim(),
+      frame_badge_text: document.getElementById("trFrameBadgeTextInput").value.trim(),
+      frame_bar_color: document.getElementById("trFrameBarColorInput").value || "#C93333",
+      frame_accent_color: document.getElementById("trFrameAccentColorInput").value || "#F5D033",
+      scrolling_ticker_text: document.getElementById("trScrollingTickerInput").value.trim(),
+      anti_copyright_shield: document.getElementById("trAntiCopyrightCheck").checked,
       watermark_text: document.getElementById("watermarkInput").value.trim(),
       mirror_flip: document.getElementById("mirrorFlipCheck").checked,
       vertical_flip: document.getElementById("trVertFlipCheck").checked,
@@ -2258,8 +2346,13 @@
         borderStyle: document.getElementById("edBorderStyleSelect").value,
         cornerRad: document.getElementById("edCornerRange").value,
         shadowStr: document.getElementById("edShadowRange").value,
+        viralFrame: document.getElementById("edViralFrameSelect").value,
         frameTopTxt: document.getElementById("edFrameTopTextInput").value,
         frameBotTxt: document.getElementById("edFrameBotTextInput").value,
+        frameBadgeTxt: document.getElementById("edFrameBadgeInput").value,
+        frameBarCol: document.getElementById("edFrameBarColorInput").value,
+        frameAccCol: document.getElementById("edFrameAccentColorInput").value,
+        scrollTicker: document.getElementById("edScrollingTickerInput").value,
         color: document.getElementById("edColorSelect").value,
         bright: document.getElementById("edBrightRange").value,
         contrast: document.getElementById("edContrastRange").value,
@@ -2271,8 +2364,13 @@
         loudnorm: document.getElementById("edLoudnormCheck").checked,
         stripVoc: document.getElementById("edStripVocalsCheck").checked,
         antiCopy: document.getElementById("edAntiCopyrightCheck").checked,
+        preserveSub: document.getElementById("edPreserveSubCheck").checked,
         viralBar: document.getElementById("edViralBarCheck").checked,
         customSrt: document.getElementById("edCustomSrtInput").value,
+        subTheme: document.getElementById("edSubThemeSelect").value,
+        subAnim: document.getElementById("edSubAnimSelect").value,
+        subHiCol: document.getElementById("edSubHighlightColorInput").value,
+        subUpper: document.getElementById("edSubUppercaseCheck").checked,
         subPos: document.getElementById("edSubPosRange").value,
         subSize: document.getElementById("edSubSizeRange").value,
         audioMode: document.getElementById("edAudioModeSelect").value,
@@ -2327,8 +2425,13 @@
     document.getElementById("edCornerLbl").textContent = `${snap.cornerRad || "0"}px`;
     document.getElementById("edShadowRange").value = snap.shadowStr ?? "75";
     document.getElementById("edShadowLbl").textContent = `${snap.shadowStr ?? "75"}%`;
+    document.getElementById("edViralFrameSelect").value = snap.viralFrame || "none";
     document.getElementById("edFrameTopTextInput").value = snap.frameTopTxt || "";
     document.getElementById("edFrameBotTextInput").value = snap.frameBotTxt || "";
+    document.getElementById("edFrameBadgeInput").value = snap.frameBadgeTxt || "";
+    document.getElementById("edFrameBarColorInput").value = snap.frameBarCol || "#C93333";
+    document.getElementById("edFrameAccentColorInput").value = snap.frameAccCol || "#F5D033";
+    document.getElementById("edScrollingTickerInput").value = snap.scrollTicker || "";
     document.getElementById("edColorSelect").value = snap.color || "none";
     document.getElementById("edBrightRange").value = snap.bright ?? "0";
     document.getElementById("edBrightLbl").textContent = `${parseInt(snap.bright ?? "0", 10) >= 0 ? "+" : ""}${snap.bright ?? "0"}%`;
@@ -2345,10 +2448,15 @@
     document.getElementById("edLoudnormCheck").checked = !!snap.loudnorm;
     document.getElementById("edStripVocalsCheck").checked = !!snap.stripVoc;
     document.getElementById("edAntiCopyrightCheck").checked = !!snap.antiCopy;
+    document.getElementById("edPreserveSubCheck").checked = snap.preserveSub !== false;
     document.getElementById("edViralBarCheck").checked = !!snap.viralBar;
     document.getElementById("edCustomSrtInput").value = snap.customSrt || "";
-    document.getElementById("edSubPosRange").value = snap.subPos || "12";
-    document.getElementById("edSubPosLbl").textContent = `${snap.subPos || "12"}%`;
+    if (snap.subTheme) document.getElementById("edSubThemeSelect").value = snap.subTheme;
+    document.getElementById("edSubAnimSelect").value = snap.subAnim || "auto_theme";
+    document.getElementById("edSubHighlightColorInput").value = snap.subHiCol || "#FF3DC8";
+    document.getElementById("edSubUppercaseCheck").checked = !!snap.subUpper;
+    document.getElementById("edSubPosRange").value = snap.subPos || "14";
+    document.getElementById("edSubPosLbl").textContent = `${snap.subPos || "14"}%`;
     document.getElementById("edSubSizeRange").value = snap.subSize || "24";
     document.getElementById("edSubSizeLbl").textContent = `${snap.subSize || "24"}`;
     document.getElementById("edAudioModeSelect").value = snap.audioMode || "keep_orig";
@@ -2463,8 +2571,13 @@
     document.getElementById("edCornerLbl").textContent = "0px";
     document.getElementById("edShadowRange").value = "75";
     document.getElementById("edShadowLbl").textContent = "75%";
+    document.getElementById("edViralFrameSelect").value = "none";
     document.getElementById("edFrameTopTextInput").value = "";
     document.getElementById("edFrameBotTextInput").value = "";
+    document.getElementById("edFrameBadgeInput").value = "";
+    document.getElementById("edFrameBarColorInput").value = "#C93333";
+    document.getElementById("edFrameAccentColorInput").value = "#F5D033";
+    document.getElementById("edScrollingTickerInput").value = "";
     document.getElementById("edColorSelect").value = "none";
     document.getElementById("edBrightRange").value = "0";
     document.getElementById("edBrightLbl").textContent = "0%";
@@ -2481,8 +2594,12 @@
     document.getElementById("edLoudnormCheck").checked = false;
     document.getElementById("edStripVocalsCheck").checked = false;
     document.getElementById("edAntiCopyrightCheck").checked = false;
+    document.getElementById("edPreserveSubCheck").checked = true;
     document.getElementById("edViralBarCheck").checked = false;
     document.getElementById("edCustomSrtInput").value = "";
+    document.getElementById("edSubAnimSelect").value = "auto_theme";
+    document.getElementById("edSubHighlightColorInput").value = "#FF3DC8";
+    document.getElementById("edSubUppercaseCheck").checked = false;
     document.getElementById("edAudioModeSelect").value = "keep_orig";
     updateFlipPreviewUI();
     updateLiveVideoFilterPreview();
@@ -2492,11 +2609,64 @@
     drawEditorCanvas();
   });
 
+  async function probeCompanionProtectedSubtitles(absPath) {
+    const badge = document.getElementById("edProtectedSrtBadge");
+    if (!absPath) {
+      badge.classList.add("hidden");
+      badge.textContent = "";
+      return;
+    }
+    try {
+      const r = await fetch(`/api/editor/companion-srt?video_path=${encodeURIComponent(absPath)}`);
+      if (!r.ok) return;
+      const d = await r.json();
+      if (d.found && d.srt_text) {
+        document.getElementById("edCustomSrtInput").value = d.srt_text;
+        badge.classList.remove("hidden");
+        badge.textContent = d.has_clean_source
+          ? "🔒 Đã tự động nạp & khoá Phụ đề gốc (.SRT) + Luồng Video sạch: Bạn Xoay 90°/180° hoặc Lật Ngang/Dọc thoải mái — hình xoay/lật nhưng chữ Phụ đề luôn đứng thẳng 100%, không bao giờ bị ngược!"
+          : "🔒 Đã nạp tệp Phụ đề (.SRT) đi kèm: Chữ Phụ đề sẽ được xuất đứng thẳng sau khi Xoay / Lật video!";
+      } else {
+        badge.classList.add("hidden");
+        badge.textContent = "";
+      }
+    } catch (_) {}
+  }
+
+  // Load & Save standalone .SRT file directly inside Room 5 Editor
+  const edSrtFileInput = document.getElementById("edSrtFileInput");
+  document.getElementById("edLoadSrtFileBtn").addEventListener("click", () => edSrtFileInput.click());
+  edSrtFileInput.addEventListener("change", async () => {
+    const f = edSrtFileInput.files?.[0];
+    if (!f) return;
+    pushEditorUndo();
+    document.getElementById("edCustomSrtInput").value = (await f.text()).trim();
+    showAppToast(`✓ Đã nạp phụ đề ${f.name} — Xoay / Lật video chữ phụ đề vẫn luôn đứng thẳng!`);
+    edSrtFileInput.value = "";
+  });
+  document.getElementById("edSaveSrtFileBtn").addEventListener("click", () => {
+    const txt = document.getElementById("edCustomSrtInput").value.trim();
+    if (!txt) {
+      showAppToast("Chưa có nội dung phụ đề trong ô để lưu file .SRT!", true);
+      return;
+    }
+    const blob = new Blob([txt], { type: "text/plain;charset=utf-8" });
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(blob);
+    const stem = (edVaultVideoSelect.selectedOptions[0]?.textContent || "PhuDe_NovaCut").replace(/[^\w\u00C0-\u1EF9\- ]+/g, "_").trim().slice(0, 48) || "PhuDe_NovaCut";
+    a.download = `${stem}.srt`;
+    a.click();
+    showAppToast(`💾 Đã tải lưu tệp phụ đề rời ${stem}.srt!`);
+  });
+
   function loadEditorPreviewFromStream(url, absPath = "", label = "") {
     edPreviewVideo.src = url;
     if (absPath) {
       state.edRenderHistory = [{ label: label || "Bản gốc ban đầu", videoPath: absPath, streamUrl: url, downloadUrl: "" }];
       document.getElementById("edLoadedFileInfo").textContent = `🎬 Đang mở: ${label || absPath.split("/").pop()}`;
+      probeCompanionProtectedSubtitles(absPath);
+    } else {
+      probeCompanionProtectedSubtitles("");
     }
     updateEditorUndoButtons();
     setTimeout(syncCanvasSize, 120);
@@ -2645,7 +2815,73 @@
     btn.addEventListener("click", () => {
       pushEditorUndo();
       const p = btn.dataset.fpreset;
-      if (p === "tt_crop_viral") {
+      const todayStr = new Date().toLocaleDateString("vi-VN");
+      if (p === "viral_yt_2color") {
+        document.getElementById("edViralFrameSelect").value = "yt_review_2color";
+        document.getElementById("edAspectSelect").value = "16:9";
+        document.getElementById("edOutResSelect").value = "1080p";
+        document.getElementById("edFrameAccentColorInput").value = "#F5D033";
+        document.getElementById("edAntiCopyrightCheck").checked = true;
+        if (!document.getElementById("edFrameTopTextInput").value.trim()) {
+          document.getElementById("edFrameTopTextInput").value = "Tóm Tắt Phim Hay [Kịch Tính] Không Thể Rời Mắt";
+        }
+        if (!document.getElementById("edFrameBotTextInput").value.trim()) {
+          document.getElementById("edFrameBotTextInput").value = "Review Phim: [Siêu Phẩm Chọn Lọc] (Bản Full)";
+        }
+      } else if (p === "viral_fb_meme") {
+        document.getElementById("edViralFrameSelect").value = "fb_reels_meme";
+        document.getElementById("edAspectSelect").value = "fb_reels_9_16";
+        document.getElementById("edOutResSelect").value = "1080p";
+        document.getElementById("edFrameBarColorInput").value = "#C93333";
+        document.getElementById("edSubThemeSelect").value = "fb_karaoke_pink";
+        document.getElementById("edSubAnimSelect").value = "karaoke_word_pop";
+        document.getElementById("edSubHighlightColorInput").value = "#FF3DC8";
+        document.getElementById("edSubUppercaseCheck").checked = true;
+        document.getElementById("edAntiCopyrightCheck").checked = true;
+        if (!document.getElementById("edFrameTopTextInput").value.trim()) {
+          document.getElementById("edFrameTopTextInput").value = "KHOẢNH KHẮC HÀI HƯỚC KHÔNG NHỊN ĐƯỢC CƯỜI";
+        }
+        if (!document.getElementById("edFrameBadgeInput").value.trim()) {
+          document.getElementById("edFrameBadgeInput").value = "#XU HƯỚNG REELS";
+        }
+      } else if (p === "viral_tt_60s") {
+        document.getElementById("edViralFrameSelect").value = "tiktok_news_60s";
+        document.getElementById("edAspectSelect").value = "tiktok_9_16";
+        document.getElementById("edOutResSelect").value = "1080p";
+        document.getElementById("edFrameAccentColorInput").value = "#F5D033";
+        document.getElementById("edSubThemeSelect").value = "tiktok_karaoke_gold";
+        document.getElementById("edSubAnimSelect").value = "karaoke_word_pop";
+        document.getElementById("edAntiCopyrightCheck").checked = true;
+        if (!document.getElementById("edFrameTopTextInput").value.trim()) {
+          document.getElementById("edFrameTopTextInput").value = "THEO: [TIN NÓNG 24H]";
+        }
+        if (!document.getElementById("edFrameBadgeInput").value.trim()) {
+          document.getElementById("edFrameBadgeInput").value = `NGÀY ĐĂNG: ${todayStr}`;
+        }
+      } else if (p === "viral_tt_hanoi") {
+        document.getElementById("edViralFrameSelect").value = "tiktok_hanoinews";
+        document.getElementById("edAspectSelect").value = "tiktok_9_16";
+        document.getElementById("edOutResSelect").value = "1080p";
+        document.getElementById("edFrameAccentColorInput").value = "#FFE600";
+        document.getElementById("edSubThemeSelect").value = "tiktok_karaoke_gold";
+        document.getElementById("edSubAnimSelect").value = "karaoke_word_pop";
+        document.getElementById("edAntiCopyrightCheck").checked = true;
+        if (!document.getElementById("edFrameBadgeInput").value.trim()) {
+          document.getElementById("edFrameBadgeInput").value = `TIN TỨC | NEWS | NGÀY ĐĂNG: ${todayStr}`;
+        }
+      } else if (p === "viral_tt_glow") {
+        document.getElementById("edViralFrameSelect").value = "tiktok_trending_glow";
+        document.getElementById("edAspectSelect").value = "tiktok_9_16";
+        document.getElementById("edOutResSelect").value = "1080p";
+        document.getElementById("edFrameAccentColorInput").value = "#FF7A00";
+        document.getElementById("edSubThemeSelect").value = "reels_karaoke_cyan";
+        document.getElementById("edSubAnimSelect").value = "karaoke_word_pop";
+        document.getElementById("edAntiCopyrightCheck").checked = true;
+        if (!document.getElementById("edFrameBadgeInput").value.trim()) {
+          document.getElementById("edFrameBadgeInput").value = "TRENDING VIRAL";
+        }
+      } else if (p === "tt_crop_viral") {
+        document.getElementById("edViralFrameSelect").value = "none";
         document.getElementById("edAspectSelect").value = "tiktok_9_16";
         document.getElementById("edFitModeSelect").value = "crop_fill";
         document.getElementById("edOutResSelect").value = "1080p";
@@ -2737,6 +2973,7 @@
         document.getElementById("edFrameStyleSelect").value = "ambient_blur";
         document.getElementById("edCornerRange").value = "20";
       } else {
+        document.getElementById("edViralFrameSelect").value = "none";
         document.getElementById("edAspectSelect").value = "original";
         document.getElementById("edOutResSelect").value = "auto";
         document.getElementById("edVidScaleRange").value = "100";
@@ -2744,6 +2981,7 @@
         document.getElementById("edCornerRange").value = "0";
         document.getElementById("edFrameTopTextInput").value = "";
         document.getElementById("edFrameBotTextInput").value = "";
+        document.getElementById("edFrameBadgeInput").value = "";
       }
       document.getElementById("edVidScaleLbl").textContent = `${document.getElementById("edVidScaleRange").value}%`;
       document.getElementById("edCornerLbl").textContent = `${document.getElementById("edCornerRange").value}px`;
@@ -2752,9 +2990,13 @@
     });
   });
 
-  ["edAspectSelect", "edFitModeSelect", "edOutResSelect", "edVidPosSelect", "edFrameStyleSelect", "edBorderStyleSelect"].forEach((sid) => {
+  ["edViralFrameSelect", "edAspectSelect", "edFitModeSelect", "edOutResSelect", "edVidPosSelect", "edFrameStyleSelect", "edBorderStyleSelect"].forEach((sid) => {
     document.getElementById(sid).addEventListener("change", () => {
       pushEditorUndo();
+      const vf = document.getElementById("edViralFrameSelect").value;
+      if (sid === "edViralFrameSelect" && vf !== "none") {
+        document.getElementById("edAspectSelect").value = vf === "yt_review_2color" ? "16:9" : "tiktok_9_16";
+      }
       updateFlipPreviewUI();
     });
   });
@@ -3978,8 +4220,13 @@
       corner_radius: parseInt(document.getElementById("edCornerRange").value || "0", 10),
       border_style: document.getElementById("edBorderStyleSelect").value,
       shadow_strength: parseInt(document.getElementById("edShadowRange").value || "75", 10),
+      viral_frame_preset: document.getElementById("edViralFrameSelect").value || "none",
       frame_top_text: document.getElementById("edFrameTopTextInput").value.trim(),
       frame_bottom_text: document.getElementById("edFrameBotTextInput").value.trim(),
+      frame_badge_text: document.getElementById("edFrameBadgeInput").value.trim(),
+      frame_bar_color: document.getElementById("edFrameBarColorInput").value || "#C93333",
+      frame_accent_color: document.getElementById("edFrameAccentColorInput").value || "#F5D033",
+      scrolling_ticker_text: document.getElementById("edScrollingTickerInput").value.trim(),
       color_preset: document.getElementById("edColorSelect").value,
       brightness: parseInt(document.getElementById("edBrightRange").value || "0", 10) / 100.0,
       contrast: parseInt(document.getElementById("edContrastRange").value || "100", 10) / 100.0,
@@ -3991,9 +4238,14 @@
       loudnorm: document.getElementById("edLoudnormCheck").checked,
       strip_orig_vocals: document.getElementById("edStripVocalsCheck").checked,
       anti_copyright_shield: document.getElementById("edAntiCopyrightCheck").checked,
+      preserve_subtitles_on_transform: document.getElementById("edPreserveSubCheck").checked,
       viral_progress_bar: document.getElementById("edViralBarCheck").checked,
       custom_srt_text: document.getElementById("edCustomSrtInput").value.trim(),
-      sub_position_pct: parseInt(document.getElementById("edSubPosRange").value || "12", 10),
+      sub_theme: document.getElementById("edSubThemeSelect").value || "fb_karaoke_pink",
+      sub_animation_mode: document.getElementById("edSubAnimSelect").value || "auto_theme",
+      sub_highlight_color: document.getElementById("edSubHighlightColorInput").value || "#FF3DC8",
+      sub_uppercase: document.getElementById("edSubUppercaseCheck").checked,
+      sub_position_pct: parseInt(document.getElementById("edSubPosRange").value || "14", 10),
       sub_font_size: parseInt(document.getElementById("edSubSizeRange").value || "24", 10),
       erase_regions: state.eraseRegions,
       logo_layers: state.logoLayers.map((l) => ({
@@ -6233,7 +6485,9 @@
     fillOpts(ttsLangSelect, cfg.target_languages);
     fillOpts(document.getElementById("hubAssistLangSelect"), cfg.target_languages);
     fillOpts(subThemeSelect, cfg.subtitle_themes);
+    subThemeSelect.value = "classic_white";
     fillOpts(narSubThemeSelect, cfg.subtitle_themes);
+    fillOpts(document.getElementById("edSubThemeSelect"), cfg.subtitle_themes);
     fillOpts(document.getElementById("storyVoiceSelect"), cfg.narration_voices);
     fillOpts(document.getElementById("mcVoiceSelect"), cfg.narration_voices);
     fillOpts(document.getElementById("storyColorGradeSelect"), cfg.color_grades);

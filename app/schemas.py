@@ -21,6 +21,22 @@ TargetAspectType = Literal[
     "21:9_blur",
 ]
 
+ViralFramePresetType = Literal[
+    "none",
+    "yt_review_2color",
+    "fb_reels_meme",
+    "tiktok_news_60s",
+    "tiktok_hanoinews",
+    "tiktok_trending_glow",
+]
+
+SubAnimationModeType = Literal[
+    "auto_theme",
+    "static_clean",
+    "karaoke_word_pop",
+    "karaoke_sweep",
+]
+
 
 class SegmentItem(BaseModel):
     id: int
@@ -100,13 +116,24 @@ class JobOptions(BaseModel):
     # Subtitle & Anti-Hardsub / Social Reup options
     bilingual_sub: bool = False
     sub_theme: str = "classic_white"
-    sub_font_size: int = Field(default=22, ge=14, le=42)
+    sub_animation_mode: SubAnimationModeType = "auto_theme"
+    sub_highlight_color: str = "#FF3DC8"
+    sub_uppercase: bool = False
+    sub_font_size: int = Field(default=22, ge=14, le=46)
     sub_position: Literal["bottom", "middle_low"] = "bottom"
     blur_original_sub: bool = False
     blur_sub_height_pct: int = Field(default=16, ge=8, le=30)
 
-    # Video Reframe & Creator Branding options
+    # Video Reframe, Viral Frame Templates (YT / FB / TikTok) & Anti-Copyright Shield options
     target_aspect: TargetAspectType = "original"
+    viral_frame_preset: ViralFramePresetType = "none"
+    frame_top_text: str = ""
+    frame_bottom_text: str = ""
+    frame_badge_text: str = ""
+    frame_bar_color: str = "#C93333"
+    frame_accent_color: str = "#F5D033"
+    scrolling_ticker_text: str = ""
+    anti_copyright_shield: bool = False
     watermark_text: str = ""
     mirror_flip: bool = False
     vertical_flip: bool = False
@@ -258,8 +285,13 @@ class VideoEditOptions(BaseModel):
     corner_radius: int = Field(default=0, ge=0, le=60)
     border_style: Literal["gold", "white_glass", "neon_cyan", "rose_pink", "silver", "none"] = "gold"
     shadow_strength: int = Field(default=75, ge=0, le=100)
+    viral_frame_preset: ViralFramePresetType = "none"
     frame_top_text: str = ""
     frame_bottom_text: str = ""
+    frame_badge_text: str = ""
+    frame_bar_color: str = "#C93333"
+    frame_accent_color: str = "#F5D033"
+    scrolling_ticker_text: str = ""
 
     color_preset: str = "none"
 
@@ -273,16 +305,20 @@ class VideoEditOptions(BaseModel):
     fade_in_out: bool = False
     loudnorm: bool = False
 
-    # Anti-Copyright Shield, Vocal Removal & Viral Retention Boosters
+    # Anti-Copyright Shield, Subtitle Orientation Lock, Vocal Removal & Viral Retention Boosters
     strip_orig_vocals: bool = False
     anti_copyright_shield: bool = False
+    preserve_subtitles_on_transform: bool = True
     viral_progress_bar: bool = False
 
-    # Custom Burned-in Subtitles / SRT inside Editor with Vertical Alignment
+    # Custom Burned-in Subtitles / SRT inside Editor with Vertical Alignment & Karaoke Running Mode
     custom_srt_text: str = ""
-    sub_theme: str = "tiktok_yellow"
-    sub_font_size: int = Field(default=24, ge=14, le=46)
-    sub_position_pct: int = Field(default=12, ge=4, le=48)
+    sub_theme: str = "fb_karaoke_pink"
+    sub_animation_mode: SubAnimationModeType = "auto_theme"
+    sub_highlight_color: str = "#FF3DC8"
+    sub_uppercase: bool = False
+    sub_font_size: int = Field(default=24, ge=14, le=48)
+    sub_position_pct: int = Field(default=14, ge=4, le=48)
 
     # Blur / Mosaic / Watermark removal regions (up to 15 interactive regions!)
     erase_regions: list[EraseRegion] = Field(default_factory=list)

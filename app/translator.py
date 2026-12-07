@@ -3,6 +3,7 @@ from __future__ import annotations
 from concurrent.futures import ThreadPoolExecutor
 import json
 import re
+import threading
 from typing import Callable, Optional
 import warnings
 
@@ -513,14 +514,18 @@ def _translate_texts_free(
 
     enriched = _build_glossary_candidates(gpairs, target_lang, source_lang)
     results: list[str] = [""] * len(texts)
-    batch_size = 14
+    batch_size = 16
     total = len(texts)
+    batch_starts = list(range(0, total, batch_size))
+    done_lines = 0
+    prog_lock = threading.Lock()
 
-    for start_idx in range(0, total, batch_size):
+    def _process_context_batch(start_idx: int) -> None:
+        nonlocal done_lines
         batch = [t.replace("\n", " ").strip() for t in texts[start_idx : start_idx + batch_size]]
         translated_lines: Optional[list[str]] = None
 
-        # Multi-line Context Cascade (`⟦1⟧..⟦14⟧` anchored on pure untouched source sentences!)
+        # Multi-line Context Cascade (`⟦1⟧..⟦16⟧` anchored on pure untouched source sentences!)
         for batch_fn in (
             _translate_bing_context_batch,
             _translate_google_gtx_context_batch,
@@ -536,9 +541,9 @@ def _translate_texts_free(
 
         # Parallel per-line fallback so not a single subtitle line is ever dropped
         if translated_lines is None:
-            with ThreadPoolExecutor(max_workers=4) as pool:
+            with ThreadPoolExecutor(max_workers=4) as sub_pool:
                 translated_lines = list(
-                    pool.map(lambda ln: _translate_single_free(ln, target_lang, source_lang), batch)
+                    sub_pool.map(lambda ln: _translate_single_free(ln, target_lang, source_lang), batch)
                 )
 
         for offset, tr in enumerate(translated_lines):
@@ -560,9 +565,17 @@ def _translate_texts_free(
             results[start_idx + offset] = polished
 
         if progress_cb:
-            done = min(total, start_idx + len(batch))
-            pct = int(done * 100 / total)
-            progress_cb(pct, f"Đang dịch chuẩn ngữ cảnh sang {lang_label or target_lang} ({done}/{total} câu)...")
+            with prog_lock:
+                done_lines = min(total, done_lines + len(batch))
+                pct = int(done_lines * 100 / total)
+            progress_cb(pct, f"⚡ Đang dịch đa luồng chuẩn ngữ cảnh sang {lang_label or target_lang} ({done_lines}/{total} câu)...")
+
+    workers = min(6, max(1, len(batch_starts)))
+    if workers == 1:
+        _process_context_batch(0)
+    else:
+        with ThreadPoolExecutor(max_workers=workers) as pool:
+            list(pool.map(_process_context_batch, batch_starts))
 
     return results
 

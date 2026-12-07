@@ -224,6 +224,36 @@ WHISPER_MODELS = [
 
 SUBTITLE_THEMES = [
     {
+        "id": "fb_karaoke_pink",
+        "name": "🔥 Chữ Chạy Nhảy Màu Hồng Từng Từ (Chuẩn Facebook Reels / Sơ Hở Là Hài)",
+        "primary": "&H00FFFFFF",
+        "highlight": "&H00C83DFF",
+        "outline": "&H00080808",
+        "back": "&H80000000",
+        "border_style": 1,
+        "karaoke_pop": True,
+    },
+    {
+        "id": "tiktok_karaoke_gold",
+        "name": "⚡ Chữ Chạy Nhảy Màu Vàng Từng Từ (Chuẩn TikTok / CapCut Viral)",
+        "primary": "&H00FFFFFF",
+        "highlight": "&H0015D6FF",
+        "outline": "&H00080808",
+        "back": "&H80000000",
+        "border_style": 1,
+        "karaoke_pop": True,
+    },
+    {
+        "id": "reels_karaoke_cyan",
+        "name": "💎 Chữ Chạy Nhảy Màu Xanh Cyan Từng Từ (Reels / Shorts Hiện Đại)",
+        "primary": "&H00FFFFFF",
+        "highlight": "&H00F2E622",
+        "outline": "&H00080808",
+        "back": "&H80000000",
+        "border_style": 1,
+        "karaoke_pop": True,
+    },
+    {
         "id": "tiktok_yellow",
         "name": "🟡 Vàng Đậm Viền Đen TikTok / Shorts Nổi Bật",
         "primary": "&H0026EAFF",

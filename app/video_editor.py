@@ -1,31 +1,186 @@
 from __future__ import annotations
 
 import asyncio
+import json
 import math
 from pathlib import Path
+import re
+import shutil
 import threading
 import time
 import uuid
-from typing import Callable, Optional
+from typing import Any, Callable, Optional
 
 import soundfile as sf
 import yt_dlp
 
-from .config import SUBTITLE_THEMES, SUBTITLE_THEME_MAP, WORKSPACE_DIR, ensure_ffmpeg
+from .config import JOBS_DIR, SUBTITLE_THEMES, SUBTITLE_THEME_MAP, WORKSPACE_DIR, ensure_ffmpeg
 from .downloader import _headers_for_url, _parse_timecode_to_sec, extract_url
 from .frame_designer import build_frame_layout_and_assets
 from .media_utils import ffmpeg_has_encoder, get_media_info, run_cmd, run_ffmpeg_with_progress
 from .schemas import EditJobStatus, EraseRegion, LogoLayerItem, VideoEditOptions
 from .storage_manager import save_to_output_folder
+from .subtitles import (
+    build_karaoke_word_pop_ass_events,
+    build_scrolling_marquee_ass_events,
+    hex_to_ass_bgr,
+)
 from .vocal_separator import _stft_separate_block
 
 EDITS_DIR = WORKSPACE_DIR / "edits"
 EDITS_DIR.mkdir(parents=True, exist_ok=True)
 LOGO_ASSETS_DIR = WORKSPACE_DIR / "logo_assets"
 LOGO_ASSETS_DIR.mkdir(parents=True, exist_ok=True)
+SUB_LOCKS_DIR = WORKSPACE_DIR / "sub_locks"
+SUB_LOCKS_DIR.mkdir(parents=True, exist_ok=True)
+SUB_LOCK_REGISTRY = SUB_LOCKS_DIR / "registry.json"
+_SUB_LOCK_MUTEX = threading.Lock()
 
 MAC_UNICODE_FONT_DIR = Path("/System/Library/Fonts/Supplemental")
 MAC_UNICODE_FONT_FILE = MAC_UNICODE_FONT_DIR / "Arial Unicode.ttf"
+
+
+def register_protected_subtitle_bundle(
+    rendered_video_path: Path | str,
+    clean_video_path: Path | str,
+    srt_path: Optional[Path | str] = None,
+    clean_audio_path: Optional[Path | str] = None,
+    prior_transforms: Optional[list[dict[str, Any]]] = None,
+) -> None:
+    """
+    Registers a clean unburned video + saved .SRT sidecar for `rendered_video_path` so if the user
+    later rotates (90°/180°/270°) or mirrors/flips the video, subtitles are re-rendered 100% upright!
+    """
+    try:
+        key = str(Path(rendered_video_path).expanduser().resolve())
+        cv = str(Path(clean_video_path).expanduser().resolve())
+        sp = str(Path(srt_path).expanduser().resolve()) if srt_path else ""
+        ca = str(Path(clean_audio_path).expanduser().resolve()) if clean_audio_path else ""
+    except Exception:
+        return
+
+    with _SUB_LOCK_MUTEX:
+        reg: dict[str, Any] = {}
+        if SUB_LOCK_REGISTRY.exists():
+            try:
+                reg = json.loads(SUB_LOCK_REGISTRY.read_text(encoding="utf-8"))
+            except Exception:
+                reg = {}
+        reg[key] = {
+            "clean_video": cv,
+            "srt_path": sp,
+            "clean_audio": ca,
+            "prior_transforms": prior_transforms or [],
+            "updated_at": int(time.time()),
+        }
+        # Keep registry bounded to latest 400 entries
+        if len(reg) > 400:
+            sorted_keys = sorted(reg.keys(), key=lambda k: reg[k].get("updated_at", 0), reverse=True)[:400]
+            reg = {k: reg[k] for k in sorted_keys}
+        SUB_LOCK_REGISTRY.write_text(json.dumps(reg, ensure_ascii=False, indent=2), encoding="utf-8")
+
+
+def resolve_protected_subtitle_bundle(input_video: Path) -> dict[str, Any]:
+    """
+    Finds any saved `.SRT` and clean unburned `source.mp4` (+ dubbed `.wav`) associated with `input_video`.
+    """
+    resolved_in = str(input_video.expanduser().resolve())
+
+    # 1. Check explicit sub_locks registry first
+    if SUB_LOCK_REGISTRY.exists():
+        try:
+            reg = json.loads(SUB_LOCK_REGISTRY.read_text(encoding="utf-8"))
+            entry = reg.get(resolved_in)
+            if entry:
+                cv_p = Path(entry["clean_video"]) if entry.get("clean_video") else None
+                srt_p = Path(entry["srt_path"]) if entry.get("srt_path") else None
+                ca_p = Path(entry["clean_audio"]) if entry.get("clean_audio") else None
+                if not (srt_p and srt_p.is_file()):
+                    sib = input_video.with_suffix(".srt")
+                    if sib.is_file():
+                        srt_p = sib
+                if (cv_p and cv_p.is_file()) or (srt_p and srt_p.is_file()):
+                    return {
+                        "clean_video": cv_p if (cv_p and cv_p.is_file()) else None,
+                        "clean_audio": ca_p if (ca_p and ca_p.is_file()) else None,
+                        "srt_path": srt_p if (srt_p and srt_p.is_file()) else None,
+                        "srt_text": srt_p.read_text(encoding="utf-8") if (srt_p and srt_p.is_file()) else "",
+                        "prior_transforms": entry.get("prior_transforms") or [],
+                    }
+        except Exception:
+            pass
+
+    # 2. Scan Translator Jobs (`workspace/jobs/*/job.json`) matching `saved_disk_path` or `output*.mp4`
+    for jfile in sorted(JOBS_DIR.glob("*/job.json"), reverse=True)[:60]:
+        try:
+            jdir = jfile.parent
+            data = json.loads(jfile.read_text(encoding="utf-8"))
+            opts_d = data.get("options") or {}
+            prim_lg = opts_d.get("target_lang") or "vi"
+            matched_lg: Optional[str] = None
+
+            saved_main = data.get("saved_disk_path") or ""
+            if saved_main and str(Path(saved_main).expanduser().resolve()) == resolved_in:
+                matched_lg = prim_lg
+            if not matched_lg and resolved_in == str((jdir / "output.mp4").resolve()):
+                matched_lg = prim_lg
+            if not matched_lg:
+                for lg_k, var_d in (data.get("dubbed_variants") or {}).items():
+                    vp = var_d.get("saved_disk_path") or ""
+                    if (vp and str(Path(vp).expanduser().resolve()) == resolved_in) or (
+                        resolved_in == str((jdir / f"output_{lg_k}.mp4").resolve())
+                    ):
+                        matched_lg = lg_k
+                        break
+
+            if matched_lg:
+                src_mp4 = jdir / "source.mp4"
+                dub_wav = jdir / f"mixed_dub_{matched_lg}.wav"
+                if not dub_wav.is_file():
+                    dub_wav = jdir / "mixed_dub.wav"
+                srt_f = jdir / f"subtitles_{matched_lg}.srt"
+                if not srt_f.is_file():
+                    srt_f = jdir / "subtitles_vi.srt"
+                prior_tf = []
+                if opts_d.get("rotate_deg") or opts_d.get("mirror_flip") or opts_d.get("vertical_flip"):
+                    prior_tf.append(
+                        {
+                            "rotate": int(opts_d.get("rotate_deg") or 0),
+                            "hflip": bool(opts_d.get("mirror_flip")),
+                            "vflip": bool(opts_d.get("vertical_flip")),
+                        }
+                    )
+                return {
+                    "clean_video": src_mp4 if src_mp4.is_file() else None,
+                    "clean_audio": dub_wav if dub_wav.is_file() else None,
+                    "srt_path": srt_f if srt_f.is_file() else None,
+                    "srt_text": srt_f.read_text(encoding="utf-8") if srt_f.is_file() else "",
+                    "prior_transforms": prior_tf,
+                }
+        except Exception:
+            continue
+
+    # 3. Fallback: Check sibling `.srt` file in the same folder (`VideoName.srt` next to `VideoName.mp4`)
+    sib_srt = input_video.with_suffix(".srt")
+    if sib_srt.is_file():
+        try:
+            return {
+                "clean_video": None,
+                "clean_audio": None,
+                "srt_path": sib_srt,
+                "srt_text": sib_srt.read_text(encoding="utf-8"),
+                "prior_transforms": [],
+            }
+        except Exception:
+            pass
+
+    return {
+        "clean_video": None,
+        "clean_audio": None,
+        "srt_path": None,
+        "srt_text": "",
+        "prior_transforms": [],
+    }
 
 
 def _escape_ass(txt: str) -> str:
@@ -60,22 +215,54 @@ def _write_editor_overlay_ass(
     top_hook_banner: str,
     bottom_ticker_text: str,
     custom_srt_text: str = "",
-    sub_theme_id: str = "tiktok_yellow",
+    sub_theme_id: str = "fb_karaoke_pink",
     sub_font_size: int = 24,
-    sub_pos_pct: int = 12,
+    sub_pos_pct: int = 14,
     expected_dur: float = 30.0,
+    sub_animation_mode: str = "auto_theme",
+    sub_highlight_color: str = "#FF3DC8",
+    sub_uppercase: bool = False,
+    scrolling_ticker_text: str = "",
+    viral_frame_preset: str = "none",
 ) -> Optional[Path]:
-    if not any([brand_text.strip(), top_hook_banner.strip(), bottom_ticker_text.strip(), custom_srt_text.strip()]):
+    if not any(
+        [
+            brand_text.strip(),
+            top_hook_banner.strip(),
+            bottom_ticker_text.strip(),
+            custom_srt_text.strip(),
+            scrolling_ticker_text.strip(),
+        ]
+    ):
         return None
 
+    is_portrait = out_h > out_w
     short_s = min(max(1, out_w), max(1, out_h))
     sc = 720.0 / short_s
     px, py = int(round(out_w * sc)), int(round(out_h * sc))
-    font_name = "Arial Unicode MS" if MAC_UNICODE_FONT_FILE.exists() else "Arial"
+    font_name = "Arial" if (MAC_UNICODE_FONT_DIR / "Arial Bold.ttf").exists() else ("Arial Unicode MS" if MAC_UNICODE_FONT_FILE.exists() else "Arial")
     theme = SUBTITLE_THEME_MAP.get(sub_theme_id) or SUBTITLE_THEMES[0]
-    sub_px = int(round(sub_font_size * 1.95))
-    sub_mv = int(py * max(0.04, min(0.48, sub_pos_pct / 100.0)))
+
+    anim_mode = sub_animation_mode
+    if anim_mode == "auto_theme":
+        anim_mode = "karaoke_word_pop" if (theme.get("karaoke_pop") or viral_frame_preset == "fb_reels_meme") else "static_clean"
+    is_karaoke = anim_mode in ("karaoke_word_pop", "karaoke_sweep")
+    use_upper = bool(sub_uppercase or viral_frame_preset == "fb_reels_meme" or sub_theme_id == "fb_karaoke_pink")
+
+    sub_px = int(round(sub_font_size * 1.92))
+    eff_pos_pct = sub_pos_pct
+    if viral_frame_preset == "fb_reels_meme" and sub_pos_pct < 22:
+        eff_pos_pct = 24
+    elif viral_frame_preset == "yt_review_2color" and sub_pos_pct < 12:
+        eff_pos_pct = 13
+    sub_mv = int(py * max(0.04, min(0.48, eff_pos_pct / 100.0)))
     sub_mlr = int(px * 0.06)
+
+    outline_w = 4.2 if is_karaoke else 3.2
+    base_bgr = "&H00FFFFFF" if is_karaoke else str(theme["primary"])
+    hi_bgr = str(theme.get("highlight") or hex_to_ass_bgr(sub_highlight_color, "&H00C83DFF"))
+    if sub_highlight_color and not theme.get("karaoke_pop"):
+        hi_bgr = hex_to_ass_bgr(sub_highlight_color, hi_bgr)
 
     header = f"""[Script Info]
 ScriptType: v4.00+
@@ -88,7 +275,8 @@ Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour,
 Style: BrandTag,{font_name},28,&H18FFFFFF,&H00FFFFFF,&H70000000,&H00000000,-1,0,0,0,100,100,0,0,1,2.0,1.0,9,30,30,28,1
 Style: TopHook,{font_name},40,&H0038EBFF,&H00FFFFFF,&H00121212,&HC8101420,-1,0,0,0,100,100,0,0,3,12.0,0.0,8,35,35,42,1
 Style: BotBanner,{font_name},28,&H00FFFFFF,&H00FFFFFF,&H00101010,&HB4101018,-1,0,0,0,100,100,0,0,3,8.0,0.0,2,25,25,22,1
-Style: CustomSub,{font_name},{sub_px},{theme["primary"]},&H0000FFFF,{theme["outline"]},{theme["back"]},-1,0,0,0,100,100,0,0,{theme["border_style"]},3.2,1.5,2,{sub_mlr},{sub_mlr},{sub_mv},1
+Style: MarqueeSub,{font_name},27,&H0026EAFF,&H00FFFFFF,&H00101010,&HB40A0E17,-1,0,0,0,100,100,0,0,3,6.0,0.0,4,0,0,0,1
+Style: CustomSub,{font_name},{sub_px},{base_bgr},{base_bgr},{theme["outline"]},{theme["back"]},-1,0,0,0,100,100,0,0,{theme["border_style"]},{outline_w:.1f},1.6,2,{sub_mlr},{sub_mlr},{sub_mv},1
 
 [Events]
 Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
@@ -100,9 +288,31 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
         ev.append(f"Dialogue: 3,0:00:00.00,9:59:59.00,TopHook,,0,0,0,,  {_escape_ass(top_hook_banner.strip())}  ")
     if bottom_ticker_text.strip():
         ev.append(f"Dialogue: 3,0:00:00.00,9:59:59.00,BotBanner,,0,0,0,,  {_escape_ass(bottom_ticker_text.strip())}  ")
+    if scrolling_ticker_text.strip():
+        ticker_y = int(py * (0.93 if viral_frame_preset != "yt_review_2color" else 0.87))
+        ev.extend(
+            build_scrolling_marquee_ass_events(
+                scrolling_ticker_text,
+                play_x=px,
+                y_pos=ticker_y,
+                total_duration=expected_dur,
+                style_name="MarqueeSub",
+            )
+        )
 
     if custom_srt_text.strip():
-        ev.extend(_parse_srt_or_plain_to_ass_events(custom_srt_text.strip(), expected_dur))
+        ev.extend(
+            _parse_srt_or_plain_to_ass_events(
+                custom_srt_text.strip(),
+                expected_dur,
+                is_karaoke=is_karaoke,
+                anim_mode=anim_mode,
+                base_bgr=base_bgr,
+                hi_bgr=hi_bgr,
+                is_portrait=is_portrait,
+                uppercase=use_upper,
+            )
+        )
 
     ass_path.write_text(header + "\n".join(ev) + "\n", encoding="utf-8")
     return ass_path
@@ -130,10 +340,19 @@ def _parse_srt_ts_sec(ts: str) -> float:
     return float(parts[0])
 
 
-def _parse_srt_or_plain_to_ass_events(raw_sub: str, total_dur: float) -> list[str]:
-    import re
-
+def _parse_srt_or_plain_to_ass_events(
+    raw_sub: str,
+    total_dur: float,
+    is_karaoke: bool = False,
+    anim_mode: str = "karaoke_word_pop",
+    base_bgr: str = "&H00FFFFFF",
+    hi_bgr: str = "&H00C83DFF",
+    is_portrait: bool = True,
+    uppercase: bool = False,
+) -> list[str]:
     events: list[str] = []
+    parsed_cues: list[tuple[float, float, str]] = []
+
     if "-->" in raw_sub:
         blocks = re.split(r"\r?\n\s*\r?\n", raw_sub)
         for blk in blocks:
@@ -144,23 +363,43 @@ def _parse_srt_or_plain_to_ass_events(raw_sub: str, total_dur: float) -> list[st
                 try:
                     s0 = _parse_srt_ts_sec(t_parts[0])
                     s1 = _parse_srt_ts_sec(t_parts[1].split()[0])
-                    txt = "\\N".join(_escape_ass(x) for x in lines[ts_line_idx + 1 :])
-                    if s1 > s0 and txt:
-                        events.append(f"Dialogue: 4,{_fmt_ass_clock(s0)},{_fmt_ass_clock(s1)},CustomSub,,0,0,0,,{txt}")
+                    raw_txt = "\n".join(lines[ts_line_idx + 1 :]).strip()
+                    if s1 > s0 and raw_txt:
+                        parsed_cues.append((s0, s1, raw_txt))
                 except Exception:
                     continue
-        if events:
-            return events
 
-    # Plain lines -> auto-align evenly across video duration!
-    plain_lines = [l.strip() for l in raw_sub.splitlines() if l.strip()]
-    if not plain_lines:
-        return []
-    slot = max(0.8, total_dur / len(plain_lines))
-    for i, ln in enumerate(plain_lines):
-        s0 = i * slot
-        s1 = min(total_dur, (i + 1) * slot - 0.05)
-        events.append(f"Dialogue: 4,{_fmt_ass_clock(s0)},{_fmt_ass_clock(max(s0 + 0.3, s1))},CustomSub,,0,0,0,,{_escape_ass(ln)}")
+    if not parsed_cues:
+        plain_lines = [l.strip() for l in raw_sub.splitlines() if l.strip()]
+        if not plain_lines:
+            return []
+        slot = max(0.8, total_dur / len(plain_lines))
+        for i, ln in enumerate(plain_lines):
+            s0 = i * slot
+            s1 = max(s0 + 0.3, min(total_dur, (i + 1) * slot - 0.05))
+            parsed_cues.append((s0, s1, ln))
+
+    for s0, s1, raw_txt in parsed_cues:
+        if is_karaoke:
+            events.extend(
+                build_karaoke_word_pop_ass_events(
+                    start_sec=s0,
+                    end_sec=s1,
+                    raw_text=raw_txt,
+                    style_name="CustomSub",
+                    base_ass_bgr=base_bgr,
+                    highlight_ass_bgr=hi_bgr,
+                    is_portrait=is_portrait,
+                    mode=anim_mode,
+                    uppercase=uppercase,
+                    layer=4,
+                )
+            )
+        else:
+            disp = raw_txt.upper() if uppercase else raw_txt
+            esc = "\\N".join(_escape_ass(x) for x in disp.splitlines())
+            events.append(f"Dialogue: 4,{_fmt_ass_clock(s0)},{_fmt_ass_clock(s1)},CustomSub,,0,0,0,,{esc}")
+
     return events
 
 
@@ -215,8 +454,11 @@ def _has_any_visual_change(opts: VideoEditOptions, has_logos: bool, has_bg_img: 
             opts.strip_orig_vocals,
             opts.anti_copyright_shield,
             opts.viral_progress_bar,
+            opts.viral_frame_preset != "none",
             bool(opts.frame_top_text.strip()),
             bool(opts.frame_bottom_text.strip()),
+            bool(opts.frame_badge_text.strip()),
+            bool(opts.scrolling_ticker_text.strip()),
             opts.color_preset != "none",
             abs(opts.brightness) > 0.01,
             abs(opts.contrast - 1.0) > 0.02,
@@ -246,9 +488,80 @@ def process_video_edit(
     bg_image: Optional[Path] = None,
 ) -> Path:
     ffmpeg, _ = ensure_ffmpeg()
+
+    # Smart Subtitle Orientation Lock:
+    # If `input_video` is a translated/edited video with a saved clean unburned `source.mp4` + `.SRT`,
+    # and the user rotates/flips/reframes it, substitute the clean unburned video stream (+ dubbed audio)
+    # so the video picture rotates/flips while subtitles stay 100% upright and NEVER backwards!
+    sub_bundle = resolve_protected_subtitle_bundle(input_video) if opts.preserve_subtitles_on_transform else {}
+    has_geom_or_frame_transform = any(
+        [
+            opts.rotate != 0,
+            opts.mirror_flip,
+            opts.vertical_flip,
+            abs(opts.free_angle) >= 0.2,
+            opts.viral_frame_preset != "none",
+            bool(opts.custom_srt_text.strip()),
+        ]
+    )
+    actual_video_input = input_video
+    protected_audio_file: Optional[Path] = None
+    prior_transforms: list[dict[str, Any]] = []
+    effective_srt_text = opts.custom_srt_text.strip()
+
+    if sub_bundle and has_geom_or_frame_transform:
+        clean_v: Optional[Path] = sub_bundle.get("clean_video")
+        clean_a: Optional[Path] = sub_bundle.get("clean_audio")
+        saved_srt_txt: str = (sub_bundle.get("srt_text") or "").strip()
+        if clean_v is not None and clean_v.is_file() and (saved_srt_txt or effective_srt_text):
+            actual_video_input = clean_v
+            protected_audio_file = clean_a if (clean_a and clean_a.is_file()) else input_video
+            prior_transforms = list(sub_bundle.get("prior_transforms") or [])
+            if not effective_srt_text and saved_srt_txt:
+                effective_srt_text = saved_srt_txt
+        elif not effective_srt_text and saved_srt_txt:
+            effective_srt_text = saved_srt_txt
+
+    # Offset SRT timestamps if user trimmed start (`t_start > 0`) when re-burning saved SRT!
+    t_start_probe = _parse_timecode_to_sec(opts.trim_start)
+    if (
+        effective_srt_text
+        and not opts.custom_srt_text.strip()
+        and t_start_probe is not None
+        and t_start_probe > 0.05
+        and "-->" in effective_srt_text
+    ):
+        shifted_blocks: list[str] = []
+        idx_shift = 1
+        for blk in re.split(r"\r?\n\s*\r?\n", effective_srt_text):
+            lns = [l.strip() for l in blk.splitlines() if l.strip()]
+            ti = next((i for i, l in enumerate(lns) if "-->" in l), -1)
+            if ti >= 0 and ti + 1 < len(lns):
+                tp = lns[ti].split("-->")
+                try:
+                    ns0 = _parse_srt_ts_sec(tp[0]) - t_start_probe
+                    ns1 = _parse_srt_ts_sec(tp[1].split()[0]) - t_start_probe
+                    if ns1 > 0.15:
+                        ns0 = max(0.0, ns0)
+                        ms0 = int(round((ns0 - int(ns0)) * 1000))
+                        ms1 = int(round((ns1 - int(ns1)) * 1000))
+                        s0_i, s1_i = int(ns0), int(ns1)
+                        t0_s = f"{s0_i//3600:02d}:{(s0_i%3600)//60:02d}:{s0_i%60:02d},{ms0%1000:03d}"
+                        t1_s = f"{s1_i//3600:02d}:{(s1_i%3600)//60:02d}:{s1_i%60:02d},{ms1%1000:03d}"
+                        shifted_blocks.append(f"{idx_shift}\n{t0_s} --> {t1_s}\n" + "\n".join(lns[ti + 1 :]))
+                        idx_shift += 1
+                except Exception:
+                    continue
+        if shifted_blocks:
+            effective_srt_text = "\n\n".join(shifted_blocks)
+
+    if effective_srt_text:
+        (work_dir / "active_subtitles.srt").write_text(effective_srt_text, encoding="utf-8")
+
+    input_video = actual_video_input
     info = get_media_info(input_video)
     cur_w, cur_h = int(info["width"]), int(info["height"])
-    has_orig_audio = bool(info["has_audio"])
+    has_orig_audio = bool(info["has_audio"]) or (protected_audio_file is not None)
     orig_dur = float(info["duration"] or 0.0)
 
     if bgm_audio is None and opts.bgm_url.strip():
@@ -310,7 +623,11 @@ def process_video_edit(
         )
 
     out_mp4 = work_dir / "edited.mp4"
-    visual_needed = _has_any_visual_change(opts, bool(resolved_logos), bool(bg_image and bg_image.exists()))
+    visual_needed = (
+        _has_any_visual_change(opts, bool(resolved_logos), bool(bg_image and bg_image.exists()))
+        or bool(effective_srt_text)
+        or (protected_audio_file is not None)
+    )
     video_already_h264 = (info["vcodec"] == "h264") and (cur_w % 2 == 0) and (cur_h % 2 == 0)
 
     # ULTRA-FAST LOSSLESS STREAM-COPY PATH FOR 10GB+ VIDEOS WHEN ONLY TRIMMING OR CHANGING/MUTING MUSIC!
@@ -345,9 +662,33 @@ def process_video_edit(
         step_i += 1
         return f"[v{step_i}]"
 
-    # 1. Flip & Rotate FIRST if user saw live flipped preview on canvas!
-    # Wait: in the UI, live flip/mirror applies to the video element while canvas coordinates are drawn over the displayed frame!
-    # Applying flip/rotate BEFORE regions & logos means what the user sees on the preview canvas matches 100% 1:1 with the exported frame!
+    # 0. Replay any prior clean-video geometric orientation before applying the user's new Rotate / Flip!
+    for ptf in prior_transforms:
+        p_rot = int(ptf.get("rotate") or 0)
+        if p_rot == 90:
+            vn = _next_v()
+            fc.append(f"{v_cur}transpose=1{vn}")
+            v_cur = vn
+            cur_w, cur_h = cur_h, cur_w
+        elif p_rot == 180:
+            vn = _next_v()
+            fc.append(f"{v_cur}transpose=1,transpose=1{vn}")
+            v_cur = vn
+        elif p_rot == 270:
+            vn = _next_v()
+            fc.append(f"{v_cur}transpose=2{vn}")
+            v_cur = vn
+            cur_w, cur_h = cur_h, cur_w
+        if ptf.get("hflip"):
+            vn = _next_v()
+            fc.append(f"{v_cur}hflip{vn}")
+            v_cur = vn
+        if ptf.get("vflip"):
+            vn = _next_v()
+            fc.append(f"{v_cur}vflip{vn}")
+            v_cur = vn
+
+    # 1. Flip & Rotate FIRST strictly on raw video picture — Subtitles & Viral Frames rendered AFTER stay 100% upright!
     if opts.rotate == 90:
         vn = _next_v()
         fc.append(f"{v_cur}transpose=1{vn}")
@@ -381,6 +722,17 @@ def process_video_edit(
         vn = _next_v()
         fc.append(f"{v_cur}scale={zw}:{zh}:flags=lanczos,rotate={rad:.5f}:ow={cur_w}:oh={cur_h}:c=black@1:bilinear=1{vn}")
         v_cur = vn
+
+    # 1B. Multi-Layer Visual Anti-Copyright Shield (4% perimeter DCT hash shift + hue/luma micro-texture)
+    if opts.anti_copyright_shield:
+        cw_s = max(64, int(cur_w * 0.96) // 2 * 2)
+        ch_s = max(64, int(cur_h * 0.96) // 2 * 2)
+        cx_s = max(0, (cur_w - cw_s) // 2)
+        cy_s = max(0, (cur_h - ch_s) // 2)
+        vn = _next_v()
+        fc.append(f"{v_cur}crop={cw_s}:{ch_s}:{cx_s}:{cy_s},hue=h=2.2,unsharp=3:3:0.32:3:3:0.0{vn}")
+        v_cur = vn
+        cur_w, cur_h = cw_s, ch_s
 
     # 2. Custom Blur / Mosaic / Delogo / Solid Cover Regions (up to 15 regions!)
     for reg in opts.erase_regions[:15]:
@@ -432,15 +784,22 @@ def process_video_edit(
         bgm_ss = ["-ss", f"{opts.bgm_offset_sec:.2f}"] if opts.bgm_offset_sec > 0 else []
         extra_inputs += ["-stream_loop", "-1", *bgm_ss, "-i", str(bgm_audio)]
 
+    protected_audio_idx: Optional[int] = None
+    if protected_audio_file is not None and protected_audio_file.exists():
+        protected_audio_idx = next_input_idx
+        next_input_idx += 1
+        extra_inputs += [*trim_args_in, "-i", str(protected_audio_file), *trim_args_out]
+
     # Optional: Strip Original Human Vocals while preserving background SFX/Music!
     stripped_orig_idx: Optional[int] = None
+    audio_src_for_strip = protected_audio_file if (protected_audio_file and protected_audio_file.exists()) else input_video
     if opts.strip_orig_vocals and has_orig_audio and opts.audio_mode in ("keep_orig", "mix_music"):
         if progress_cb:
             progress_cb(8, "Đang tách xoá giọng nói gốc giữ lại nhạc nền / tiếng động...")
         raw_wav = work_dir / "orig_for_strip.wav"
         clean_wav = work_dir / "orig_vocal_stripped.wav"
         run_cmd([
-            ffmpeg, "-y", "-threads", "0", *trim_args_in, "-i", str(input_video), *trim_args_out,
+            ffmpeg, "-y", "-threads", "0", *trim_args_in, "-i", str(audio_src_for_strip), *trim_args_out,
             "-vn", "-ar", "44100", "-ac", "2", "-acodec", "pcm_s16le", str(raw_wav),
         ])
         with sf.SoundFile(str(raw_wav), "r") as f_in, \
@@ -553,6 +912,10 @@ def process_video_edit(
         frame_top_text=opts.frame_top_text,
         frame_bottom_text=opts.frame_bottom_text,
         custom_bg_image=bg_image,
+        viral_frame_preset=opts.viral_frame_preset,
+        frame_badge_text=opts.frame_badge_text,
+        frame_bar_color=opts.frame_bar_color,
+        frame_accent_color=opts.frame_accent_color,
     )
 
     def _fit_scale_chain(in_lbl: str, tw: int, th: int) -> str:
@@ -640,7 +1003,7 @@ def process_video_edit(
 
             cur_w, cur_h = plan.out_w, plan.out_h
 
-    # 8. Brand Text, Top Hook Banner, Bottom Ticker & Custom Aligned Subtitles via Unicode ASS
+    # 8. Brand Text, Top Hook Banner, Bottom Ticker, Marquee & Karaoke Running Subtitles via Unicode ASS
     ass_file = _write_editor_overlay_ass(
         work_dir / "edit_overlay.ass",
         cur_w,
@@ -648,11 +1011,16 @@ def process_video_edit(
         opts.brand_text,
         opts.top_hook_banner,
         opts.bottom_ticker_text,
-        opts.custom_srt_text,
+        effective_srt_text,
         opts.sub_theme,
         opts.sub_font_size,
         opts.sub_position_pct,
         trimmed_dur,
+        sub_animation_mode=opts.sub_animation_mode,
+        sub_highlight_color=opts.sub_highlight_color,
+        sub_uppercase=opts.sub_uppercase,
+        scrolling_ticker_text=opts.scrolling_ticker_text,
+        viral_frame_preset=opts.viral_frame_preset,
     )
     if ass_file is not None:
         ass_expr = (
@@ -691,8 +1059,13 @@ def process_video_edit(
 
     # 10. Audio Mixing / Vocal Removal / Anti-Copyright Shield / Loudnorm
     has_out_audio = False
-    orig_a_lbl = f"[{stripped_orig_idx}:a]" if stripped_orig_idx is not None else "[0:a]"
-    anti_cid_af = ",asetrate=44100*1.021,aresample=44100,atempo=0.97943" if opts.anti_copyright_shield else ""
+    if stripped_orig_idx is not None:
+        orig_a_lbl = f"[{stripped_orig_idx}:a]"
+    elif protected_audio_idx is not None:
+        orig_a_lbl = f"[{protected_audio_idx}:a]"
+    else:
+        orig_a_lbl = "[0:a]"
+    anti_cid_af = ",asetrate=44100*1.021,aresample=44100,atempo=0.97943,extrastereo=m=1.14" if opts.anti_copyright_shield else ""
     a_tail = ",loudnorm=I=-15:TP=-1.5:LRA=11" if (opts.loudnorm or opts.anti_copyright_shield) else ""
     if opts.fade_in_out and expected_out_dur > 2.0:
         fd_d = min(0.8, expected_out_dur * 0.15)
@@ -872,6 +1245,38 @@ class VideoEditorManager:
                 process_video_edit, source_video, wdir, opts, logo_path, bgm_path, _prog, cancel_ev, bg_image_path
             )
             saved_disk = await asyncio.to_thread(save_to_output_folder, out_mp4, "edited", job.title)
+
+            # Persist companion .SRT & clean-source orientation lock so future Rotate/Flip NEVER mirrors subtitles!
+            active_srt = wdir / "active_subtitles.srt"
+            saved_srt_disk: Optional[Path] = None
+            if active_srt.is_file():
+                try:
+                    saved_srt_disk = saved_disk.with_suffix(".srt")
+                    await asyncio.to_thread(shutil.copyfile, active_srt, saved_srt_disk)
+                except Exception:
+                    saved_srt_disk = active_srt
+
+                prev_b = await asyncio.to_thread(resolve_protected_subtitle_bundle, source_video)
+                base_clean_v = prev_b.get("clean_video") or source_video
+                base_clean_a = prev_b.get("clean_audio")
+                tf_chain = list(prev_b.get("prior_transforms") or [])
+                if opts.rotate != 0 or opts.mirror_flip or opts.vertical_flip:
+                    tf_chain.append(
+                        {
+                            "rotate": int(opts.rotate),
+                            "hflip": bool(opts.mirror_flip),
+                            "vflip": bool(opts.vertical_flip),
+                        }
+                    )
+                await asyncio.to_thread(
+                    register_protected_subtitle_bundle,
+                    saved_disk,
+                    base_clean_v,
+                    saved_srt_disk,
+                    base_clean_a,
+                    tf_chain,
+                )
+
             ts_q = int(time.time())
             job.output_url = f"/api/editor/{edit_id}/edited.mp4?v={ts_q}"
             job.download_url = f"/api/editor/{edit_id}/edited.mp4?download=true"

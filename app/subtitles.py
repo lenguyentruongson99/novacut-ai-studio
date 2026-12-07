@@ -1,16 +1,17 @@
 from __future__ import annotations
 
 import re
-import subprocess
 from pathlib import Path
 from typing import Callable, Optional
 
 from .config import SUBTITLE_THEME_MAP, TARGET_LANG_MAP, ensure_ffmpeg
+from .frame_designer import FrameLayoutPlan, build_frame_layout_and_assets
 from .media_utils import ffmpeg_has_encoder, get_media_info, run_ffmpeg_with_progress
 from .schemas import JobOptions, SegmentItem, SubtitleTrackInfo
 
 MAC_UNICODE_FONT_DIR = Path("/System/Library/Fonts/Supplemental")
-MAC_UNICODE_FONT_FILE = MAC_UNICODE_FONT_DIR / "Arial Unicode.ttf"
+MAC_UNICODE_FONT_FILE = MAC_UNICODE_FONT_DIR / "Arial Bold.ttf"
+MAC_FALLBACK_FONT_FILE = MAC_UNICODE_FONT_DIR / "Arial Unicode.ttf"
 
 
 def _fmt_srt_time(seconds: float) -> str:
@@ -31,16 +32,32 @@ def _fmt_vtt_time(seconds: float) -> str:
 
 
 def _fmt_ass_time(seconds: float) -> str:
-    seconds = max(0.0, seconds)
-    cs = int(round((seconds - int(seconds)) * 100))
-    total_s = int(seconds)
-    if cs >= 100:
-        cs -= 100
-        total_s += 1
+    cs_total = max(0, int(round(seconds * 100)))
+    return _fmt_ass_cs(cs_total)
+
+
+def _fmt_ass_cs(cs_total: int) -> str:
+    cs_total = max(0, int(cs_total))
+    total_s, cs = divmod(cs_total, 100)
     h = total_s // 3600
     m = (total_s % 3600) // 60
     s = total_s % 60
     return f"{h}:{m:02d}:{s:02d}.{cs:02d}"
+
+
+def hex_to_ass_bgr(hex_color: str, fallback: str = "&H00C83DFF") -> str:
+    s = (hex_color or "").strip().lstrip("#")
+    if len(s) == 3:
+        s = "".join(ch * 2 for ch in s)
+    if len(s) == 6:
+        try:
+            r = int(s[0:2], 16)
+            g = int(s[2:4], 16)
+            b = int(s[4:6], 16)
+            return f"&H00{b:02X}{g:02X}{r:02X}"
+        except Exception:
+            return fallback
+    return fallback
 
 
 def _seg_times(seg: SegmentItem, use_dub_timing: bool) -> tuple[float, float]:
@@ -88,13 +105,6 @@ NOSPACE_SCRIPT_RE = re.compile(r"[\u0e00-\u0eff\u1000-\u109f\u1780-\u17ff\u3040-
 
 
 def _balance_subtitle_lines(text: str, max_line_chars: int = 42) -> str:
-    """
-    Cinema / Netflix balanced 2-line wrapper across ALL 26 languages & writing systems:
-    - Space-separated scripts (Latin, Cyrillic, Arabic, Devanagari, Hangul): splits near visual midpoint
-      at punctuation or natural conjunctions.
-    - No-space scripts (Chinese, Japanese, Thai, Khmer, Lao, Myanmar): scales visual character width
-      and splits cleanly at `，、；：。！？` or near character midpoint.
-    """
     t = " ".join((text or "").replace("\n", " ").split()).strip()
     if not t:
         return ""
@@ -249,8 +259,200 @@ def _escape_ass(text: str) -> str:
     )
 
 
+def _tokenize_line_for_karaoke(line_str: str) -> tuple[list[str], str]:
+    """Splits a single line into spoken word tokens (supports both space-separated & CJK/Thai scripts!)."""
+    s = line_str.strip()
+    if not s:
+        return [], " "
+    if " " in s:
+        return [w for w in s.split(" ") if w], " "
+    # No-space script (Chinese/Japanese/Thai): group into 2-3 char rhythmic chunks
+    step = 3 if bool(re.search(r"[\u0e00-\u0eff]", s)) else 2
+    tokens = [s[i : i + step] for i in range(0, len(s), step)]
+    return tokens, ""
+
+
+def build_karaoke_word_pop_ass_events(
+    start_sec: float,
+    end_sec: float,
+    raw_text: str,
+    style_name: str,
+    base_ass_bgr: str = "&H00FFFFFF",
+    highlight_ass_bgr: str = "&H00C83DFF",
+    is_portrait: bool = True,
+    mode: str = "karaoke_word_pop",
+    uppercase: bool = False,
+    layer: int = 4,
+) -> list[str]:
+    r"""
+    Builds viral Facebook Reels / TikTok / CapCut Running Captions ("Chữ chạy nhảy màu từng từ"):
+    - Splits long sentences into punchy 4-6 word 1-2 line cards (e.g. `ĐÃ BẬT / NGAY CHẾ ĐỘ [GÀ]`).
+    - In `karaoke_word_pop`: ONLY the currently spoken word turns Hot Pink / Gold / Cyan and pops 107%
+      while neighboring words stay crisp White with thick Black outline!
+    - In `karaoke_sweep`: Progressive `\kf` karaoke fill across words!
+    """
+    txt = " ".join((raw_text or "").replace("\n", " ").split()).strip()
+    if not txt:
+        return []
+    if uppercase:
+        txt = txt.upper()
+
+    is_nospace = len(NOSPACE_SCRIPT_RE.findall(txt)) >= max(3, len(txt) // 3) and " " not in txt
+    cards: list[str] = []
+    if is_nospace:
+        chunk_sz = 12 if is_portrait else 20
+        for p in range(0, len(txt), chunk_sz):
+            sub_c = txt[p : p + chunk_sz].strip()
+            if sub_c:
+                cards.append(sub_c)
+    else:
+        words_all = txt.split(" ")
+        max_w_per_card = 6 if is_portrait else 9
+        if len(words_all) <= max_w_per_card + 1:
+            cards = [txt]
+        else:
+            for p in range(0, len(words_all), max_w_per_card):
+                rem = len(words_all) - p
+                if rem <= max_w_per_card + 1:
+                    cards.append(" ".join(words_all[p:]))
+                    break
+                cards.append(" ".join(words_all[p : p + max_w_per_card]))
+
+    total_cs = max(12, int(round(end_sec * 100)) - int(round(start_sec * 100)))
+    base_cs = max(0, int(round(start_sec * 100)))
+    card_weights = [max(2, len(c)) for c in cards]
+    w_sum_cards = sum(card_weights)
+
+    out_events: list[str] = []
+    cur_card_cs = base_cs
+    max_line_ch = 18 if is_portrait else 34
+
+    for c_idx, card_txt in enumerate(cards):
+        if c_idx == len(cards) - 1:
+            next_card_cs = base_cs + total_cs
+        else:
+            alloc = max(8, int(round(total_cs * card_weights[c_idx] / max(1, w_sum_cards))))
+            next_card_cs = min(base_cs + total_cs - (len(cards) - 1 - c_idx) * 4, cur_card_cs + alloc)
+        if next_card_cs <= cur_card_cs:
+            next_card_cs = cur_card_cs + 4
+
+        wrapped = _balance_subtitle_lines(card_txt, max_line_chars=max_line_ch)
+        lines = [ln for ln in wrapped.split("\n") if ln.strip()]
+        line_tokens: list[tuple[list[str], str]] = [_tokenize_line_for_karaoke(ln) for ln in lines]
+        flat_tokens: list[tuple[int, int, str]] = []
+        for l_i, (toks, _) in enumerate(line_tokens):
+            for t_i, tok in enumerate(toks):
+                flat_tokens.append((l_i, t_i, tok))
+
+        if not flat_tokens:
+            cur_card_cs = next_card_cs
+            continue
+
+        card_dur_cs = max(len(flat_tokens), next_card_cs - cur_card_cs)
+
+        if mode == "karaoke_sweep":
+            tok_weights = [max(1, len(tk)) for _, _, tk in flat_tokens]
+            tw_sum = sum(tok_weights)
+            k_parts_by_line: list[list[str]] = [[] for _ in line_tokens]
+            rem_cs = card_dur_cs
+            for idx_f, (l_i, _, tok) in enumerate(flat_tokens):
+                if idx_f == len(flat_tokens) - 1:
+                    k_cs = max(1, rem_cs)
+                else:
+                    k_cs = max(1, int(round(card_dur_cs * tok_weights[idx_f] / max(1, tw_sum))))
+                    rem_cs -= k_cs
+                k_parts_by_line[l_i].append(f"{{\\kf{k_cs}}}{_escape_ass(tok)}")
+            joined_lines = [
+                line_tokens[l_i][1].join(k_parts_by_line[l_i]) for l_i in range(len(line_tokens))
+            ]
+            sweep_prefix = f"{{\\1c{highlight_ass_bgr}&\\2c{base_ass_bgr}&}}"
+            out_events.append(
+                f"Dialogue: {layer},{_fmt_ass_cs(cur_card_cs)},{_fmt_ass_cs(next_card_cs)},{style_name},,0,0,0,,{sweep_prefix}{'\\N'.join(joined_lines)}"
+            )
+            cur_card_cs = next_card_cs
+            continue
+
+        # Default viral mode: `karaoke_word_pop` (Exact FB Reels `Sơ hở là hài` single-active-word color pop!)
+        tok_weights = [max(2, len(tk)) for _, _, tk in flat_tokens]
+        tw_sum = sum(tok_weights)
+        w_cursor_cs = cur_card_cs
+
+        for active_idx in range(len(flat_tokens)):
+            if active_idx == len(flat_tokens) - 1:
+                w_end_cs = next_card_cs
+            else:
+                w_alloc = max(2, int(round(card_dur_cs * tok_weights[active_idx] / max(1, tw_sum))))
+                w_end_cs = min(next_card_cs - (len(flat_tokens) - 1 - active_idx), w_cursor_cs + w_alloc)
+            if w_end_cs <= w_cursor_cs:
+                w_end_cs = w_cursor_cs + 1
+
+            rendered_lines: list[str] = []
+            flat_pos = 0
+            for l_i, (toks, sep) in enumerate(line_tokens):
+                rendered_toks: list[str] = []
+                for tok in toks:
+                    esc_tok = _escape_ass(tok)
+                    if flat_pos == active_idx:
+                        rendered_toks.append(
+                            f"{{\\c{highlight_ass_bgr}&\\fscx107\\fscy107}}{esc_tok}{{\\fscx100\\fscy100\\c{base_ass_bgr}&}}"
+                        )
+                    else:
+                        rendered_toks.append(esc_tok)
+                    flat_pos += 1
+                rendered_lines.append(sep.join(rendered_toks))
+
+            full_card_ass = f"{{\\c{base_ass_bgr}&}}" + "\\N".join(rendered_lines)
+            out_events.append(
+                f"Dialogue: {layer},{_fmt_ass_cs(w_cursor_cs)},{_fmt_ass_cs(w_end_cs)},{style_name},,0,0,0,,{full_card_ass}"
+            )
+            w_cursor_cs = w_end_cs
+
+        cur_card_cs = next_card_cs
+
+    return out_events
+
+
+def build_scrolling_marquee_ass_events(
+    ticker_text: str,
+    play_x: int,
+    y_pos: int,
+    total_duration: float,
+    style_name: str = "MarqueeSub",
+) -> list[str]:
+    clean = " ".join((ticker_text or "").replace("\n", " ").split()).strip()
+    if not clean:
+        return []
+    repeated = f"🔥 {clean}   •   {clean} 🔥"
+    esc = _escape_ass(repeated)
+    est_px_w = max(420, int(len(repeated) * 19))
+    cycle_sec = max(11.0, min(22.0, (play_x + est_px_w) / 135.0))
+    end_limit = max(15.0, min(7200.0, total_duration + 2.0))
+    events: list[str] = []
+    t = 0.0
+    while t < end_limit:
+        t1 = min(end_limit + 4.0, t + cycle_sec)
+        x_start = play_x + 40
+        x_end = -est_px_w
+        events.append(
+            f"Dialogue: 5,{_fmt_ass_time(t)},{_fmt_ass_time(t1)},{style_name},,0,0,0,,"
+            f"{{\\an4\\move({x_start},{y_pos},{x_end},{y_pos})}}{esc}"
+        )
+        t += cycle_sec * 0.88
+    return events
+
+
 def effective_output_resolution(options: JobOptions, orig_w: int, orig_h: int) -> tuple[int, int]:
     rw, rh = (orig_h, orig_w) if options.rotate_deg in (90, 270) else (orig_w, orig_h)
+    if options.viral_frame_preset == "yt_review_2color":
+        return 1920, 1080
+    if options.viral_frame_preset in (
+        "fb_reels_meme",
+        "tiktok_news_60s",
+        "tiktok_hanoinews",
+        "tiktok_trending_glow",
+    ):
+        return 1080, 1920
+
     aspect_map = {
         "9:16_blur": (1080, 1920),
         "9:16_crop": (1080, 1920),
@@ -284,10 +486,33 @@ def write_styled_ass(
     play_x = int(round(out_w * scale))
     play_y = int(round(out_h * scale))
 
-    vi_font_px = int(round(options.sub_font_size * (1.78 if is_portrait else 1.95)))
+    theme = SUBTITLE_THEME_MAP.get(options.sub_theme) or SUBTITLE_THEME_MAP["classic_white"]
+    anim_mode = options.sub_animation_mode
+    if anim_mode == "auto_theme":
+        if theme.get("karaoke_pop") or options.viral_frame_preset == "fb_reels_meme":
+            anim_mode = "karaoke_word_pop"
+        else:
+            anim_mode = "static_clean"
+
+    is_karaoke = anim_mode in ("karaoke_word_pop", "karaoke_sweep")
+    use_upper = bool(
+        options.sub_uppercase
+        or options.viral_frame_preset == "fb_reels_meme"
+        or options.sub_theme == "fb_karaoke_pink"
+    )
+
+    vi_font_px = int(round(options.sub_font_size * (1.88 if (is_portrait and is_karaoke) else (1.78 if is_portrait else 1.95))))
     orig_font_px = max(20, int(round(vi_font_px * 0.68)))
 
-    if options.target_aspect == "9:16_blur" and video_width > video_height:
+    if options.viral_frame_preset == "fb_reels_meme":
+        # Sit cleanly inside lower center of video right above the 20% crimson meme bar!
+        margin_v = int(play_y * (0.235 if options.sub_position == "bottom" else 0.30))
+    elif options.viral_frame_preset == "yt_review_2color":
+        # Sit cleanly inside the 16:9 video above the 9.5% black bottom title bar!
+        margin_v = int(play_y * (0.125 if options.sub_position == "bottom" else 0.19))
+    elif options.viral_frame_preset in ("tiktok_news_60s", "tiktok_hanoinews", "tiktok_trending_glow"):
+        margin_v = int(play_y * (0.315 if options.frame_bottom_text.strip() else 0.165))
+    elif options.target_aspect == "9:16_blur" and video_width > video_height:
         margin_v = int(play_y * 0.21)
     elif is_portrait:
         margin_v = int(play_y * 0.12) if options.sub_position == "bottom" else int(play_y * 0.18)
@@ -295,9 +520,22 @@ def write_styled_ass(
         margin_v = 44 if options.sub_position == "bottom" else int(play_y * 0.16)
 
     margin_lr = int(play_x * 0.06)
-    max_line_chars = 27 if is_portrait else 44
-    font_name = "Arial Unicode MS" if MAC_UNICODE_FONT_FILE.exists() else "Arial"
-    theme = SUBTITLE_THEME_MAP.get(options.sub_theme) or SUBTITLE_THEME_MAP["classic_white"]
+    max_line_chars = 26 if is_portrait else 44
+    if MAC_UNICODE_FONT_FILE.exists():
+        font_name = "Arial"
+    elif MAC_FALLBACK_FONT_FILE.exists():
+        font_name = "Arial Unicode MS"
+    else:
+        font_name = "Arial"
+
+    outline_w = 4.2 if is_karaoke else 3.2
+    shadow_w = 1.8 if is_karaoke else 1.5
+    hi_bgr = str(theme.get("highlight") or hex_to_ass_bgr(options.sub_highlight_color, "&H00C83DFF"))
+    if options.sub_highlight_color and not theme.get("karaoke_pop"):
+        hi_bgr = hex_to_ass_bgr(options.sub_highlight_color, hi_bgr)
+    base_bgr = "&H00FFFFFF" if is_karaoke else str(theme["primary"])
+
+    ticker_y = int(play_y * (0.93 if options.viral_frame_preset != "yt_review_2color" else 0.87))
 
     header = f"""[Script Info]
 ScriptType: v4.00+
@@ -308,8 +546,9 @@ WrapStyle: 2
 
 [V4+ Styles]
 Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding
-Style: MainSub,{font_name},{vi_font_px},{theme["primary"]},&H0000FFFF,{theme["outline"]},{theme["back"]},-1,0,0,0,100,100,0,0,{theme["border_style"]},3.2,1.5,2,{margin_lr},{margin_lr},{margin_v},1
+Style: MainSub,{font_name},{vi_font_px},{base_bgr},{base_bgr},{theme["outline"]},{theme["back"]},-1,0,0,0,100,100,0,0,{theme["border_style"]},{outline_w:.1f},{shadow_w:.1f},2,{margin_lr},{margin_lr},{margin_v},1
 Style: Watermark,{font_name},26,&H50FFFFFF,&H50FFFFFF,&H70000000,&H00000000,-1,0,0,0,100,100,0,0,1,1.6,0.8,9,28,28,26,1
+Style: MarqueeSub,{font_name},27,&H0026EAFF,&H00FFFFFF,&H00101010,&HB40A0E17,-1,0,0,0,100,100,0,0,3,6.0,0.0,4,0,0,0,1
 
 [Events]
 Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
@@ -321,6 +560,17 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
         end_wm = max(total_duration + 10.0, 3600.0)
         events.append(f"Dialogue: 2,0:00:00.00,{_fmt_ass_time(end_wm)},Watermark,,0,0,0,,{_escape_ass(wm)}")
 
+    if (options.scrolling_ticker_text or "").strip():
+        events.extend(
+            build_scrolling_marquee_ass_events(
+                options.scrolling_ticker_text,
+                play_x=play_x,
+                y_pos=ticker_y,
+                total_duration=total_duration,
+                style_name="MarqueeSub",
+            )
+        )
+
     if options.output_mode in ("sub_only", "dub_and_sub"):
         timings = _compute_clean_timings(segments, use_dub_timing)
         eff_lg = sub_lang or options.target_lang or "vi"
@@ -328,7 +578,26 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
             raw_main = (seg.extra_translations.get(eff_lg) or seg.vi_text or seg.orig_text).strip()
             if not raw_main:
                 continue
-            wrapped_main = _balance_subtitle_lines(raw_main, max_line_chars=max_line_chars)
+
+            if is_karaoke and not options.bilingual_sub:
+                events.extend(
+                    build_karaoke_word_pop_ass_events(
+                        start_sec=s,
+                        end_sec=e,
+                        raw_text=raw_main,
+                        style_name="MainSub",
+                        base_ass_bgr=base_bgr,
+                        highlight_ass_bgr=hi_bgr,
+                        is_portrait=is_portrait,
+                        mode=anim_mode,
+                        uppercase=use_upper,
+                        layer=3,
+                    )
+                )
+                continue
+
+            disp_raw = raw_main.upper() if use_upper else raw_main
+            wrapped_main = _balance_subtitle_lines(disp_raw, max_line_chars=max_line_chars)
             main_txt = _escape_ass(wrapped_main)
 
             if options.bilingual_sub and seg.orig_text.strip():
@@ -354,6 +623,11 @@ def _needs_video_filter(options: JobOptions) -> bool:
             options.output_mode in ("sub_only", "dub_and_sub"),
             options.blur_original_sub,
             options.target_aspect != "original",
+            options.viral_frame_preset != "none",
+            bool((options.frame_top_text or "").strip()),
+            bool((options.frame_bottom_text or "").strip()),
+            bool((options.scrolling_ticker_text or "").strip()),
+            options.anti_copyright_shield,
             bool((options.watermark_text or "").strip()),
             options.mirror_flip,
             options.vertical_flip,
@@ -369,11 +643,14 @@ def _build_video_filter_complex(
     ass_file: Optional[Path],
     logo_input_idx: Optional[int] = None,
     ref_w: int = 1280,
+    frame_plan: Optional[FrameLayoutPlan] = None,
+    backdrop_input_idx: Optional[int] = None,
+    overlay_input_idx: Optional[int] = None,
 ) -> str:
     chain: list[str] = []
     cur = "[0:v]"
 
-    # 1. Optional Rotate & Flip (BEFORE any logo/text/subtitle so logos & subtitles stay upright!)
+    # 1. Rotate & Flip STRICTLY on raw video [0:v] FIRST — subtitles, frames & logos NEVER flip or rotate upside-down!
     if options.rotate_deg == 90:
         chain.append(f"{cur}transpose=1[vrot]")
         cur = "[vrot]"
@@ -392,8 +669,15 @@ def _build_video_filter_complex(
         chain.append(f"{cur}vflip[vvflip]")
         cur = "[vvflip]"
 
-    # 2. Optional color enhancement
-    if options.color_boost:
+    # 2. Multi-Layer Visual Anti-Copyright Shield (pHash / DCT / Color-Histogram Content-ID Breaker)
+    if options.anti_copyright_shield:
+        chain.append(
+            f"{cur}crop=trunc(iw*0.96/2)*2:trunc(ih*0.96/2)*2:trunc(iw*0.02):trunc(ih*0.02),"
+            f"eq=brightness=0.008:contrast=1.038:saturation=1.065,"
+            f"hue=h=2.2,unsharp=3:3:0.32:3:3:0.0[vshield]"
+        )
+        cur = "[vshield]"
+    elif options.color_boost:
         chain.append(f"{cur}eq=saturation=1.14:contrast=1.05:brightness=0.01[vcol]")
         cur = "[vcol]"
 
@@ -408,48 +692,89 @@ def _build_video_filter_complex(
         )
         cur = "[vdehard]"
 
-    # 4. Optional multi-aspect ratio & YouTube shrunk-frame conversion
-    aspect_dims = {
-        "9:16_blur": (1080, 1920),
-        "16:9_blur": (1920, 1080),
-        "1:1_blur": (1080, 1080),
-        "4:5_blur": (1080, 1350),
-        "2:3_blur": (1080, 1620),
-        "4:3_blur": (1440, 1080),
-        "21:9_blur": (1920, 822),
-    }
-    if options.target_aspect == "9:16_crop":
-        chain.append(f"{cur}scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920,setsar=1[vreframe]")
-        cur = "[vreframe]"
-    elif options.target_aspect == "9:16_stretch":
-        chain.append(f"{cur}scale=1080:1920,setsar=1[vreframe]")
-        cur = "[vreframe]"
-    elif options.target_aspect == "16:9_yt_inset":
-        tw, th, vw, vh = 1920, 1080, 1536, 864
-        chain.append(
-            f"{cur}split[vbg0][vfg0];"
-            f"[vbg0]scale=160:90:force_original_aspect_ratio=increase,crop=160:90,boxblur=6:2,"
-            f"scale={tw}:{th}:flags=bilinear,eq=brightness=-0.16:saturation=1.22,"
-            f"drawbox=x={(tw - vw)//2 + 8}:y={(th - vh)//2 + 10}:w={vw}:h={vh}:color=0x000000@0.55:t=fill[vbg];"
-            f"[vfg0]scale={vw}:{vh}:force_original_aspect_ratio=decrease,"
-            f"pad={vw}:{vh}:(ow-iw)/2:(oh-ih)/2:black,"
-            f"drawbox=x=0:y=0:w=iw:h=ih:color=0xfacc5c@0.92:t=3[vfg];"
-            f"[vbg][vfg]overlay=(W-w)/2:(H-h)/2[vreframe]"
-        )
-        cur = "[vreframe]"
-    elif options.target_aspect in aspect_dims:
-        tw, th = aspect_dims[options.target_aspect]
-        bg_w, bg_h = max(64, (tw // 12) // 2 * 2), max(64, (th // 12) // 2 * 2)
-        chain.append(
-            f"{cur}split[vbg0][vfg0];"
-            f"[vbg0]scale={bg_w}:{bg_h}:force_original_aspect_ratio=increase,crop={bg_w}:{bg_h},boxblur=4:2,"
-            f"scale={tw}:{th}:flags=bilinear,eq=brightness=-0.10[vbg];"
-            f"[vfg0]scale={tw}:{th}:force_original_aspect_ratio=decrease[vfg];"
-            f"[vbg][vfg]overlay=(W-w)/2:(H-h)/2[vreframe]"
-        )
-        cur = "[vreframe]"
+    # 4A. Viral Social Frame Templates (YouTube 2-Color • FB Reels Meme • 3 TikTok News/Trending Styles)
+    if frame_plan is not None and frame_plan.needs_framing:
+        if frame_plan.fit_mode == "crop_fill":
+            fg_scale = (
+                f"scale={frame_plan.vid_w}:{frame_plan.vid_h}:force_original_aspect_ratio=increase:flags=lanczos,"
+                f"crop={frame_plan.vid_w}:{frame_plan.vid_h},setsar=1"
+            )
+        else:
+            fg_scale = (
+                f"scale={frame_plan.vid_w}:{frame_plan.vid_h}:force_original_aspect_ratio=decrease:flags=lanczos,"
+                f"pad={frame_plan.vid_w}:{frame_plan.vid_h}:(ow-iw)/2:(oh-ih)/2:black,setsar=1"
+            )
 
-    # 4B. Optional Image Logo Watermark Overlay
+        if frame_plan.is_motion_bg:
+            bg_w = max(64, (frame_plan.out_w // 12) // 2 * 2)
+            bg_h = max(64, (frame_plan.out_h // 12) // 2 * 2)
+            bg_eq = (
+                "eq=brightness=-0.22:saturation=1.18"
+                if options.viral_frame_preset == "tiktok_trending_glow"
+                else "eq=brightness=-0.12:saturation=1.18"
+            )
+            chain.append(
+                f"{cur}split=2[vfbg0][vffg0];"
+                f"[vfbg0]scale={bg_w}:{bg_h}:force_original_aspect_ratio=increase,crop={bg_w}:{bg_h},"
+                f"boxblur=6:2,scale={frame_plan.out_w}:{frame_plan.out_h}:flags=bilinear,{bg_eq}[vfbg];"
+                f"[vffg0]{fg_scale}[vffg];"
+                f"[vfbg][vffg]overlay={frame_plan.vid_x}:{frame_plan.vid_y}:shortest=1:format=auto[vfcomp]"
+            )
+            cur = "[vfcomp]"
+        elif backdrop_input_idx is not None:
+            chain.append(
+                f"[{backdrop_input_idx}:v]loop=-1:size=1:start=0[vfbg];"
+                f"{cur}{fg_scale}[vffg];"
+                f"[vfbg][vffg]overlay={frame_plan.vid_x}:{frame_plan.vid_y}:shortest=1:format=auto[vfcomp]"
+            )
+            cur = "[vfcomp]"
+
+        if overlay_input_idx is not None:
+            chain.append(f"{cur}[{overlay_input_idx}:v]overlay=0:0:eof_action=repeat:format=auto[vfdeco]")
+            cur = "[vfdeco]"
+    else:
+        # 4B. Standard Multi-Aspect Ratio Conversion
+        aspect_dims = {
+            "9:16_blur": (1080, 1920),
+            "16:9_blur": (1920, 1080),
+            "1:1_blur": (1080, 1080),
+            "4:5_blur": (1080, 1350),
+            "2:3_blur": (1080, 1620),
+            "4:3_blur": (1440, 1080),
+            "21:9_blur": (1920, 822),
+        }
+        if options.target_aspect == "9:16_crop":
+            chain.append(f"{cur}scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920,setsar=1[vreframe]")
+            cur = "[vreframe]"
+        elif options.target_aspect == "9:16_stretch":
+            chain.append(f"{cur}scale=1080:1920,setsar=1[vreframe]")
+            cur = "[vreframe]"
+        elif options.target_aspect == "16:9_yt_inset":
+            tw, th, vw, vh = 1920, 1080, 1536, 864
+            chain.append(
+                f"{cur}split[vbg0][vfg0];"
+                f"[vbg0]scale=160:90:force_original_aspect_ratio=increase,crop=160:90,boxblur=6:2,"
+                f"scale={tw}:{th}:flags=bilinear,eq=brightness=-0.16:saturation=1.22,"
+                f"drawbox=x={(tw - vw)//2 + 8}:y={(th - vh)//2 + 10}:w={vw}:h={vh}:color=0x000000@0.55:t=fill[vbg];"
+                f"[vfg0]scale={vw}:{vh}:force_original_aspect_ratio=decrease,"
+                f"pad={vw}:{vh}:(ow-iw)/2:(oh-ih)/2:black,"
+                f"drawbox=x=0:y=0:w=iw:h=ih:color=0xfacc5c@0.92:t=3[vfg];"
+                f"[vbg][vfg]overlay=(W-w)/2:(H-h)/2[vreframe]"
+            )
+            cur = "[vreframe]"
+        elif options.target_aspect in aspect_dims:
+            tw, th = aspect_dims[options.target_aspect]
+            bg_w, bg_h = max(64, (tw // 12) // 2 * 2), max(64, (th // 12) // 2 * 2)
+            chain.append(
+                f"{cur}split[vbg0][vfg0];"
+                f"[vbg0]scale={bg_w}:{bg_h}:force_original_aspect_ratio=increase,crop={bg_w}:{bg_h},boxblur=4:2,"
+                f"scale={tw}:{th}:flags=bilinear,eq=brightness=-0.10[vbg];"
+                f"[vfg0]scale={tw}:{th}:force_original_aspect_ratio=decrease[vfg];"
+                f"[vbg][vfg]overlay=(W-w)/2:(H-h)/2[vreframe]"
+            )
+            cur = "[vreframe]"
+
+    # 5. Optional Image Logo Watermark Overlay
     if logo_input_idx is not None:
         lw = max(32, int(round(ref_w * options.logo_scale_pct / 100.0)))
         pos_map = {
@@ -466,19 +791,22 @@ def _build_video_filter_complex(
         )
         cur = "[vwmarked]"
 
-    # 5. Subtitles & Watermark via ASS + guaranteed even dimensions for universal H.264 playback
-    if ass_file is not None and (
-        options.output_mode in ("sub_only", "dub_and_sub") or bool((options.watermark_text or "").strip())
-    ):
+    # 6. Subtitles, Karaoke Running Captions, Marquee & Watermark via ASS (ALWAYS LAST -> NEVER FLIPPED/ROTATED!)
+    has_ass_content = ass_file is not None and (
+        options.output_mode in ("sub_only", "dub_and_sub")
+        or bool((options.watermark_text or "").strip())
+        or bool((options.scrolling_ticker_text or "").strip())
+    )
+    if has_ass_content and ass_file is not None:
         ass_expr = (
             f"ass={ass_file.name}:fontsdir={MAC_UNICODE_FONT_DIR}"
-            if MAC_UNICODE_FONT_FILE.exists()
+            if MAC_UNICODE_FONT_DIR.exists()
             else f"ass={ass_file.name}"
         )
-        chain.append(f"{cur}{ass_expr},scale=trunc(iw/2)*2:trunc(ih/2)*2,setsar=1[vout]")
+        chain.append(f"{cur}{ass_expr},scale=trunc(iw/2)*2:trunc(ih/2)*2,setsar=1,format=yuv420p[vout]")
         cur = "[vout]"
     else:
-        chain.append(f"{cur}scale=trunc(iw/2)*2:trunc(ih/2)*2,setsar=1[vout]")
+        chain.append(f"{cur}scale=trunc(iw/2)*2:trunc(ih/2)*2,setsar=1,format=yuv420p[vout]")
 
     return ";".join(chain)
 
@@ -517,6 +845,8 @@ def render_final_video(
             "0:v:0",
             "-map",
             "1:a:0",
+            "-map_metadata",
+            "-1",
             "-c:v",
             "copy",
             "-tag:v",
@@ -543,18 +873,76 @@ def render_final_video(
         encoders_to_try = ["h264_videotoolbox", "libx264"]
 
     info_src = get_media_info(source_video)
-    ref_w = int(info_src.get("height" if options.rotate_deg in (90, 270) else "width") or 1280)
-    if options.target_aspect.startswith("9:16") or options.target_aspect in ("1:1_blur", "4:5_blur", "2:3_blur"):
-        ref_w = 1080
-    elif options.target_aspect.startswith("16:9") or options.target_aspect == "21:9_blur":
-        ref_w = 1920
+    raw_w = int(info_src.get("width") or 1280)
+    raw_h = int(info_src.get("height") or 720)
+    post_rot_w, post_rot_h = (raw_h, raw_w) if options.rotate_deg in (90, 270) else (raw_w, raw_h)
+
+    frame_plan: Optional[FrameLayoutPlan] = None
+    if (
+        options.viral_frame_preset != "none"
+        or bool((options.frame_top_text or "").strip())
+        or bool((options.frame_bottom_text or "").strip())
+    ):
+        eff_aspect = "original"
+        if options.target_aspect.startswith("9:16"):
+            eff_aspect = "9:16"
+        elif options.target_aspect.startswith("16:9"):
+            eff_aspect = "16:9"
+        elif options.target_aspect == "1:1_blur":
+            eff_aspect = "1:1"
+        frame_plan = build_frame_layout_and_assets(
+            work_dir=job_dir,
+            src_w=post_rot_w,
+            src_h=post_rot_h,
+            aspect_mode=eff_aspect,
+            aspect_fit_mode="contain_frame",
+            output_res="1080p",
+            frame_style="ambient_blur",
+            frame_top_text=options.frame_top_text,
+            frame_bottom_text=options.frame_bottom_text,
+            viral_frame_preset=options.viral_frame_preset,
+            frame_badge_text=options.frame_badge_text,
+            frame_bar_color=options.frame_bar_color,
+            frame_accent_color=options.frame_accent_color,
+        )
+
+    out_w, _ = effective_output_resolution(options, raw_w, raw_h)
+    ref_w = frame_plan.out_w if (frame_plan and frame_plan.needs_framing) else out_w
+
+    next_idx = 1
+    if use_dub_audio and dubbed_wav is not None:
+        next_idx += 1
 
     has_logo_img = bool(options.logo_path and Path(options.logo_path).exists())
     logo_idx: Optional[int] = None
     if has_logo_img:
-        logo_idx = 2 if (use_dub_audio and dubbed_wav is not None) else 1
+        logo_idx = next_idx
+        next_idx += 1
 
-    fc = _build_video_filter_complex(options, ass_file, logo_input_idx=logo_idx, ref_w=ref_w)
+    backdrop_idx: Optional[int] = None
+    overlay_idx: Optional[int] = None
+    if frame_plan is not None and frame_plan.needs_framing:
+        if not frame_plan.is_motion_bg and frame_plan.backdrop_png is not None:
+            backdrop_idx = next_idx
+            next_idx += 1
+        if frame_plan.overlay_png is not None:
+            overlay_idx = next_idx
+            next_idx += 1
+
+    fc = _build_video_filter_complex(
+        options,
+        ass_file,
+        logo_input_idx=logo_idx,
+        ref_w=ref_w,
+        frame_plan=frame_plan,
+        backdrop_input_idx=backdrop_idx,
+        overlay_input_idx=overlay_idx,
+    )
+
+    # Audio Content-ID Shield when keeping original audio (sub_only + anti_copyright_shield)
+    orig_audio_af: list[str] = []
+    if not use_dub_audio and options.anti_copyright_shield and bool(info_src.get("has_audio")):
+        orig_audio_af = ["-af", "asetrate=44100*1.021,aresample=44100,atempo=0.97943,extrastereo=m=1.14,loudnorm=I=-15:TP=-1.5:LRA=11"]
 
     last_err = ""
     for enc in encoders_to_try:
@@ -563,14 +951,19 @@ def render_final_video(
             cmd += ["-i", str(dubbed_wav)]
         if has_logo_img:
             cmd += ["-i", str(Path(options.logo_path).resolve())]
+        if backdrop_idx is not None and frame_plan is not None and frame_plan.backdrop_png is not None:
+            cmd += ["-i", str(frame_plan.backdrop_png)]
+        if overlay_idx is not None and frame_plan is not None and frame_plan.overlay_png is not None:
+            cmd += ["-i", str(frame_plan.overlay_png)]
+
         if use_dub_audio and dubbed_wav is not None:
             cmd += ["-filter_complex", fc, "-map", "[vout]", "-map", "1:a:0"]
         else:
-            cmd += ["-filter_complex", fc, "-map", "[vout]", "-map", "0:a?"]
+            cmd += ["-filter_complex", fc, "-map", "[vout]", "-map", "0:a?", *orig_audio_af]
 
-        cmd += ["-c:v", enc, "-pix_fmt", "yuv420p", "-tag:v", "avc1"]
+        cmd += ["-map_metadata", "-1", "-map_chapters", "-1", "-c:v", enc, "-pix_fmt", "yuv420p", "-tag:v", "avc1"]
         if enc == "h264_videotoolbox":
-            cmd += ["-realtime", "false", "-allow_sw", "1", "-q:v", "70"]
+            cmd += ["-realtime", "false", "-allow_sw", "1", "-q:v", "72"]
         else:
             cmd += ["-preset", "veryfast", "-crf", "20"]
 
