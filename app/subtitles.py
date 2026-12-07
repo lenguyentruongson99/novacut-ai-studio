@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import re
 import subprocess
 from pathlib import Path
 from typing import Callable, Optional
@@ -72,18 +73,49 @@ def _compute_clean_timings(segments: list[SegmentItem], use_dub_timing: bool) ->
     return clean
 
 
-VI_BREAK_WORDS = {
-    "nhưng", "vì", "để", "mà", "khi", "và", "hoặc", "nên",
-    "trong", "với", "của", "trên", "dưới", "tại", "bởi", "nếu", "thì",
+MULTILINGUAL_BREAK_WORDS = {
+    # Vietnamese
+    "nhưng", "vì", "để", "mà", "khi", "và", "hoặc", "nên", "trong", "với", "của", "trên", "dưới", "tại", "bởi", "nếu", "thì",
+    # English
+    "and", "but", "or", "because", "when", "while", "where", "that", "which", "with", "from", "into", "across", "before", "after",
+    # Spanish / Portuguese / French / Italian
+    "pero", "porque", "cuando", "donde", "para", "como", "mas", "mais", "parce", "quand", "avec", "dans", "perché", "quando",
+    # German / Dutch / Russian / Indonesian / Malay
+    "aber", "weil", "wenn", "oder", "maar", "omdat", "но", "что", "когда", "потому", "dan", "tapi", "tetapi", "karena", "kerana", "untuk",
 }
+
+NOSPACE_SCRIPT_RE = re.compile(r"[\u0e00-\u0eff\u1000-\u109f\u1780-\u17ff\u3040-\u30ff\u3400-\u9fff]")
 
 
 def _balance_subtitle_lines(text: str, max_line_chars: int = 42) -> str:
     """
-    Cinema / Netflix balanced 2-line wrapper: prevents 10 words on line 1 + 1 orphan word on line 2,
-    splitting cleanly near the visual midpoint at natural punctuation or Vietnamese conjunctions.
+    Cinema / Netflix balanced 2-line wrapper across ALL 26 languages & writing systems:
+    - Space-separated scripts (Latin, Cyrillic, Arabic, Devanagari, Hangul): splits near visual midpoint
+      at punctuation or natural conjunctions.
+    - No-space scripts (Chinese, Japanese, Thai, Khmer, Lao, Myanmar): scales visual character width
+      and splits cleanly at `，、；：。！？` or near character midpoint.
     """
     t = " ".join((text or "").replace("\n", " ").split()).strip()
+    if not t:
+        return ""
+
+    is_nospace = len(NOSPACE_SCRIPT_RE.findall(t)) >= max(3, len(t) // 3)
+    if is_nospace and " " not in t:
+        eff_max = max(14, int(round(max_line_chars * 0.58)))
+        if len(t) <= eff_max:
+            return t
+        mid = len(t) / 2.0
+        best_pos = len(t) // 2
+        best_sc = 1e9
+        cjk_punct = set("，、；：。！？…—")
+        for pos in range(4, len(t) - 3):
+            dist = abs(pos - mid)
+            bonus = -5.5 if t[pos - 1] in cjk_punct else 0.0
+            if dist + bonus < best_sc:
+                best_sc = dist + bonus
+                best_pos = pos
+        return f"{t[:best_pos].strip()}\n{t[best_pos:].strip()}"
+
     if len(t) <= max_line_chars or " " not in t:
         return t
 
@@ -101,9 +133,9 @@ def _balance_subtitle_lines(text: str, max_line_chars: int = 42) -> str:
         prev_w = words[idx - 1]
         next_w_low = words[idx].lower().strip(",.;:!?\"'")
         bonus = 0.0
-        if prev_w.endswith((",", ";", ":", "—", "-")):
+        if prev_w.endswith((",", ";", ":", "—", "-", "،", "।")):
             bonus = -8.5
-        elif next_w_low in VI_BREAK_WORDS:
+        elif next_w_low in MULTILINGUAL_BREAK_WORDS:
             bonus = -4.0
         score = dist + bonus
         if score < best_score:

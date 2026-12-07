@@ -56,148 +56,151 @@ def ensure_ffmpeg() -> tuple[str, str]:
 
 SOURCE_LANGUAGES = [
     {"id": "auto", "name": "🌐 Tự động nhận diện (Mọi ngôn ngữ)"},
-    {"id": "zh", "name": "🇨🇳 Tiếng Trung (Bilibili / Douyin)"},
-    {"id": "en", "name": "🇬🇧 Tiếng Anh (English)"},
+    {"id": "zh", "name": "🇨🇳 Tiếng Trung Giản Thể (Bilibili / Douyin)"},
+    {"id": "zh-TW", "name": "🇹🇼 Tiếng Trung Phồn Thể (Đài Loan / HK)"},
+    {"id": "yue", "name": "🇭🇰 Tiếng Quảng Đông (TVB / Hồng Kông)"},
+    {"id": "en", "name": "🇺🇸 Tiếng Anh (English US / UK)"},
+    {"id": "vi", "name": "🇻🇳 Tiếng Việt (để dịch & lồng sang 25 tiếng nước ngoài!)"},
     {"id": "ja", "name": "🇯🇵 Tiếng Nhật (Anime / J-Vlog)"},
-    {"id": "ko", "name": "🇰🇷 Tiếng Hàn (K-Content)"},
+    {"id": "ko", "name": "🇰🇷 Tiếng Hàn (K-Drama / K-Content)"},
     {"id": "th", "name": "🇹🇭 Tiếng Thái (ภาษาไทย)"},
+    {"id": "id", "name": "🇮🇩 Tiếng Indonesia (Bahasa Indonesia)"},
+    {"id": "ms", "name": "🇲🇾 Tiếng Mã Lai (Bahasa Melayu)"},
+    {"id": "fil", "name": "🇵🇭 Tiếng Philippines / Tagalog"},
+    {"id": "km", "name": "🇰🇭 Tiếng Khmer Campuchia (ភាសាខ្មែរ)"},
+    {"id": "lo", "name": "🇱🇦 Tiếng Lào (ພາສາລາວ)"},
+    {"id": "my", "name": "🇲🇲 Tiếng Myanmar (မြန်မာ)"},
+    {"id": "hi", "name": "🇮🇳 Tiếng Ấn Độ - Hindi (हिन्दी)"},
+    {"id": "ar", "name": "🇸🇦 Tiếng Ả Rập (العربية)"},
+    {"id": "tr", "name": "🇹🇷 Tiếng Thổ Nhĩ Kỳ (Türkçe)"},
     {"id": "es", "name": "🇪🇸 Tiếng Tây Ban Nha (Español)"},
     {"id": "fr", "name": "🇫🇷 Tiếng Pháp (Français)"},
     {"id": "de", "name": "🇩🇪 Tiếng Đức (Deutsch)"},
+    {"id": "it", "name": "🇮🇹 Tiếng Ý (Italiano)"},
+    {"id": "pt", "name": "🇧🇷 Tiếng Bồ Đào Nha (Português)"},
     {"id": "ru", "name": "🇷🇺 Tiếng Nga (Русский)"},
-    {"id": "id", "name": "🇮🇩 Tiếng Indonesia"},
-    {"id": "pt", "name": "🇵🇹 Tiếng Bồ Đào Nha (Português)"},
-    {"id": "hi", "name": "🇮🇳 Tiếng Hindi"},
-    {"id": "ar", "name": "🇸🇦 Tiếng Ả Rập"},
-    {"id": "vi", "name": "🇻🇳 Tiếng Việt (để dịch sang Anh/Thái/TBN...)"},
+    {"id": "nl", "name": "🇳🇱 Tiếng Hà Lan (Nederlands)"},
+    {"id": "pl", "name": "🇵🇱 Tiếng Ba Lan (Polski)"},
+    {"id": "sv", "name": "🇸🇪 Tiếng Thuỵ Điển (Svenska)"},
 ]
 
 TARGET_LANGUAGES = [
-    {
-        "id": "vi",
-        "name": "🇻🇳 Tiếng Việt",
-        "native_name": "Tiếng Việt",
-        "ts_code": "vi",
-        "mm_code": "vi-VN",
-    },
-    {
-        "id": "en",
-        "name": "🇬🇧 Tiếng Anh (English)",
-        "native_name": "English",
-        "ts_code": "en",
-        "mm_code": "en-US",
-    },
-    {
-        "id": "th",
-        "name": "🇹🇭 Tiếng Thái (ภาษาไทย)",
-        "native_name": "ภาษาไทย (Thai)",
-        "ts_code": "th",
-        "mm_code": "th-TH",
-    },
-    {
-        "id": "es",
-        "name": "🇪🇸 Tiếng Tây Ban Nha (Español)",
-        "native_name": "Español (Spanish)",
-        "ts_code": "es",
-        "mm_code": "es-ES",
-    },
-    {
-        "id": "zh",
-        "name": "🇨🇳 Tiếng Trung (简体中文)",
-        "native_name": "简体中文 (Chinese)",
-        "ts_code": "zh-CHS",
-        "mm_code": "zh-CN",
-    },
-    {
-        "id": "ja",
-        "name": "🇯🇵 Tiếng Nhật (日本語)",
-        "native_name": "日本語 (Japanese)",
-        "ts_code": "ja",
-        "mm_code": "ja-JP",
-    },
-    {
-        "id": "ko",
-        "name": "🇰🇷 Tiếng Hàn (한국어)",
-        "native_name": "한국어 (Korean)",
-        "ts_code": "ko",
-        "mm_code": "ko-KR",
-    },
-    {
-        "id": "fr",
-        "name": "🇫🇷 Tiếng Pháp (Français)",
-        "native_name": "Français (French)",
-        "ts_code": "fr",
-        "mm_code": "fr-FR",
-    },
-    {
-        "id": "de",
-        "name": "🇩🇪 Tiếng Đức (Deutsch)",
-        "native_name": "Deutsch (German)",
-        "ts_code": "de",
-        "mm_code": "de-DE",
-    },
-    {
-        "id": "ru",
-        "name": "🇷🇺 Tiếng Nga (Русский)",
-        "native_name": "Русский (Russian)",
-        "ts_code": "ru",
-        "mm_code": "ru-RU",
-    },
-    {
-        "id": "id",
-        "name": "🇮🇩 Tiếng Indonesia",
-        "native_name": "Bahasa Indonesia",
-        "ts_code": "id",
-        "mm_code": "id-ID",
-    },
-    {
-        "id": "pt",
-        "name": "🇵🇹 Tiếng Bồ Đào Nha (Português)",
-        "native_name": "Português",
-        "ts_code": "pt",
-        "mm_code": "pt-BR",
-    },
+    {"id": "vi", "name": "🇻🇳 Tiếng Việt", "native_name": "Tiếng Việt (Vietnamese)", "ts_code": "vi", "mm_code": "vi-VN"},
+    {"id": "en", "name": "🇺🇸 Tiếng Anh (English)", "native_name": "English", "ts_code": "en", "mm_code": "en-US"},
+    {"id": "zh", "name": "🇨🇳 Tiếng Trung Giản Thể (简体中文)", "native_name": "简体中文 (Simplified Chinese)", "ts_code": "zh-CHS", "mm_code": "zh-CN"},
+    {"id": "zh-TW", "name": "🇹🇼 Tiếng Trung Phồn Thể (繁體中文)", "native_name": "繁體中文 (Traditional Chinese)", "ts_code": "zh-CHT", "mm_code": "zh-TW"},
+    {"id": "yue", "name": "🇭🇰 Tiếng Quảng Đông - HK (粵語)", "native_name": "粵語 (Cantonese)", "ts_code": "yue", "mm_code": "zh-HK"},
+    {"id": "ja", "name": "🇯🇵 Tiếng Nhật (日本語)", "native_name": "日本語 (Japanese)", "ts_code": "ja", "mm_code": "ja-JP"},
+    {"id": "ko", "name": "🇰🇷 Tiếng Hàn (한국어)", "native_name": "한국어 (Korean)", "ts_code": "ko", "mm_code": "ko-KR"},
+    {"id": "th", "name": "🇹🇭 Tiếng Thái (ภาษาไทย)", "native_name": "ภาษาไทย (Thai)", "ts_code": "th", "mm_code": "th-TH"},
+    {"id": "id", "name": "🇮🇩 Tiếng Indonesia", "native_name": "Bahasa Indonesia", "ts_code": "id", "mm_code": "id-ID"},
+    {"id": "ms", "name": "🇲🇾 Tiếng Mã Lai (Melayu)", "native_name": "Bahasa Melayu (Malay)", "ts_code": "ms", "mm_code": "ms-MY"},
+    {"id": "fil", "name": "🇵🇭 Tiếng Philippines (Tagalog)", "native_name": "Filipino (Tagalog)", "ts_code": "fil", "mm_code": "tl-PH"},
+    {"id": "km", "name": "🇰🇭 Tiếng Khmer Campuchia (ខ្មែរ)", "native_name": "ភាសាខ្មែរ (Khmer)", "ts_code": "km", "mm_code": "km-KH"},
+    {"id": "lo", "name": "🇱🇦 Tiếng Lào (ພາສາລາວ)", "native_name": "ພາສາລາວ (Lao)", "ts_code": "lo", "mm_code": "lo-LA"},
+    {"id": "my", "name": "🇲🇲 Tiếng Myanmar (မြန်မာ)", "native_name": "မြန်မာဘာသာ (Burmese)", "ts_code": "my", "mm_code": "my-MM"},
+    {"id": "hi", "name": "🇮🇳 Tiếng Ấn Độ - Hindi (हिन्दी)", "native_name": "हिन्दी (Hindi)", "ts_code": "hi", "mm_code": "hi-IN"},
+    {"id": "ar", "name": "🇸🇦 Tiếng Ả Rập (العربية)", "native_name": "العربية (Arabic)", "ts_code": "ar", "mm_code": "ar-SA"},
+    {"id": "tr", "name": "🇹🇷 Tiếng Thổ Nhĩ Kỳ (Türkçe)", "native_name": "Türkçe (Turkish)", "ts_code": "tr", "mm_code": "tr-TR"},
+    {"id": "es", "name": "🇪🇸 Tiếng Tây Ban Nha (Español)", "native_name": "Español (Spanish)", "ts_code": "es", "mm_code": "es-ES"},
+    {"id": "fr", "name": "🇫🇷 Tiếng Pháp (Français)", "native_name": "Français (French)", "ts_code": "fr", "mm_code": "fr-FR"},
+    {"id": "de", "name": "🇩🇪 Tiếng Đức (Deutsch)", "native_name": "Deutsch (German)", "ts_code": "de", "mm_code": "de-DE"},
+    {"id": "it", "name": "🇮🇹 Tiếng Ý (Italiano)", "native_name": "Italiano (Italian)", "ts_code": "it", "mm_code": "it-IT"},
+    {"id": "pt", "name": "🇧🇷 Tiếng Bồ Đào Nha (Português)", "native_name": "Português (Portuguese)", "ts_code": "pt", "mm_code": "pt-BR"},
+    {"id": "ru", "name": "🇷🇺 Tiếng Nga (Русский)", "native_name": "Русский (Russian)", "ts_code": "ru", "mm_code": "ru-RU"},
+    {"id": "nl", "name": "🇳🇱 Tiếng Hà Lan (Nederlands)", "native_name": "Nederlands (Dutch)", "ts_code": "nl", "mm_code": "nl-NL"},
+    {"id": "pl", "name": "🇵🇱 Tiếng Ba Lan (Polski)", "native_name": "Polski (Polish)", "ts_code": "pl", "mm_code": "pl-PL"},
+    {"id": "sv", "name": "🇸🇪 Tiếng Thuỵ Điển (Svenska)", "native_name": "Svenska (Swedish)", "ts_code": "sv", "mm_code": "sv-SE"},
 ]
 
 TARGET_LANG_MAP = {item["id"]: item for item in TARGET_LANGUAGES}
 
 SUPPORTED_VOICES = [
-    # Vietnamese
+    # 1. Vietnamese
     {"id": "vi-VN-HoaiMyNeural", "lang": "vi", "name": "👩 Hoài My (Nữ - Tiếng Việt tự nhiên)", "gender": "female"},
     {"id": "vi-VN-NamMinhNeural", "lang": "vi", "name": "👨 Nam Minh (Nam - Tiếng Việt trầm ấm)", "gender": "male"},
-    # English
-    {"id": "en-US-AriaNeural", "lang": "en", "name": "👩 Aria (Female - English US)", "gender": "female"},
-    {"id": "en-US-ChristopherNeural", "lang": "en", "name": "👨 Christopher (Male - English US)", "gender": "male"},
-    # Thai
+    # 2. English (US & UK)
+    {"id": "en-US-AvaNeural", "lang": "en", "name": "👩 Ava (Nữ - English US cực tự nhiên)", "gender": "female"},
+    {"id": "en-US-AndrewNeural", "lang": "en", "name": "👨 Andrew (Nam - English US thuyết minh)", "gender": "male"},
+    {"id": "en-US-AriaNeural", "lang": "en", "name": "👩 Aria (Nữ - English US Review)", "gender": "female"},
+    {"id": "en-US-ChristopherNeural", "lang": "en", "name": "👨 Christopher (Nam - English US Cinema)", "gender": "male"},
+    {"id": "en-GB-SoniaNeural", "lang": "en", "name": "👩 Sonia (Nữ - Anh Quốc UK sang trọng)", "gender": "female"},
+    {"id": "en-GB-RyanNeural", "lang": "en", "name": "👨 Ryan (Nam - Anh Quốc UK lịch lãm)", "gender": "male"},
+    # 3. Simplified Chinese (Mainland)
+    {"id": "zh-CN-XiaoxiaoNeural", "lang": "zh", "name": "👩 Xiaoxiao (Nữ - Tiếng Trung tự nhiên)", "gender": "female"},
+    {"id": "zh-CN-YunxiNeural", "lang": "zh", "name": "👨 Yunxi (Nam - Tiếng Trung trẻ trung)", "gender": "male"},
+    {"id": "zh-CN-YunjianNeural", "lang": "zh", "name": "👨 Yunjian (Nam - Tiếng Trung review phim)", "gender": "male"},
+    # 4. Traditional Chinese (Taiwan)
+    {"id": "zh-TW-HsiaoChenNeural", "lang": "zh-TW", "name": "👩 HsiaoChen (Nữ - Đài Loan tự nhiên)", "gender": "female"},
+    {"id": "zh-TW-YunJheNeural", "lang": "zh-TW", "name": "👨 YunJhe (Nam - Đài Loan trầm ấm)", "gender": "male"},
+    # 5. Cantonese (Hong Kong)
+    {"id": "zh-HK-HiuMaanNeural", "lang": "yue", "name": "👩 HiuMaan (Nữ - Quảng Đông HK TVB)", "gender": "female"},
+    {"id": "zh-HK-WanLungNeural", "lang": "yue", "name": "👨 WanLung (Nam - Quảng Đông HK TVB)", "gender": "male"},
+    # 6. Japanese
+    {"id": "ja-JP-NanamiNeural", "lang": "ja", "name": "👩 Nanami (Nữ - Tiếng Nhật trong trẻo)", "gender": "female"},
+    {"id": "ja-JP-KeitaNeural", "lang": "ja", "name": "👨 Keita (Nam - Tiếng Nhật tự nhiên)", "gender": "male"},
+    # 7. Korean
+    {"id": "ko-KR-SunHiNeural", "lang": "ko", "name": "👩 SunHi (Nữ - Tiếng Hàn chuẩn Seoul)", "gender": "female"},
+    {"id": "ko-KR-InJoonNeural", "lang": "ko", "name": "👨 InJoon (Nam - Tiếng Hàn trầm ấm)", "gender": "male"},
+    {"id": "ko-KR-HyunsuMultilingualNeural", "lang": "ko", "name": "👨 Hyunsu (Nam - Tiếng Hàn thuyết minh)", "gender": "male"},
+    # 8. Thai
     {"id": "th-TH-PremwadeeNeural", "lang": "th", "name": "👩 Premwadee (Nữ - Tiếng Thái tự nhiên)", "gender": "female"},
     {"id": "th-TH-NiwatNeural", "lang": "th", "name": "👨 Niwat (Nam - Tiếng Thái thuyết minh)", "gender": "male"},
-    # Spanish
-    {"id": "es-ES-ElviraNeural", "lang": "es", "name": "👩 Elvira (Nữ - Tiếng Tây Ban Nha)", "gender": "female"},
-    {"id": "es-MX-JorgeNeural", "lang": "es", "name": "👨 Jorge (Nam - Tiếng Tây Ban Nha)", "gender": "male"},
-    # Chinese
-    {"id": "zh-CN-XiaoxiaoNeural", "lang": "zh", "name": "👩 Xiaoxiao (Nữ - Tiếng Trung)", "gender": "female"},
-    {"id": "zh-CN-YunxiNeural", "lang": "zh", "name": "👨 Yunxi (Nam - Tiếng Trung)", "gender": "male"},
-    # Japanese
-    {"id": "ja-JP-NanamiNeural", "lang": "ja", "name": "👩 Nanami (Nữ - Tiếng Nhật)", "gender": "female"},
-    {"id": "ja-JP-KeitaNeural", "lang": "ja", "name": "👨 Keita (Nam - Tiếng Nhật)", "gender": "male"},
-    # Korean
-    {"id": "ko-KR-SunHiNeural", "lang": "ko", "name": "👩 SunHi (Nữ - Tiếng Hàn)", "gender": "female"},
-    {"id": "ko-KR-InJoonNeural", "lang": "ko", "name": "👨 InJoon (Nam - Tiếng Hàn)", "gender": "male"},
-    # French
-    {"id": "fr-FR-DeniseNeural", "lang": "fr", "name": "👩 Denise (Nữ - Tiếng Pháp)", "gender": "female"},
-    {"id": "fr-FR-HenriNeural", "lang": "fr", "name": "👨 Henri (Nam - Tiếng Pháp)", "gender": "male"},
-    # German
-    {"id": "de-DE-KatjaNeural", "lang": "de", "name": "👩 Katja (Nữ - Tiếng Đức)", "gender": "female"},
-    {"id": "de-DE-ConradNeural", "lang": "de", "name": "👨 Conrad (Nam - Tiếng Đức)", "gender": "male"},
-    # Russian
-    {"id": "ru-RU-SvetlanaNeural", "lang": "ru", "name": "👩 Svetlana (Nữ - Tiếng Nga)", "gender": "female"},
-    {"id": "ru-RU-DmitryNeural", "lang": "ru", "name": "👨 Dmitry (Nam - Tiếng Nga)", "gender": "male"},
-    # Indonesian
+    # 9. Indonesian
     {"id": "id-ID-GadisNeural", "lang": "id", "name": "👩 Gadis (Nữ - Tiếng Indonesia)", "gender": "female"},
     {"id": "id-ID-ArdiNeural", "lang": "id", "name": "👨 Ardi (Nam - Tiếng Indonesia)", "gender": "male"},
-    # Portuguese
+    # 10. Malay
+    {"id": "ms-MY-YasminNeural", "lang": "ms", "name": "👩 Yasmin (Nữ - Tiếng Mã Lai Malaysia)", "gender": "female"},
+    {"id": "ms-MY-OsmanNeural", "lang": "ms", "name": "👨 Osman (Nam - Tiếng Mã Lai Malaysia)", "gender": "male"},
+    # 11. Filipino / Tagalog
+    {"id": "fil-PH-BlessicaNeural", "lang": "fil", "name": "👩 Blessica (Nữ - Tiếng Philippines)", "gender": "female"},
+    {"id": "fil-PH-AngeloNeural", "lang": "fil", "name": "👨 Angelo (Nam - Tiếng Philippines)", "gender": "male"},
+    # 12. Khmer (Cambodia)
+    {"id": "km-KH-SreymomNeural", "lang": "km", "name": "👩 Sreymom (Nữ - Tiếng Khmer Campuchia)", "gender": "female"},
+    {"id": "km-KH-PisethNeural", "lang": "km", "name": "👨 Piseth (Nam - Tiếng Khmer Campuchia)", "gender": "male"},
+    # 13. Lao
+    {"id": "lo-LA-KeomanyNeural", "lang": "lo", "name": "👩 Keomany (Nữ - Tiếng Lào tự nhiên)", "gender": "female"},
+    {"id": "lo-LA-ChanthavongNeural", "lang": "lo", "name": "👨 Chanthavong (Nam - Tiếng Lào trầm ấm)", "gender": "male"},
+    # 14. Myanmar (Burmese)
+    {"id": "my-MM-NilarNeural", "lang": "my", "name": "👩 Nilar (Nữ - Tiếng Myanmar)", "gender": "female"},
+    {"id": "my-MM-ThihaNeural", "lang": "my", "name": "👨 Thiha (Nam - Tiếng Myanmar)", "gender": "male"},
+    # 15. Hindi (India)
+    {"id": "hi-IN-SwaraNeural", "lang": "hi", "name": "👩 Swara (Nữ - Tiếng Hindi Ấn Độ)", "gender": "female"},
+    {"id": "hi-IN-MadhurNeural", "lang": "hi", "name": "👨 Madhur (Nam - Tiếng Hindi Ấn Độ)", "gender": "male"},
+    # 16. Arabic
+    {"id": "ar-SA-ZariyahNeural", "lang": "ar", "name": "👩 Zariyah (Nữ - Tiếng Ả Rập chuẩn)", "gender": "female"},
+    {"id": "ar-SA-HamedNeural", "lang": "ar", "name": "👨 Hamed (Nam - Tiếng Ả Rập thuyết minh)", "gender": "male"},
+    # 17. Turkish
+    {"id": "tr-TR-EmelNeural", "lang": "tr", "name": "👩 Emel (Nữ - Tiếng Thổ Nhĩ Kỳ)", "gender": "female"},
+    {"id": "tr-TR-AhmetNeural", "lang": "tr", "name": "👨 Ahmet (Nam - Tiếng Thổ Nhĩ Kỳ)", "gender": "male"},
+    # 18. Spanish (Spain & LatAm)
+    {"id": "es-ES-ElviraNeural", "lang": "es", "name": "👩 Elvira (Nữ - Tây Ban Nha Châu Âu)", "gender": "female"},
+    {"id": "es-MX-JorgeNeural", "lang": "es", "name": "👨 Jorge (Nam - Tây Ban Nha Mỹ Latin)", "gender": "male"},
+    {"id": "es-MX-DaliaNeural", "lang": "es", "name": "👩 Dalia (Nữ - Tây Ban Nha Mỹ Latin)", "gender": "female"},
+    # 19. French
+    {"id": "fr-FR-DeniseNeural", "lang": "fr", "name": "👩 Denise (Nữ - Tiếng Pháp chuẩn Paris)", "gender": "female"},
+    {"id": "fr-FR-HenriNeural", "lang": "fr", "name": "👨 Henri (Nam - Tiếng Pháp lịch lãm)", "gender": "male"},
+    # 20. German
+    {"id": "de-DE-KatjaNeural", "lang": "de", "name": "👩 Katja (Nữ - Tiếng Đức tự nhiên)", "gender": "female"},
+    {"id": "de-DE-ConradNeural", "lang": "de", "name": "👨 Conrad (Nam - Tiếng Đức thuyết minh)", "gender": "male"},
+    # 21. Italian
+    {"id": "it-IT-ElsaNeural", "lang": "it", "name": "👩 Elsa (Nữ - Tiếng Ý tự nhiên)", "gender": "female"},
+    {"id": "it-IT-DiegoNeural", "lang": "it", "name": "👨 Diego (Nam - Tiếng Ý trầm ấm)", "gender": "male"},
+    # 22. Portuguese
     {"id": "pt-BR-FranciscaNeural", "lang": "pt", "name": "👩 Francisca (Nữ - Tiếng Bồ Đào Nha)", "gender": "female"},
     {"id": "pt-BR-AntonioNeural", "lang": "pt", "name": "👨 Antonio (Nam - Tiếng Bồ Đào Nha)", "gender": "male"},
+    # 23. Russian
+    {"id": "ru-RU-SvetlanaNeural", "lang": "ru", "name": "👩 Svetlana (Nữ - Tiếng Nga tự nhiên)", "gender": "female"},
+    {"id": "ru-RU-DmitryNeural", "lang": "ru", "name": "👨 Dmitry (Nam - Tiếng Nga thuyết minh)", "gender": "male"},
+    # 24. Dutch
+    {"id": "nl-NL-FennaNeural", "lang": "nl", "name": "👩 Fenna (Nữ - Tiếng Hà Lan)", "gender": "female"},
+    {"id": "nl-NL-MaartenNeural", "lang": "nl", "name": "👨 Maarten (Nam - Tiếng Hà Lan)", "gender": "male"},
+    # 25. Polish
+    {"id": "pl-PL-ZofiaNeural", "lang": "pl", "name": "👩 Zofia (Nữ - Tiếng Ba Lan)", "gender": "female"},
+    {"id": "pl-PL-MarekNeural", "lang": "pl", "name": "👨 Marek (Nam - Tiếng Ba Lan)", "gender": "male"},
+    # 26. Swedish
+    {"id": "sv-SE-SofieNeural", "lang": "sv", "name": "👩 Sofie (Nữ - Tiếng Thuỵ Điển)", "gender": "female"},
+    {"id": "sv-SE-MattiasNeural", "lang": "sv", "name": "👨 Mattias (Nam - Tiếng Thuỵ Điển)", "gender": "male"},
 ]
 
 WHISPER_MODELS = [

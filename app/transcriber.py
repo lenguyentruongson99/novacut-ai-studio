@@ -213,7 +213,12 @@ def transcribe_audio(
         progress_cb(2, f"Đang khởi tạo mô hình Whisper ({model_name})...")
 
     model = get_whisper_model(model_name)
-    lang_arg = None if source_lang == "auto" else source_lang
+    whisper_lang_map = {
+        "zh-TW": "zh",
+        "fil": "tl",
+        "yue": "yue" if "v3" in model_name else "zh",
+    }
+    lang_arg = None if source_lang == "auto" else whisper_lang_map.get(source_lang, source_lang)
 
     # Stream-chunked reading for ultra-long 10GB+ movies (>25 min) so RAM stays <80MB!
     info_sf = sf.info(str(wav_16k_path))

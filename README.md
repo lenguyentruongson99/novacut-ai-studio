@@ -10,11 +10,12 @@ Tổ hợp sản xuất, tải, phiên dịch lồng tiếng, đọc kịch bả
 - Tải video **YouTube (`4K 2160p / 2K / 1080p60`)**, **TikTok & Douyin Full HD không logo**, **Bilibili**, **Facebook, Instagram, X/Twitter** và tự bắt luồng `.m3u8` / `.mp4` trên mọi trang Web.
 - Tự động chuẩn hoá sang định dạng quốc dân **`H.264 (avc1) + AAC + faststart`** xem mượt trên mọi thiết bị, hỗ trợ cắt đoạn nhanh theo giây, xuất riêng `.MP3 320kbps` / `.WAV Lossless` và mượn Cookie trình duyệt.
 
-### 2. 🌐 Phiên Dịch Ngữ Cảnh Điện Ảnh, Lồng Tiếng Đa Giọng & Phụ Đề Căn Khớp Môi (`15 → 12 Ngôn Ngữ`)
-- **AI Nghe Khớp Từng Chữ (`±40ms` Word-Level Lip-Sync)**: **Faster-Whisper (`Small` / `Medium` / `🔥 Large-v3 Turbo` `beam_size=5`) + Silero VAD + Bộ lọc chống ảo giác & Khôi phục dải giọng hát/nhạc nền 2 lớp**, tự động bám sát từng từ phát âm thật (loại bỏ trễ/hiện sớm phụ đề) và hỗ trợ cửa sổ luồng cho phim dài **10GB–50GB+**, kèm ưu tiên lấy Sub CC gốc chính chủ trên Bilibili & YouTube.
-- **Dịch Ngữ Cảnh Đa Câu & Từ Điển Xưng Hô Bắt Buộc (`A=B`)**: Tích hợp **Microsoft Bing Neural + Google GTX Đa Câu Ngữ Cảnh (Miễn phí, dịch gộp 14 câu liên tiếp kèm khoá cứng thuật ngữ `⟪G⟫` giữ mạch xưng hô `0%` lệch dòng)** cùng **Gemini 2.5 Flash/Pro** & **OpenAI GPT-4o / DeepSeek API** (bộ nhớ ngữ cảnh cuốn chiếu + ép chuẩn Từ điển thuật ngữ/xưng hô do người dùng đặt).
-- **Phụ Đề Điện Ảnh Chống Đè Nhịp & Cân Dòng Đôi (`WrapStyle: 2`)**: Tự động cân đối ngắt 2 dòng theo dấu câu/liên từ chuẩn Netflix (`27` ký tự/dòng cho video dọc `9:16` TikTok/Reels, `44` ký tự/dòng cho `16:9`), triệt tiêu `100%` lỗi đè thời gian và căn chuẩn cỡ chữ `PlayRes` cho toàn bộ 11 tỷ lệ khung hình & video xoay `90°/270°`.
-- Tự nhận diện giọng **Nam / Nữ** theo tần số âm gốc (`F0`), tách lọc giọng giữ nhạc nền (`Vocal Isolation`) và chỉnh sửa lời dịch kèm **Undo / Redo không giới hạn**.
+### 2. 🌐 Phiên Dịch Ngữ Cảnh Điện Ảnh, Lồng Tiếng Đa Giọng & Phụ Đề Căn Khớp Môi (`27 → 26 Ngôn Ngữ Quốc Tế & ĐNÁ`)
+- **AI Nghe Khớp Từng Chữ (`±40ms` Word-Level Lip-Sync)**: **Faster-Whisper (`Small` / `Medium` / `🔥 Large-v3 Turbo` `beam_size=5`) + Silero VAD + Bộ lọc chống ảo giác & Khôi phục dải giọng hát/nhạc nền 2 lớp**, tự động bám sát từng từ phát âm thật và hỗ trợ cửa sổ luồng cho phim dài **10GB–50GB+**, kèm ưu tiên lấy Sub CC gốc chính chủ trên Bilibili & YouTube.
+- **Lồng Tiếng Giọng Đọc Neural Nam/Nữ Sang 26 Ngôn Ngữ (`60+` Giọng Đọc)**: Việt, Anh (Mỹ/Anh), Trung Giản Thể, Trung Phồn Thể (Đài Loan), Quảng Đông (Hồng Kông TVB), Nhật, Hàn, Thái, Indonesia, Mã Lai, Philippines (Tagalog), Khmer (Campuchia), Lào, Myanmar, Hindi (Ấn Độ), Ả Rập, Thổ Nhĩ Kỳ, Tây Ban Nha, Pháp, Đức, Ý, Bồ Đào Nha, Nga, Hà Lan, Ba Lan, Thuỵ Điển.
+- **Trung Tâm Kết Nối AI (`Google Gemini • OpenAI ChatGPT • DeepSeek/Groq`) + Từ Điển Xưng Hô (`A=B`)**: Lưu API Key cố định 1 lần cho toàn bộ công cụ (kèm nút kiểm tra độ trễ `ms` & trợ lý viết kịch bản/chuẩn hoá sub trực tiếp), tự động kết hợp **Microsoft Bing Neural + Google GTX Đa Câu Ngữ Cảnh (`14` câu/cụm, `0%` lệch dòng)** khi dùng chế độ miễn phí.
+- **Cầu Nối 2 Chiều Với CapCut Desktop (`capcut_bridge.py`)**: **1 chạm đẩy thẳng sang Dự án CapCut Desktop (`CapCut.app`)** gồm Track Video sạch + Track Giọng đọc AI + **Track Chữ Phụ đề rời chỉnh sửa/gắn hiệu ứng chữ nhảy được ngay trong CapCut** (kèm xuất gói `.ZIP` dự phòng), đồng thời hỗ trợ **nhập ngược dự án từ CapCut vào NovaCut** để tách file `.SRT` miễn phí và dịch sang 26 thứ tiếng.
+- **Phụ Đề Điện Ảnh Chống Đè Nhịp & Cân Dòng Đôi Đa Hệ Chữ (`WrapStyle: 2`)**: Tự động cân đối ngắt 2 dòng chuẩn Netflix cho cả hệ chữ có dấu cách lẫn hệ chữ liền không dấu cách (*Trung, Nhật, Thái, Khmer, Lào, Myanmar*), căn chuẩn `PlayRes` cho toàn bộ 11 tỷ lệ khung hình & video xoay `90°/270°`.
 
 ### 3. 🎙️ Gửi Nội Dung → AI Tự Đọc Trong Video + Hiện Sub Căn Khớp & Phòng Thu TTS
 - **Đọc nội dung trực tiếp vào Video**: Chọn video hoặc dán link + nhập kịch bản (hỗ trợ đối thoại `[Nữ]: ...` / `[Nam]: ...` hoặc nạp `.TXT`/`.SRT`) → AI tự đọc lồng vào video, chia câu gắn Phụ đề nổi bật và **tự co giãn/lặp khung hình video khớp khít 100% thời lượng lời đọc**.
@@ -76,7 +77,9 @@ Sau khi chạy `./run.sh`, trình duyệt sẽ tự động mở tại: **http:/
 ```text
 novacut-ai-studio/
 ├── app/
-│   ├── main.py                # FastAPI Server & 100 REST API Endpoints
+│   ├── main.py                # FastAPI Server & 108 REST API Endpoints
+│   ├── ai_hub.py              # Trung tâm kết nối Google Gemini, OpenAI ChatGPT, DeepSeek & Trợ lý kịch bản
+│   ├── capcut_bridge.py       # Cầu nối 2 chiều với CapCut Desktop (Xuất dự án Sub rời + Tách ngược .SRT)
 │   ├── telegram_hub.py        # Liên kết Telegram 2 chiều (Đăng kênh, Nén <48MB, Điều khiển từ điện thoại)
 │   ├── video_splicer.py       # Bàn cắt ghép đa đoạn, khoét đoạn giữa, chuyển cảnh xfade & chia nhỏ tập
 │   ├── creator_extras.py      # Ghép đôi màn hình Split-Screen/PiP, Thumbnail Viral, GIF, Tua ngược & Nén nhẹ

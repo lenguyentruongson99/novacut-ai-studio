@@ -134,14 +134,17 @@ def suppress_center_vocals_stereo(stereo: np.ndarray, sr: int = SAMPLE_RATE) -> 
     return np.clip(res, -1.0, 1.0).astype(np.float32)
 
 
+LATIN_LANGS = {"vi", "en", "es", "fr", "de", "id", "ms", "fil", "it", "pt", "tr", "nl", "pl", "sv"}
+
+
 def _prepare_tts_text(raw_text: str, target_lang: str) -> str:
     text = (raw_text or "").strip()
     if not text:
         return ""
-    if target_lang in ("vi", "en", "es", "fr", "de", "id", "pt"):
+    if target_lang in LATIN_LANGS:
         text = FOREIGN_FOR_LATIN_RE.sub(" ", text)
     text = re.sub(r"\s+", " ", text).strip(" -–—•·,.;:!?")
-    if not any(ch.isalnum() for ch in text):
+    if not any(ch.isalnum() or ord(ch) >= 0x0590 for ch in text):
         return ""
     return text
 

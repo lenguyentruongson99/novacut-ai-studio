@@ -1,0 +1,468 @@
+from __future__ import annotations
+
+import json
+from pathlib import Path
+import plistlib
+import re
+import shutil
+import subprocess
+import time
+from typing import Optional
+import uuid
+import zipfile
+
+from pydantic import BaseModel
+import pycapcut as cc
+
+from .config import JOBS_DIR, WORKSPACE_DIR
+from .media_utils import fast_copy_file, get_media_info
+from .pipeline import job_manager
+from .storage_manager import save_to_output_folder
+from .subtitles import _balance_subtitle_lines, _compute_clean_timings, _fmt_srt_time
+
+CAPCUT_EXPORTS_DIR = WORKSPACE_DIR / "capcut_exports"
+CAPCUT_EXPORTS_DIR.mkdir(parents=True, exist_ok=True)
+
+
+class CapCutExportRequest(BaseModel):
+    job_id: str = ""
+    video_path: str = ""
+    audio_path: str = ""
+    srt_path: str = ""
+    draft_title: str = ""
+    subtitle_lang: str = ""
+    use_clean_source_video: bool = True
+    open_capcut_after: bool = False
+
+
+class CapCutImportRequest(BaseModel):
+    draft_name: str
+
+
+def get_macos_capcut_draft_root() -> Path:
+    """
+    Returns standard macOS CapCut Desktop draft directory:
+    `~/Movies/CapCut/User Data/Projects/com.lveditor.draft`
+    (Shared directly with `com.lemon.lvoverseas` container symlink on macOS).
+    """
+    home = Path.home()
+    std_root = home / "Movies" / "CapCut" / "User Data" / "Projects" / "com.lveditor.draft"
+    std_root.mkdir(parents=True, exist_ok=True)
+    return std_root
+
+
+def detect_capcut_app() -> tuple[bool, str, str]:
+    candidates = [
+        Path("/Applications/CapCut.app"),
+        Path.home() / "Applications" / "CapCut.app",
+    ]
+    for app_p in candidates:
+        if app_p.exists():
+            ver = ""
+            plist_p = app_p / "Contents" / "Info.plist"
+            if plist_p.exists():
+                try:
+                    with plist_p.open("rb") as f:
+                        pl = plistlib.load(f)
+                    ver = str(pl.get("CFBundleShortVersionString") or "")
+                except Exception:
+                    ver = ""
+            return True, str(app_p), ver
+    return False, "", ""
+
+
+def list_local_capcut_drafts() -> dict:
+    installed, app_path, app_ver = detect_capcut_app()
+    draft_root = get_macos_capcut_draft_root()
+    drafts: list[dict] = []
+
+    if draft_root.exists():
+        for d in sorted(draft_root.iterdir(), key=lambda p: p.stat().st_mtime, reverse=True):
+            if not d.is_dir() or d.name.startswith("."):
+                continue
+            info_f = d / "draft_info.json"
+            if not info_f.exists():
+                info_f = d / "draft_content.json"
+            if not info_f.exists():
+                continue
+            try:
+                raw = json.loads(info_f.read_text(encoding="utf-8"))
+                mats = raw.get("materials") or {}
+                texts = mats.get("texts") or []
+                vids = mats.get("videos") or []
+                dur_sec = round(float(raw.get("duration") or 0) / 1_000_000.0, 1)
+                first_vid = str(vids[0].get("path") or "") if vids else ""
+                drafts.append(
+                    {
+                        "draft_name": d.name,
+                        "draft_path": str(d),
+                        "duration_sec": dur_sec,
+                        "subtitle_count": len(texts),
+                        "video_count": len(vids),
+                        "primary_video_path": first_vid,
+                        "modified_ts": int(d.stat().st_mtime),
+                    }
+                )
+            except Exception:
+                continue
+
+    return {
+        "capcut_installed": installed,
+        "capcut_app_path": app_path,
+        "capcut_version": app_ver,
+        "draft_root": str(draft_root),
+        "drafts": drafts[:40],
+    }
+
+
+def open_capcut_app() -> dict:
+    installed, app_path, app_ver = detect_capcut_app()
+    if installed and app_path:
+        subprocess.Popen(["open", "-a", app_path])
+        return {"opened": True, "mode": "desktop_app", "app_path": app_path, "version": app_ver}
+    subprocess.Popen(["open", "https://www.capcut.com/editor"])
+    return {"opened": True, "mode": "web_editor", "url": "https://www.capcut.com/editor"}
+
+
+def _sanitize_draft_name(raw: str) -> str:
+    cleaned = re.sub(r'[\\/:*?"<>|]+', "_", (raw or "").strip())
+    cleaned = re.sub(r"\s+", " ", cleaned).strip(" ._")
+    return (cleaned[:58] or "NovaCut_CapCut_Draft")
+
+
+def _update_capcut_root_meta(draft_root: Path, draft_dir: Path, draft_id: str, duration_us: int) -> None:
+    now_us = int(time.time() * 1_000_000)
+    meta_file = draft_dir / "draft_meta_info.json"
+    if meta_file.exists():
+        try:
+            dm = json.loads(meta_file.read_text(encoding="utf-8"))
+        except Exception:
+            dm = {}
+    else:
+        dm = {}
+
+    dm["draft_id"] = draft_id
+    dm["draft_name"] = draft_dir.name
+    dm["draft_fold_path"] = str(draft_dir)
+    dm["draft_root_path"] = str(draft_root)
+    dm["tm_draft_create"] = dm.get("tm_draft_create") or now_us
+    dm["tm_draft_modified"] = now_us
+    dm["tm_duration"] = duration_us
+    meta_file.write_text(json.dumps(dm, ensure_ascii=False, indent=2), encoding="utf-8")
+
+    # Also register inside root_meta_info.json so CapCut Desktop Home Screen indexes it immediately
+    root_meta_path = draft_root / "root_meta_info.json"
+    root_data: dict = {"all_draft_store": [], "draft_ids": 1, "root_path": str(draft_root)}
+    if root_meta_path.exists():
+        try:
+            loaded = json.loads(root_meta_path.read_text(encoding="utf-8"))
+            if isinstance(loaded, dict) and isinstance(loaded.get("all_draft_store"), list):
+                root_data = loaded
+        except Exception:
+            pass
+
+    store: list[dict] = [
+        item for item in root_data.get("all_draft_store", [])
+        if isinstance(item, dict) and item.get("draft_fold_path") != str(draft_dir) and item.get("draft_name") != draft_dir.name
+    ]
+    store.insert(
+        0,
+        {
+            "cloud_draft_cover": False,
+            "cloud_draft_sync": False,
+            "draft_cloud_last_action_download": False,
+            "draft_cover": "",
+            "draft_fold_path": str(draft_dir),
+            "draft_id": draft_id,
+            "draft_is_invisible": False,
+            "draft_json_file": str(draft_dir / "draft_info.json"),
+            "draft_name": draft_dir.name,
+            "draft_new_version": "",
+            "draft_root_path": str(draft_root),
+            "draft_timeline_materials_size": 0,
+            "draft_type": "",
+            "tm_draft_cloud_completed": "",
+            "tm_draft_cloud_entry_id": 0,
+            "tm_draft_cloud_modified": 0,
+            "tm_draft_create": now_us,
+            "tm_draft_modified": now_us,
+            "tm_draft_removed": 0,
+            "tm_duration": duration_us,
+        },
+    )
+    root_data["all_draft_store"] = store
+    root_data["draft_ids"] = max(int(root_data.get("draft_ids") or 1), len(store) + 1)
+    root_meta_path.write_text(json.dumps(root_data, ensure_ascii=False, indent=2), encoding="utf-8")
+
+
+def export_project_to_capcut(req: CapCutExportRequest) -> dict:
+    """
+    Exports a NovaCut translation job OR any local video + audio + SRT directly into:
+    1) macOS CapCut Desktop's live `com.lveditor.draft` folder (with editable Text Subtitle track,
+       AI Voiceover Audio track, and Video track), AND
+    2) A portable `.zip` CapCut Draft package saved to the user's Output_Files folder!
+    """
+    draft_root = get_macos_capcut_draft_root()
+    src_video: Optional[Path] = None
+    src_audio: Optional[Path] = None
+    temp_srt: Optional[Path] = None
+    chosen_srt: Optional[Path] = None
+    base_title = req.draft_title.strip()
+
+    if req.job_id.strip():
+        job = job_manager.get_job(req.job_id.strip())
+        if not job:
+            raise ValueError("Không tìm thấy tiến trình dịch để xuất sang CapCut.")
+        jdir = JOBS_DIR / job.job_id
+        clean_mp4 = jdir / "source.mp4"
+        out_mp4 = jdir / "output.mp4"
+        if req.use_clean_source_video and clean_mp4.exists():
+            src_video = clean_mp4
+        elif out_mp4.exists():
+            src_video = out_mp4
+        elif clean_mp4.exists():
+            src_video = clean_mp4
+
+        for cand_wav in ("mixed_dub.wav", "dubbed_audio.wav"):
+            if (jdir / cand_wav).exists() and (req.use_clean_source_video or not out_mp4.exists()):
+                src_audio = jdir / cand_wav
+                break
+
+        sub_lg = (req.subtitle_lang or job.options.target_lang or "vi").strip()
+        cand_srt = jdir / f"subtitles_{sub_lg}.srt"
+        if cand_srt.exists():
+            chosen_srt = cand_srt
+        elif job.segments:
+            # Build clean balanced SRT on the fly from job.segments
+            use_dub = bool(src_audio is not None)
+            timings = _compute_clean_timings(job.segments, use_dub)
+            blocks: list[str] = []
+            for idx, ((s, e), seg) in enumerate(zip(timings, job.segments), start=1):
+                txt = (seg.extra_translations.get(sub_lg) or seg.vi_text or seg.orig_text).strip()
+                if not txt:
+                    continue
+                wrapped = _balance_subtitle_lines(txt, max_line_chars=38)
+                blocks.append(f"{idx}\n{_fmt_srt_time(s)} --> {_fmt_srt_time(e)}\n{wrapped}\n")
+            temp_srt = CAPCUT_EXPORTS_DIR / f"tmp_{uuid.uuid4().hex[:6]}.srt"
+            temp_srt.write_text("\n".join(blocks), encoding="utf-8")
+            chosen_srt = temp_srt
+
+        if not base_title:
+            base_title = f"NovaCut_{job.title}_{sub_lg.upper()}"
+    else:
+        if not req.video_path.strip():
+            raise ValueError("Vui lòng chọn video hoặc tiến trình dịch cần chuyển sang CapCut.")
+        vp = Path(req.video_path.strip()).expanduser().resolve()
+        if not vp.exists():
+            raise ValueError(f"Không tìm thấy tệp video: {vp}")
+        src_video = vp
+        if req.audio_path.strip():
+            ap = Path(req.audio_path.strip()).expanduser().resolve()
+            if ap.exists():
+                src_audio = ap
+        if req.srt_path.strip():
+            sp = Path(req.srt_path.strip()).expanduser().resolve()
+            if sp.exists():
+                chosen_srt = sp
+        else:
+            # Auto-discover matching .srt next to video if present!
+            sibling_srt = vp.with_suffix(".srt")
+            if sibling_srt.exists():
+                chosen_srt = sibling_srt
+        if not base_title:
+            base_title = f"NovaCut_{vp.stem}"
+
+    if src_video is None or not src_video.exists():
+        raise ValueError("Không tìm thấy tệp video nguồn để đóng gói dự án CapCut.")
+
+    minfo = get_media_info(src_video)
+    width = max(360, int(minfo.get("width") or 1080))
+    height = max(360, int(minfo.get("height") or 1920))
+    fps = 30
+
+    stamp = time.strftime("%m%d_%H%M%S")
+    draft_name = _sanitize_draft_name(f"{base_title}_{stamp}")
+    draft_dir = draft_root / draft_name
+    res_dir = draft_dir / "Resources"
+
+    df = cc.DraftFolder(str(draft_root))
+    sf = df.create_draft(draft_name, width, height, fps, allow_replace=True)
+    res_dir.mkdir(parents=True, exist_ok=True)
+
+    # Copy media into Draft/Resources so the CapCut project never breaks if workspace cache is cleaned!
+    bundled_video = res_dir / f"video{src_video.suffix.lower() or '.mp4'}"
+    fast_copy_file(src_video, bundled_video)
+
+    sf.add_track(cc.TrackType.video, "NovaCut_Video")
+    vm = cc.VideoMaterial(str(bundled_video))
+    vid_dur_us = int(vm.duration)
+    vid_vol = 0.0 if src_audio is not None else 1.0
+    sf.add_segment(
+        cc.VideoSegment(vm, cc.Timerange(0, vid_dur_us), volume=vid_vol),
+        "NovaCut_Video",
+    )
+
+    has_dub_track = False
+    if src_audio is not None and src_audio.exists():
+        bundled_audio = res_dir / f"ai_voiceover{src_audio.suffix.lower() or '.wav'}"
+        fast_copy_file(src_audio, bundled_audio)
+        sf.add_track(cc.TrackType.audio, "NovaCut_AIVoice")
+        am = cc.AudioMaterial(str(bundled_audio))
+        aud_dur_us = min(vid_dur_us, int(am.duration)) if vid_dur_us > 0 else int(am.duration)
+        if aud_dur_us > 0:
+            sf.add_segment(
+                cc.AudioSegment(am, cc.Timerange(0, aud_dur_us), volume=1.0),
+                "NovaCut_AIVoice",
+            )
+            has_dub_track = True
+
+    subtitle_count = 0
+    if chosen_srt is not None and chosen_srt.exists() and chosen_srt.stat().st_size > 5:
+        bundled_srt = res_dir / "subtitles.srt"
+        fast_copy_file(chosen_srt, bundled_srt)
+        sf.add_track(cc.TrackType.text, "NovaCut_Subtitles")
+        font_sz = 8.5 if height > width else 7.5
+        style_ref = cc.TextSegment(
+            "NovaCut",
+            cc.trange("0s", "1s"),
+            style=cc.TextStyle(
+                size=font_sz,
+                bold=True,
+                align=1,
+                color=(1.0, 0.92, 0.18),
+                auto_wrapping=True,
+                max_line_width=0.86,
+            ),
+            clip_settings=cc.ClipSettings(transform_y=-0.74),
+            border=cc.TextBorder(color=(0.05, 0.05, 0.05), width=42),
+        )
+        sf.import_srt(str(bundled_srt), "NovaCut_Subtitles", style_reference=style_ref)
+        subtitle_count = len(re.findall(r"-->", bundled_srt.read_text(encoding="utf-8", errors="ignore")))
+
+    if temp_srt and temp_srt.exists():
+        temp_srt.unlink(missing_ok=True)
+
+    sf.save()
+
+    # Patch platform metadata & write `draft_info.json` mirror for macOS CapCut Desktop 9.x!
+    content_path = draft_dir / "draft_content.json"
+    content_data = json.loads(content_path.read_text(encoding="utf-8"))
+    draft_uuid = str(uuid.uuid4()).upper()
+    content_data["id"] = draft_uuid
+    content_data["last_modified_platform"] = {
+        "app_id": 359289,
+        "app_source": "cc",
+        "app_version": "6.7.0",
+        "os": "mac",
+    }
+    serialized = json.dumps(content_data, ensure_ascii=False, indent=2)
+    content_path.write_text(serialized, encoding="utf-8")
+    (draft_dir / "draft_info.json").write_text(serialized, encoding="utf-8")
+
+    _update_capcut_root_meta(draft_root, draft_dir, draft_uuid, vid_dur_us)
+
+    # Also build a portable .zip CapCut Project Pack in Output_Files
+    zip_tmp = CAPCUT_EXPORTS_DIR / f"{draft_name}.zip"
+    with zipfile.ZipFile(zip_tmp, "w", compression=zipfile.ZIP_DEFLATED) as zf:
+        for file_p in draft_dir.rglob("*"):
+            if file_p.is_file():
+                zf.write(file_p, arcname=str(Path(draft_name) / file_p.relative_to(draft_dir)))
+
+    saved_zip = save_to_output_folder(zip_tmp, "edited", f"CapCutDraft_{draft_name}")
+    zip_tmp.unlink(missing_ok=True)
+
+    opened_info = None
+    if req.open_capcut_after:
+        opened_info = open_capcut_app()
+
+    installed, _, app_ver = detect_capcut_app()
+    return {
+        "ok": True,
+        "draft_name": draft_name,
+        "draft_dir": str(draft_dir),
+        "saved_zip_path": str(saved_zip),
+        "width": width,
+        "height": height,
+        "has_dub_track": has_dub_track,
+        "subtitle_count": subtitle_count,
+        "capcut_installed": installed,
+        "capcut_version": app_ver,
+        "opened": opened_info,
+    }
+
+
+def extract_from_capcut_draft(draft_name: str) -> dict:
+    """
+    Reads an existing CapCut Desktop project on the Mac, extracts all subtitle blocks to a free `.SRT`
+    file in Output_Files, and returns the primary video path so the user can send it directly to Room 2!
+    """
+    draft_root = get_macos_capcut_draft_root()
+    draft_dir = (draft_root / draft_name).resolve()
+    if not str(draft_dir).startswith(str(draft_root.resolve())) or not draft_dir.exists():
+        raise ValueError("Không tìm thấy dự án CapCut đã chọn.")
+
+    info_f = draft_dir / "draft_info.json"
+    if not info_f.exists():
+        info_f = draft_dir / "draft_content.json"
+    if not info_f.exists():
+        raise ValueError("Dự án CapCut này chưa có tệp cấu trúc timeline.")
+
+    raw = json.loads(info_f.read_text(encoding="utf-8"))
+    mats = raw.get("materials") or {}
+    vids = mats.get("videos") or []
+    texts_map: dict[str, str] = {}
+    for tm in mats.get("texts") or []:
+        tid = str(tm.get("id") or "")
+        raw_c = tm.get("content") or ""
+        extracted_txt = ""
+        if isinstance(raw_c, str) and raw_c.strip().startswith("{"):
+            try:
+                extracted_txt = str(json.loads(raw_c).get("text") or "").strip()
+            except Exception:
+                extracted_txt = ""
+        if not extracted_txt:
+            extracted_txt = str(raw_c).strip()
+        if tid and extracted_txt:
+            texts_map[tid] = extracted_txt
+
+    cues: list[tuple[float, float, str]] = []
+    for trk in raw.get("tracks") or []:
+        if trk.get("type") != "text":
+            continue
+        for seg in trk.get("segments") or []:
+            mid = str(seg.get("material_id") or "")
+            txt = texts_map.get(mid, "").strip()
+            trng = seg.get("target_timerange") or {}
+            start_s = float(trng.get("start") or 0) / 1_000_000.0
+            dur_s = float(trng.get("duration") or 0) / 1_000_000.0
+            if txt and dur_s > 0.05:
+                cues.append((start_s, start_s + dur_s, txt))
+
+    cues.sort(key=lambda x: x[0])
+    saved_srt_str = ""
+    if cues:
+        srt_lines = [
+            f"{idx}\n{_fmt_srt_time(s)} --> {_fmt_srt_time(e)}\n{tx}\n"
+            for idx, (s, e, tx) in enumerate(cues, start=1)
+        ]
+        tmp_srt = CAPCUT_EXPORTS_DIR / f"extracted_{_sanitize_draft_name(draft_name)}.srt"
+        tmp_srt.write_text("\n".join(srt_lines), encoding="utf-8")
+        saved_srt = save_to_output_folder(tmp_srt, "translated", f"CapCutSub_{_sanitize_draft_name(draft_name)}")
+        tmp_srt.unlink(missing_ok=True)
+        saved_srt_str = str(saved_srt)
+
+    primary_video = ""
+    for v in vids:
+        vp = str(v.get("path") or "").strip()
+        if vp and Path(vp).exists():
+            primary_video = vp
+            break
+
+    return {
+        "ok": True,
+        "draft_name": draft_name,
+        "primary_video_path": primary_video,
+        "extracted_subtitle_count": len(cues),
+        "saved_srt_path": saved_srt_str,
+        "preview_lines": [c[2] for c in cues[:8]],
+    }

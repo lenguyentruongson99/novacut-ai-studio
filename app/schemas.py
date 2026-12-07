@@ -5,7 +5,7 @@ from pydantic import BaseModel, Field
 
 
 OutputMode = Literal["dub_and_sub", "dub_only", "sub_only"]
-TranslationEngine = Literal["free", "gemini", "openai"]
+TranslationEngine = Literal["auto", "free", "gemini", "openai", "deepseek"]
 VoiceModeType = Literal["single", "auto_gender", "alternating"]
 TargetAspectType = Literal[
     "original",
@@ -57,7 +57,7 @@ class JobOptions(BaseModel):
     prefer_bilibili_cc: bool = True
 
     # Translation options
-    translation_engine: TranslationEngine = "free"
+    translation_engine: TranslationEngine = "auto"
     api_key: Optional[str] = None
     api_model: Optional[str] = None
     api_base_url: Optional[str] = None

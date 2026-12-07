@@ -500,7 +500,8 @@
           <button type="button" class="btn-ghost-sm v-del" style="color:#fda4af;" title="Xoá tệp này khỏi Kho">🗑️ Xoá</button>
           ${
             f.media_type === "video"
-              ? `<button type="button" class="btn-send-tr v-splice">🎞️ Cắt Ghép</button>
+              ? `<button type="button" class="btn-send-tr v-capcut" style="border-color:rgba(16,185,129,0.5);color:#6ee7b7;">✂️ CapCut</button>
+                 <button type="button" class="btn-send-tr v-splice">🎞️ Cắt Ghép</button>
                  <button type="button" class="btn-send-tr v-nar">🎬 Đọc & Sub</button>
                  <button type="button" class="btn-send-tr v-tr">🌐 Dịch</button>
                  <button type="button" class="btn-send-tr v-edit">✂️ Edit/Màu/Logo</button>
@@ -557,6 +558,7 @@
         }
       });
       if (f.media_type === "video") {
+        card.querySelector(".v-capcut").addEventListener("click", (ev) => quickExportToCapcut({ video_path: f.abs_path, draft_title: f.name, open_capcut_after: true }, ev.currentTarget));
         card.querySelector(".v-splice").addEventListener("click", () => sendVideoToSplicer(f.abs_path));
         card.querySelector(".v-nar").addEventListener("click", () => sendVideoToNarrator(f.abs_path, f.name));
         card.querySelector(".v-tr").addEventListener("click", () => sendVideoToTranslator(f.abs_path, f.name));
@@ -947,16 +949,32 @@
     ["vi", "en", "th", "es"].forEach((x) => state.extraSubLangs.add(x));
     renderExtraSubChips();
   });
+  document.getElementById("presetSeaSubsBtn").addEventListener("click", () => {
+    ["vi", "th", "id", "ms", "km", "lo", "fil"].forEach((x) => state.extraSubLangs.add(x));
+    renderExtraSubChips();
+    showAppToast("✓ Đã chọn trọn bộ 7 ngôn ngữ Đông Nam Á!");
+  });
+  document.getElementById("presetHighCpmSubsBtn").addEventListener("click", () => {
+    ["en", "ja", "ko", "fr", "de", "zh", "es"].forEach((x) => state.extraSubLangs.add(x));
+    renderExtraSubChips();
+    showAppToast("✓ Đã chọn bộ ngôn ngữ Âu Mỹ & Đông Á CPM cao!");
+  });
 
   document.getElementById("translationEngineSelect").addEventListener("change", (e) => {
     const v = e.target.value;
-    document.getElementById("apiConfigBox").classList.toggle("hidden", v === "free");
-    document.getElementById("apiBaseUrlGroup").classList.toggle("hidden", v !== "openai");
+    const isManualApi = v === "gemini" || v === "openai" || v === "deepseek";
+    document.getElementById("apiConfigBox").classList.toggle("hidden", !isManualApi);
+    document.getElementById("apiBaseUrlGroup").classList.toggle("hidden", v !== "openai" && v !== "deepseek");
     const modelInp = document.getElementById("apiModelInput");
-    if (v === "gemini" && (modelInp.value === "gpt-4o-mini" || !modelInp.value.trim())) {
-      modelInp.value = "gemini-2.5-flash";
-    } else if (v === "openai" && (modelInp.value.startsWith("gemini") || !modelInp.value.trim())) {
-      modelInp.value = "gpt-4o-mini";
+    const baseInp = document.getElementById("apiBaseUrlInput");
+    if (v === "gemini") {
+      modelInp.value = state.aiHubCfg?.gemini_model || "gemini-2.5-flash";
+    } else if (v === "openai") {
+      modelInp.value = state.aiHubCfg?.openai_model || "gpt-4o-mini";
+      baseInp.value = state.aiHubCfg?.openai_base_url || "https://api.openai.com/v1";
+    } else if (v === "deepseek") {
+      modelInp.value = state.aiHubCfg?.deepseek_model || "deepseek-chat";
+      baseInp.value = state.aiHubCfg?.deepseek_base_url || "https://api.deepseek.com/v1";
     }
   });
 
@@ -1295,6 +1313,21 @@
 
   document.getElementById("revealTranslatedBtn").addEventListener("click", () => revealPathInFinder(state.activeJob?.saved_disk_path || null));
   document.getElementById("saveTranslatedMacBtn").addEventListener("click", (ev) => saveToMacDownloads(state.activeJob?.saved_disk_path || null, ev.target));
+  document.getElementById("exportResultToCapcutBtn").addEventListener("click", (ev) => {
+    if (!state.activeJob?.job_id) return showAppToast("Chưa có tiến trình dịch nào được chọn.", true);
+    quickExportToCapcut(
+      {
+        job_id: state.activeJob.job_id,
+        use_clean_source_video: true,
+        open_capcut_after: true,
+      },
+      ev.currentTarget
+    );
+  });
+  document.getElementById("openCapcutDirectBtn").addEventListener("click", async () => {
+    await fetch("/api/capcut/open-app", { method: "POST" });
+    showAppToast("🚀 Đang mở ứng dụng CapCut trên máy Mac...");
+  });
   document.getElementById("viewTranslatedBtn").addEventListener("click", () => {
     if (!state.activeJob?.output_video_url) return;
     const player = document.getElementById("resultVideoPlayer");
@@ -1360,7 +1393,10 @@
           <div class="history-title"></div>
           <div class="history-sub">${job.status === "completed" ? "✅ Đã lưu tệp" : job.status} • ${(job.options?.target_lang || "vi").toUpperCase()}</div>
         </div>
-        <button type="button" class="btn-del-vid hist-del">🗑️ Xoá</button>
+        <div style="display:flex;gap:6px;align-items:center;">
+          ${job.status === "completed" ? `<button type="button" class="btn-ghost-sm hist-capcut" style="color:#6ee7b7;border-color:rgba(16,185,129,0.45);">✂️ CapCut</button>` : ""}
+          <button type="button" class="btn-del-vid hist-del">🗑️ Xoá</button>
+        </div>
       `;
       d.querySelector(".history-title").textContent = job.title;
       d.querySelector(".hist-main").addEventListener("click", () => {
@@ -1368,6 +1404,13 @@
         if (job.status === "completed") showCompletedTranslate(job);
         else watchTranslateJob(job.job_id);
       });
+      const ccBtn = d.querySelector(".hist-capcut");
+      if (ccBtn) {
+        ccBtn.addEventListener("click", (ev) => {
+          ev.stopPropagation();
+          quickExportToCapcut({ job_id: job.job_id, use_clean_source_video: true, open_capcut_after: true }, ev.currentTarget);
+        });
+      }
       d.querySelector(".hist-del").addEventListener("click", async (ev) => {
         ev.stopPropagation();
         await fetch(`/api/jobs/${encodeURIComponent(job.job_id)}`, { method: "DELETE" });
@@ -5795,6 +5838,7 @@
     fillOpts(targetLangSelect, cfg.target_languages);
     fillOpts(narLangSelect, cfg.target_languages);
     fillOpts(ttsLangSelect, cfg.target_languages);
+    fillOpts(document.getElementById("hubAssistLangSelect"), cfg.target_languages);
     fillOpts(subThemeSelect, cfg.subtitle_themes);
     fillOpts(narSubThemeSelect, cfg.subtitle_themes);
     fillOpts(document.getElementById("storyVoiceSelect"), cfg.narration_voices);
@@ -5846,9 +5890,370 @@
     await loadLiveSessions();
     await loadPubHistory();
     await loadTelegramHub();
+    await loadAiHubConfig();
+    await loadCapcutHubStatus();
     await loadMemoryProfiles();
     await loadLatestBatchReadOnly();
   }
+
+  // ===========================================================================
+  // GLOBAL AI HUB (GEMINI • CHATGPT • DEEPSEEK) & 2-WAY CAPCUT BRIDGE
+  // ===========================================================================
+  async function loadAiHubConfig() {
+    try {
+      const r = await fetch("/api/ai-hub/config");
+      if (!r.ok) return;
+      const d = await r.json();
+      const cfg = d.config || {};
+      const st = d.status || {};
+      state.aiHubCfg = cfg;
+      document.getElementById("hubPreferredProviderSelect").value = cfg.preferred_provider || "auto";
+      document.getElementById("hubGeminiKeyInput").value = cfg.gemini_api_key || "";
+      document.getElementById("hubGeminiModelInput").value = cfg.gemini_model || "gemini-2.5-flash";
+      document.getElementById("hubOpenaiKeyInput").value = cfg.openai_api_key || "";
+      document.getElementById("hubOpenaiModelInput").value = cfg.openai_model || "gpt-4o-mini";
+      document.getElementById("hubOpenaiBaseInput").value = cfg.openai_base_url || "https://api.openai.com/v1";
+      document.getElementById("hubDeepseekKeyInput").value = cfg.deepseek_api_key || "";
+      document.getElementById("hubDeepseekModelInput").value = cfg.deepseek_model || "deepseek-chat";
+      document.getElementById("hubDeepseekBaseInput").value = cfg.deepseek_base_url || "https://api.deepseek.com/v1";
+
+      const anyOnline = Boolean(st.gemini_connected || st.openai_connected || st.deepseek_connected);
+      document.getElementById("aiHubDot").classList.toggle("online", anyOnline);
+    } catch (_) {}
+  }
+
+  document.getElementById("openAiHubBtn").addEventListener("click", async () => {
+    await loadAiHubConfig();
+    document.getElementById("aiHubModal").classList.remove("hidden");
+  });
+  document.getElementById("closeAiHubBtn").addEventListener("click", () => {
+    document.getElementById("aiHubModal").classList.add("hidden");
+  });
+  document.getElementById("openGeminiKeyUrlBtn").addEventListener("click", async () => {
+    await fetch("/api/system/open-external", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ url: "https://aistudio.google.com/apikey" }),
+    });
+  });
+  document.getElementById("openOpenaiKeyUrlBtn").addEventListener("click", async () => {
+    await fetch("/api/system/open-external", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ url: "https://platform.openai.com/api-keys" }),
+    });
+  });
+
+  document.getElementById("saveAiHubBtn").addEventListener("click", async (ev) => {
+    const btn = ev.currentTarget;
+    btn.disabled = true;
+    const payload = {
+      preferred_provider: document.getElementById("hubPreferredProviderSelect").value,
+      gemini_api_key: document.getElementById("hubGeminiKeyInput").value.trim(),
+      gemini_model: document.getElementById("hubGeminiModelInput").value.trim() || "gemini-2.5-flash",
+      openai_api_key: document.getElementById("hubOpenaiKeyInput").value.trim(),
+      openai_model: document.getElementById("hubOpenaiModelInput").value.trim() || "gpt-4o-mini",
+      openai_base_url: document.getElementById("hubOpenaiBaseInput").value.trim() || "https://api.openai.com/v1",
+      deepseek_api_key: document.getElementById("hubDeepseekKeyInput").value.trim(),
+      deepseek_model: document.getElementById("hubDeepseekModelInput").value.trim() || "deepseek-chat",
+      deepseek_base_url: document.getElementById("hubDeepseekBaseInput").value.trim() || "https://api.deepseek.com/v1",
+    };
+    try {
+      const r = await fetch("/api/ai-hub/config", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+      });
+      const d = await r.json();
+      if (!r.ok) throw new Error(parseApiError(d));
+      await loadAiHubConfig();
+      document.getElementById("aiHubTestResult").textContent = "✓ Đã lưu cấu hình kết nối AI trên máy Mac!";
+      showAppToast("✓ Đã lưu cấu hình kết nối Gemini / ChatGPT / DeepSeek!");
+    } catch (err) {
+      showAppToast(err.message, true);
+    } finally {
+      btn.disabled = false;
+    }
+  });
+
+  async function runProviderConnectionTest(provider, apiKey, model, baseUrl, btnEl) {
+    const resEl = document.getElementById("aiHubTestResult");
+    const origTxt = btnEl.textContent;
+    btnEl.disabled = true;
+    btnEl.textContent = "⏳ Đang kiểm tra...";
+    resEl.style.color = "#93c5fd";
+    resEl.textContent = `Đang gửi tín hiệu kiểm tra tới ${provider.toUpperCase()}...`;
+    try {
+      const r = await fetch("/api/ai-hub/test", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ provider, api_key: apiKey, model, base_url: baseUrl }),
+      });
+      const d = await r.json();
+      if (!r.ok) throw new Error(parseApiError(d));
+      resEl.style.color = "#6ee7b7";
+      resEl.textContent = `✅ Kết nối thành công ${d.model} (${d.latency_ms}ms): "${d.reply}"`;
+      showAppToast(`✓ Kết nối ${provider.toUpperCase()} thành công!`);
+    } catch (err) {
+      resEl.style.color = "#fda4af";
+      resEl.textContent = `❌ ${err.message}`;
+      showAppToast(err.message, true);
+    } finally {
+      btnEl.disabled = false;
+      btnEl.textContent = origTxt;
+    }
+  }
+
+  document.getElementById("testGeminiHubBtn").addEventListener("click", (ev) =>
+    runProviderConnectionTest(
+      "gemini",
+      document.getElementById("hubGeminiKeyInput").value.trim(),
+      document.getElementById("hubGeminiModelInput").value.trim(),
+      "",
+      ev.currentTarget
+    )
+  );
+  document.getElementById("testOpenaiHubBtn").addEventListener("click", (ev) =>
+    runProviderConnectionTest(
+      "openai",
+      document.getElementById("hubOpenaiKeyInput").value.trim(),
+      document.getElementById("hubOpenaiModelInput").value.trim(),
+      document.getElementById("hubOpenaiBaseInput").value.trim(),
+      ev.currentTarget
+    )
+  );
+  document.getElementById("testDeepseekHubBtn").addEventListener("click", (ev) =>
+    runProviderConnectionTest(
+      "deepseek",
+      document.getElementById("hubDeepseekKeyInput").value.trim(),
+      document.getElementById("hubDeepseekModelInput").value.trim(),
+      document.getElementById("hubDeepseekBaseInput").value.trim(),
+      ev.currentTarget
+    )
+  );
+
+  document.getElementById("runHubAssistBtn").addEventListener("click", async (ev) => {
+    const prompt = document.getElementById("hubAssistPromptInput").value.trim();
+    if (!prompt) return showAppToast("Hãy nhập chủ đề hoặc nội dung cần AI xử lý!", true);
+    const btn = ev.currentTarget;
+    const orig = btn.textContent;
+    btn.disabled = true;
+    btn.textContent = "⏳ AI đang viết...";
+    try {
+      const r = await fetch("/api/ai-hub/assistant", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          mode: document.getElementById("hubAssistModeSelect").value,
+          prompt,
+          target_lang: document.getElementById("hubAssistLangSelect").value || "vi",
+          provider: document.getElementById("hubPreferredProviderSelect").value || "auto",
+        }),
+      });
+      const d = await r.json();
+      if (!r.ok) throw new Error(parseApiError(d));
+      document.getElementById("hubAssistOutput").value = d.output || "";
+      showAppToast(`✓ Đã tạo xong bằng ${d.engine_used}!`);
+    } catch (err) {
+      showAppToast(err.message, true);
+    } finally {
+      btn.disabled = false;
+      btn.textContent = orig;
+    }
+  });
+
+  document.getElementById("copyHubAssistBtn").addEventListener("click", () => {
+    const txt = document.getElementById("hubAssistOutput").value.trim();
+    if (!txt) return;
+    navigator.clipboard.writeText(txt);
+    showAppToast("✓ Đã copy nội dung AI!");
+  });
+
+  document.getElementById("sendHubAssistToTtsBtn").addEventListener("click", () => {
+    const txt = document.getElementById("hubAssistOutput").value.trim();
+    if (!txt) return showAppToast("Chưa có kịch bản đầu ra để chuyển sang Phòng 3.", true);
+    const lg = document.getElementById("hubAssistLangSelect").value || "vi";
+    document.getElementById("aiHubModal").classList.add("hidden");
+    switchWorkspace("tts", true);
+    switchTtsSubTab("video", false);
+    narLangSelect.value = lg;
+    populateVoicesInto(narVoiceSelect, lg);
+    document.getElementById("narScriptInput").value = txt;
+    showAppToast("✓ Đã nạp kịch bản sang Phòng 3 Đọc Vào Video!");
+  });
+
+  document.getElementById("narAiWriteScriptBtn").addEventListener("click", async () => {
+    const topic = await openCustomPromptModal(
+      "🤖 Nhờ AI Viết Kịch Bản Viral (26 Thứ Tiếng)",
+      "",
+      "Nhập chủ đề bạn muốn Gemini / ChatGPT viết kịch bản thuyết minh (ngôn ngữ tự theo ô Ngôn ngữ đọc bên dưới):"
+    );
+    if (!topic || !topic.trim()) return;
+    showAppToast("⏳ AI đang biên soạn kịch bản lồng tiếng...");
+    try {
+      const r = await fetch("/api/ai-hub/assistant", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          mode: "viral_script",
+          prompt: topic.trim(),
+          target_lang: narLangSelect.value || "vi",
+          provider: "auto",
+        }),
+      });
+      const d = await r.json();
+      if (!r.ok) throw new Error(parseApiError(d));
+      document.getElementById("narScriptInput").value = d.output || "";
+      showAppToast(`✓ Đã viết xong kịch bản (${d.engine_used})!`);
+    } catch (err) {
+      showAppToast(err.message, true);
+    }
+  });
+
+  async function quickExportToCapcut(payload, btnEl = null) {
+    const orig = btnEl ? btnEl.textContent : "";
+    if (btnEl) {
+      btnEl.disabled = true;
+      btnEl.textContent = "⏳ Đang đẩy CapCut...";
+    }
+    try {
+      const r = await fetch("/api/capcut/export", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+      });
+      const d = await r.json();
+      if (!r.ok) throw new Error(parseApiError(d));
+      showAppToast(`✅ Đã tạo dự án CapCut "${d.draft_name}" (${d.subtitle_count} câu Sub rời)!`);
+      const resBox = document.getElementById("capcutExportResult");
+      if (resBox) {
+        resBox.textContent = `✅ Đã đẩy "${d.draft_name}" vào CapCut (${d.width}×${d.height}, ${d.subtitle_count} câu Sub rời${d.has_dub_track ? " + Track Giọng AI" : ""}) & lưu gói .ZIP trong Kho!`;
+      }
+      await refreshVaultData();
+      await loadCapcutHubStatus();
+    } catch (err) {
+      showAppToast(err.message, true);
+    } finally {
+      if (btnEl) {
+        btnEl.disabled = false;
+        btnEl.textContent = orig;
+      }
+    }
+  }
+
+  async function loadCapcutHubStatus() {
+    try {
+      const r = await fetch("/api/capcut/status");
+      if (!r.ok) return;
+      const d = await r.json();
+      const badge = document.getElementById("capcutVerBadge");
+      badge.textContent = d.capcut_installed ? `v${d.capcut_version || "Mac"}` : "";
+      document.getElementById("capcutEnvSummary").textContent = d.capcut_installed
+        ? `✅ Đã phát hiện CapCut Desktop ${d.capcut_version} tại ${d.capcut_app_path} • Thư mục dự án: ${d.draft_root}`
+        : `ℹ️ Sẵn sàng đóng gói dự án CapCut (.ZIP + JSON) tại ${d.draft_root}`;
+
+      // Populate source jobs & vault videos in CapCut modal
+      const jobSel = document.getElementById("ccSourceJobSelect");
+      const jr = await fetch("/api/jobs");
+      if (jr.ok) {
+        const jobs = (await jr.json()).filter((j) => j.status === "completed");
+        jobSel.innerHTML = `<option value="">-- Chọn bản dịch (kèm Giọng AI + Sub rời) --</option>`;
+        jobs.forEach((j) => {
+          const o = document.createElement("option");
+          o.value = j.job_id;
+          o.textContent = `[${(j.options?.target_lang || "vi").toUpperCase()}] ${j.title}`;
+          jobSel.appendChild(o);
+        });
+      }
+
+      const vSel = document.getElementById("ccSourceVaultSelect");
+      vSel.innerHTML = `<option value="">-- Chọn Video từ Kho Tệp --</option>`;
+      (state.vaultFiles || [])
+        .filter((f) => f.media_type === "video")
+        .forEach((f) => {
+          const o = document.createElement("option");
+          o.value = f.abs_path;
+          o.textContent = f.name;
+          vSel.appendChild(o);
+        });
+
+      const listEl = document.getElementById("capcutDraftsList");
+      const drafts = d.drafts || [];
+      listEl.innerHTML = drafts.length
+        ? ""
+        : `<div class="small-note">Chưa có dự án nào trong CapCut Desktop — hãy bấm "✂️ Đẩy Vào CapCut Desktop Ngay" ở trên để tạo dự án đầu tiên!</div>`;
+      drafts.forEach((dr) => {
+        const row = document.createElement("div");
+        row.className = "history-item";
+        row.style.display = "flex";
+        row.style.justifyContent = "space-between";
+        row.style.alignItems = "center";
+        row.style.gap = "8px";
+        row.innerHTML = `
+          <div>
+            <strong style="font-size:13px;color:#f8fafc;"></strong>
+            <div style="font-size:11.5px;color:#94a3b8;">⏱️ ${dr.duration_sec}s • 💬 ${dr.subtitle_count} khối chữ • 🎞️ ${dr.video_count} video</div>
+          </div>
+          <div style="display:flex;gap:6px;flex-wrap:wrap;">
+            <button type="button" class="btn-ghost-sm cc-ext-srt">📥 Tách Sub .SRT & Nạp Dịch</button>
+          </div>
+        `;
+        row.querySelector("strong").textContent = dr.draft_name;
+        row.querySelector(".cc-ext-srt").addEventListener("click", async (ev) => {
+          const b = ev.currentTarget;
+          b.disabled = true;
+          try {
+            const ir = await fetch("/api/capcut/import-draft", {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ draft_name: dr.draft_name }),
+            });
+            const idata = await ir.json();
+            if (!ir.ok) throw new Error(parseApiError(idata));
+            showAppToast(`✅ Đã tách ${idata.extracted_subtitle_count} câu Sub .SRT từ CapCut vào Kho!`);
+            await refreshVaultData();
+            if (idata.primary_video_path) {
+              document.getElementById("capcutHubModal").classList.add("hidden");
+              sendVideoToTranslator(idata.primary_video_path, dr.draft_name);
+            }
+          } catch (err) {
+            showAppToast(err.message, true);
+          } finally {
+            b.disabled = false;
+          }
+        });
+        listEl.appendChild(row);
+      });
+    } catch (_) {}
+  }
+
+  document.getElementById("openCapcutHubBtn").addEventListener("click", async () => {
+    await loadCapcutHubStatus();
+    document.getElementById("capcutHubModal").classList.remove("hidden");
+  });
+  document.getElementById("closeCapcutHubBtn").addEventListener("click", () => {
+    document.getElementById("capcutHubModal").classList.add("hidden");
+  });
+  document.getElementById("refreshCapcutDraftsBtn").addEventListener("click", loadCapcutHubStatus);
+  document.getElementById("launchCapcutAppBtn").addEventListener("click", async () => {
+    await fetch("/api/capcut/open-app", { method: "POST" });
+    showAppToast("🚀 Đang mở ứng dụng CapCut Desktop...");
+  });
+  document.getElementById("runCapcutExportBtn").addEventListener("click", (ev) => {
+    const jid = document.getElementById("ccSourceJobSelect").value;
+    const vpath = document.getElementById("ccSourceVaultSelect").value;
+    if (!jid && !vpath) return showAppToast("Hãy chọn 1 Tiến trình dịch hoặc 1 Video từ Kho Tệp!", true);
+    quickExportToCapcut(
+      {
+        job_id: jid,
+        video_path: jid ? "" : vpath,
+        draft_title: document.getElementById("ccDraftTitleInput").value.trim(),
+        use_clean_source_video: document.getElementById("ccCleanVideoCheck").checked,
+        open_capcut_after: document.getElementById("ccOpenAfterCheck").checked,
+      },
+      ev.currentTarget
+    );
+  });
 
   boot();
 })();

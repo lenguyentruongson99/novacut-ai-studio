@@ -110,6 +110,23 @@ from .storage_manager import (
     set_output_root,
 )
 from .tts_studio import TTS_DIR, TTSGenerateRequest, tts_manager
+from .ai_hub import (
+    AIAssistantRequest,
+    AIConnectionsConfig,
+    AITestRequest,
+    load_ai_connections,
+    run_ai_creator_assistant,
+    save_ai_connections,
+    test_ai_provider_connection,
+)
+from .capcut_bridge import (
+    CapCutExportRequest,
+    CapCutImportRequest,
+    export_project_to_capcut,
+    extract_from_capcut_draft,
+    list_local_capcut_drafts,
+    open_capcut_app,
+)
 from .telegram_hub import (
     TelegramConfig,
     TelegramSendMediaRequest,
@@ -1581,6 +1598,80 @@ async def api_telegram_send_media(req: TelegramSendMediaRequest):
             button_url=req.button_url,
         )
         return {"ok": True, "message": msg}
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+# ==============================================================================
+# 10. GLOBAL AI HUB (GEMINI • CHATGPT • DEEPSEEK) & 2-WAY CAPCUT DESKTOP BRIDGE
+# ==============================================================================
+@app.get("/api/ai-hub/config")
+async def api_get_ai_hub_config():
+    cfg = load_ai_connections()
+    return {
+        "config": cfg,
+        "status": {
+            "gemini_connected": bool(cfg.gemini_api_key.strip()),
+            "openai_connected": bool(cfg.openai_api_key.strip()),
+            "deepseek_connected": bool(cfg.deepseek_api_key.strip()),
+        },
+    }
+
+
+@app.post("/api/ai-hub/config")
+async def api_save_ai_hub_config(cfg: AIConnectionsConfig):
+    saved = save_ai_connections(cfg)
+    return {
+        "config": saved,
+        "status": {
+            "gemini_connected": bool(saved.gemini_api_key.strip()),
+            "openai_connected": bool(saved.openai_api_key.strip()),
+            "deepseek_connected": bool(saved.deepseek_api_key.strip()),
+        },
+    }
+
+
+@app.post("/api/ai-hub/test")
+async def api_test_ai_hub_provider(req: AITestRequest):
+    try:
+        return await asyncio.to_thread(test_ai_provider_connection, req)
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@app.post("/api/ai-hub/assistant")
+async def api_run_ai_assistant(req: AIAssistantRequest):
+    try:
+        return await asyncio.to_thread(run_ai_creator_assistant, req)
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@app.get("/api/capcut/status")
+async def api_capcut_status():
+    return await asyncio.to_thread(list_local_capcut_drafts)
+
+
+@app.post("/api/capcut/open-app")
+async def api_capcut_open_app():
+    try:
+        return await asyncio.to_thread(open_capcut_app)
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@app.post("/api/capcut/export")
+async def api_capcut_export(req: CapCutExportRequest):
+    try:
+        return await asyncio.to_thread(export_project_to_capcut, req)
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@app.post("/api/capcut/import-draft")
+async def api_capcut_import_draft(req: CapCutImportRequest):
+    try:
+        return await asyncio.to_thread(extract_from_capcut_draft, req.draft_name)
     except Exception as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 

@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>NovaCut AI Studio — Tải 4K • Dịch Đa Ngữ • Giọng Đọc TTS • Edit Logo & Làm Mờ • Tạo Phim AI</title>
-  <link rel="stylesheet" href="/style.css?v=7.3" />
+  <link rel="stylesheet" href="/style.css?v=7.4" />
 </head>
 <body>
   <div class="bg-glow bg-glow-pink"></div>
@@ -16,12 +16,18 @@
         <div class="brand-logo">NC</div>
         <div>
           <h1>NovaCut <span>AI Studio</span></h1>
-          <p>Siêu Trợ Lý Tải 4K/10GB+ • Dịch Đa Ngữ • Giọng Đọc TTS • Edit Logo/Làm Mờ/Nhạc • Tạo Phim Veo 3 & Live 24/7</p>
+          <p>Tải 4K/10GB+ • Dịch & Lồng Tiếng 26 Quốc Gia • Kết Nối Gemini/ChatGPT & CapCut Desktop • Edit Pro & Live 24/7</p>
         </div>
       </div>
 
-      <!-- NÚT QUAY LẠI / TIẾN TỚI KHÔNG GIỚI HẠN & THANH THƯ MỤC LƯU TỆP -->
-      <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;">
+      <!-- NÚT QUAY LẠI / KẾT NỐI GEMINI-CHATGPT / CAPCUT & THANH THƯ MỤC LƯU TỆP -->
+      <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
+        <button type="button" class="btn-hub-pill" id="openAiHubBtn" title="Kết nối Google Gemini, OpenAI ChatGPT, DeepSeek & Trợ lý kịch bản AI">
+          <span class="hub-dot" id="aiHubDot"></span>🤖 Kết nối Gemini / ChatGPT
+        </button>
+        <button type="button" class="btn-hub-pill btn-capcut-pill" id="openCapcutHubBtn" title="Đẩy dự án sang CapCut Desktop hoặc tách Sub .SRT từ CapCut">
+          ✂️ Liên kết CapCut <span id="capcutVerBadge" style="font-size:11px;color:#6ee7b7;"></span>
+        </button>
         <div class="nav-history-bar">
           <button type="button" class="btn-back-nav" id="globalBackBtn" disabled title="Quay lại phần/màn hình trước (hỗ trợ quay lại không giới hạn số lần)">⬅️ Quay lại</button>
           <button type="button" class="btn-back-nav" id="globalFwdBtn" disabled title="Tiến tới phần vừa quay lui">➡️ Tiếp</button>
@@ -213,9 +219,13 @@
         </div>
 
         <div class="section-block multisub-box">
-          <div class="multisub-header">
-            <span class="field-label">🌍 Xuất kèm gói Phụ đề Đa Ngôn Ngữ (.SRT):</span>
-            <button type="button" class="btn-ghost-sm" id="presetGlobalSubsBtn">✨ Việt + Anh + Thái + Tây Ban Nha</button>
+          <div class="multisub-header" style="flex-wrap:wrap;gap:6px;">
+            <span class="field-label">🌍 Xuất kèm gói Phụ đề 26 Ngôn Ngữ Quốc Tế (.SRT):</span>
+            <div style="display:flex;gap:6px;flex-wrap:wrap;">
+              <button type="button" class="btn-ghost-sm" id="presetGlobalSubsBtn">✨ Việt + Anh + Thái + TBN</button>
+              <button type="button" class="btn-ghost-sm" id="presetSeaSubsBtn">🌏 Đông Nam Á (Việt + Thái + Indo + Mã Lai + Khmer + Lào + Phil)</button>
+              <button type="button" class="btn-ghost-sm" id="presetHighCpmSubsBtn">💰 Âu Mỹ & Nhật Hàn (Anh + Nhật + Hàn + Pháp + Đức + Trung)</button>
+            </div>
           </div>
           <div class="lang-chips" id="extraSubChips"></div>
         </div>
@@ -285,9 +295,11 @@
             <div class="form-group">
               <label class="field-label">🌐 Bộ Dịch AI Ngữ Cảnh</label>
               <select id="translationEngineSelect">
-                <option value="free" selected>Neural AI Đa Câu Ngữ Cảnh (Bing + Google GTX Miễn phí)</option>
-                <option value="gemini">Gemini 2.5 Flash / Pro API (Chuẩn biên dịch viên)</option>
-                <option value="openai">OpenAI GPT-4o / DeepSeek API</option>
+                <option value="auto" selected>✨ Tự động Chuẩn Nhất (Ưu tiên Gemini/ChatGPT đã kết nối → Neural Đa Câu)</option>
+                <option value="free">Neural AI Đa Câu Ngữ Cảnh (Bing + Google GTX Miễn phí 26 tiếng)</option>
+                <option value="gemini">Google Gemini 2.5 Flash / Pro API</option>
+                <option value="openai">OpenAI ChatGPT (GPT-4o / GPT-4.1) API</option>
+                <option value="deepseek">DeepSeek V3 / Groq API</option>
               </select>
             </div>
             <div class="form-group" style="grid-column: span 2;">
@@ -352,8 +364,10 @@
           </div>
           <div class="video-wrapper"><video id="resultVideoPlayer" controls playsinline crossorigin="anonymous"></video></div>
           <div class="lang-chips" id="liveSubTrackBar" style="margin-top:10px;"></div>
-          <div class="download-actions">
+          <div class="download-actions" style="flex-wrap:wrap;">
             <a class="btn-download-main" id="downloadVideoLink" href="#" download>⬇️ Tải Video (.MP4)</a>
+            <button type="button" class="btn-capcut-action" id="exportResultToCapcutBtn" title="Tạo thẳng Dự án CapCut Desktop gồm Video + Lồng tiếng AI + Lớp chữ Phụ đề rời chỉnh sửa được ngay trong CapCut!">✂️ Đẩy Thẳng Sang Dự Án CapCut (Sub Rời + Giọng AI)</button>
+            <button type="button" class="btn-ghost" id="openCapcutDirectBtn">🚀 Mở App CapCut</button>
             <button type="button" class="btn-probe" id="saveTranslatedMacBtn">💾 Lưu Về Downloads Máy Mac</button>
             <button type="button" class="btn-ghost" id="revealTranslatedBtn">📂 Mở trong Finder</button>
             <a class="btn-download-sub" id="downloadBiSrtLink" href="#" download>📄 Sub Song ngữ (.SRT)</a>
@@ -429,7 +443,8 @@
           <div class="form-group" style="margin-top:10px;">
             <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:4px;flex-wrap:wrap;gap:6px;">
               <label class="field-label" style="margin:0;">2. Nhập nội dung bạn muốn AI đọc & hiện Sub ngay trong Video (hỗ trợ `[Nữ]:` / `[Nam]:` hoặc nạp file `.TXT`/`.SRT`):</label>
-              <div style="display:flex;gap:6px;">
+              <div style="display:flex;gap:6px;flex-wrap:wrap;">
+                <button type="button" class="btn-ghost-sm" id="narAiWriteScriptBtn" style="color:#6ee7b7;border-color:#34d399;">🤖 Nhờ Gemini / ChatGPT Viết Kịch Bản (26 Thứ Tiếng)</button>
                 <button type="button" class="btn-ghost-sm" id="narSampleReviewBtn">✨ Mẫu Review / Thuyết minh</button>
                 <input type="file" id="narTxtFileInput" accept=".txt,.srt" hidden />
                 <button type="button" class="btn-ghost-sm" id="narLoadTxtBtn">📄 Nạp file .TXT/.SRT</button>
@@ -2164,6 +2179,150 @@
     </div>
   </div>
 
-  <script src="/app.js?v=7.3"></script>
+  <!-- TRUNG TÂM KẾT NỐI AI (GEMINI • CHATGPT • DEEPSEEK) & TRỢ LÝ SÁNG TẠO 26 NGÔN NGỮ -->
+  <div id="aiHubModal" class="app-modal-backdrop hidden">
+    <div class="app-modal-card hub-modal-wide">
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;margin-bottom:10px;">
+        <div>
+          <h3 style="font-size:18px;color:#f8fafc;margin:0;">🤖 Trung Tâm Kết Nối AI — Google Gemini • ChatGPT • DeepSeek</h3>
+          <p style="font-size:12.5px;color:#94a3b8;margin-top:3px;">Lưu khoá API 1 lần trên máy Mac để tự động dịch chuẩn ngữ cảnh rạp phim sang 26 ngôn ngữ, viết kịch bản viral & tối ưu tiêu đề SEO.</p>
+        </div>
+        <button type="button" class="btn-ghost-sm" id="closeAiHubBtn">✖ Đóng</button>
+      </div>
+
+      <div class="form-group" style="margin-bottom:12px;">
+        <label class="field-label">🎯 Bộ não AI ưu tiên mặc định trên toàn bộ công cụ</label>
+        <select id="hubPreferredProviderSelect">
+          <option value="auto">✨ Tự động thông minh (Ưu tiên Gemini → ChatGPT → DeepSeek → Neural Miễn phí)</option>
+          <option value="gemini">💎 Luôn ưu tiên Google Gemini</option>
+          <option value="openai">🧠 Luôn ưu tiên OpenAI ChatGPT</option>
+          <option value="deepseek">🚀 Luôn ưu tiên DeepSeek / Groq</option>
+          <option value="free">🌐 Chỉ dùng Neural AI Đa Câu Miễn Phí (Không tốn API)</option>
+        </select>
+      </div>
+
+      <div class="quick-row-3" style="gap:10px;">
+        <div class="hub-provider-card">
+          <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;">
+            <strong style="font-size:13.5px;color:#38bdf8;">💎 Google Gemini</strong>
+            <button type="button" class="btn-ghost-sm" id="openGeminiKeyUrlBtn" style="font-size:11px;padding:3px 7px;">🔑 Lấy Key Miễn Phí</button>
+          </div>
+          <input type="password" id="hubGeminiKeyInput" placeholder="AIzaSy... (Gemini API Key)" style="margin-bottom:6px;" />
+          <input type="text" id="hubGeminiModelInput" value="gemini-2.5-flash" placeholder="gemini-2.5-flash / gemini-2.5-pro" style="margin-bottom:8px;" />
+          <button type="button" class="btn-ghost-sm" id="testGeminiHubBtn" style="width:100%;">🔍 Kiểm tra kết nối Gemini</button>
+        </div>
+
+        <div class="hub-provider-card">
+          <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;">
+            <strong style="font-size:13.5px;color:#34d399;">🧠 OpenAI ChatGPT</strong>
+            <button type="button" class="btn-ghost-sm" id="openOpenaiKeyUrlBtn" style="font-size:11px;padding:3px 7px;">🔑 Mở trang API Key</button>
+          </div>
+          <input type="password" id="hubOpenaiKeyInput" placeholder="sk-... (ChatGPT / OpenAI Key)" style="margin-bottom:6px;" />
+          <input type="text" id="hubOpenaiModelInput" value="gpt-4o-mini" placeholder="gpt-4o-mini / gpt-4o" style="margin-bottom:6px;" />
+          <input type="text" id="hubOpenaiBaseInput" value="https://api.openai.com/v1" placeholder="https://api.openai.com/v1" style="margin-bottom:8px;" />
+          <button type="button" class="btn-ghost-sm" id="testOpenaiHubBtn" style="width:100%;">🔍 Kiểm tra kết nối ChatGPT</button>
+        </div>
+
+        <div class="hub-provider-card">
+          <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;">
+            <strong style="font-size:13.5px;color:#c084fc;">🚀 DeepSeek / Groq</strong>
+            <span style="font-size:11px;color:#94a3b8;">Tương thích OpenAI</span>
+          </div>
+          <input type="password" id="hubDeepseekKeyInput" placeholder="sk-... (DeepSeek / Groq Key)" style="margin-bottom:6px;" />
+          <input type="text" id="hubDeepseekModelInput" value="deepseek-chat" placeholder="deepseek-chat" style="margin-bottom:6px;" />
+          <input type="text" id="hubDeepseekBaseInput" value="https://api.deepseek.com/v1" placeholder="https://api.deepseek.com/v1" style="margin-bottom:8px;" />
+          <button type="button" class="btn-ghost-sm" id="testDeepseekHubBtn" style="width:100%;">🔍 Kiểm tra DeepSeek</button>
+        </div>
+      </div>
+
+      <div style="display:flex;gap:10px;align-items:center;margin-top:10px;flex-wrap:wrap;">
+        <button type="button" class="btn-primary" id="saveAiHubBtn" style="margin:0;padding:10px 18px;width:auto;">💾 Lưu Cấu Hình Kết Nối AI Trên Máy</button>
+        <div id="aiHubTestResult" style="font-size:12.5px;color:#6ee7b7;"></div>
+      </div>
+
+      <hr style="border:none;border-top:1px solid rgba(148,163,184,0.18);margin:14px 0;" />
+
+      <h4 style="font-size:14.5px;color:#f8fafc;margin-bottom:8px;">✨ Trợ Lý Gemini / ChatGPT Trực Tiếp (Viết Kịch Bản • Chuẩn Hoá Sub • Gợi Ý SEO 26 Ngôn Ngữ)</h4>
+      <div class="quick-row-3" style="margin-bottom:8px;">
+        <div class="form-group">
+          <label class="field-label">Chế độ trợ lý</label>
+          <select id="hubAssistModeSelect">
+            <option value="viral_script">🎬 Viết Kịch Bản Lồng Tiếng Viral Từ Chủ Đề</option>
+            <option value="polish_subtitles">💬 Chuẩn Hoá / Biên Tập Lại Lời Phụ Đề Mượt Hơn</option>
+            <option value="viral_seo">🔥 Viết Tiêu Đề Câu View, Caption & Hashtag</option>
+            <option value="free_chat">💡 Hỏi Đáp Sáng Tạo Tự Do Với Gemini / ChatGPT</option>
+          </select>
+        </div>
+        <div class="form-group">
+          <label class="field-label">Ngôn ngữ đầu ra (26 tiếng)</label>
+          <select id="hubAssistLangSelect"></select>
+        </div>
+        <div class="form-group" style="display:flex;align-items:flex-end;">
+          <button type="button" class="btn-capcut-action" id="runHubAssistBtn" style="width:100%;">🚀 Gửi Cho AI Xử Lý Ngay</button>
+        </div>
+      </div>
+      <textarea id="hubAssistPromptInput" rows="3" placeholder="Nhập ý tưởng video (VD: Top 5 bí ẩn hố đen vũ trụ) hoặc dán đoạn phụ đề cần trau chuốt..."></textarea>
+      <textarea id="hubAssistOutput" rows="4" placeholder="Kết quả từ Gemini / ChatGPT sẽ hiển thị tại đây..." style="margin-top:8px;"></textarea>
+      <div style="display:flex;gap:8px;margin-top:8px;flex-wrap:wrap;">
+        <button type="button" class="btn-ghost-sm" id="copyHubAssistBtn">📋 Copy Kết Quả</button>
+        <button type="button" class="btn-probe" id="sendHubAssistToTtsBtn" style="padding:6px 12px;font-size:12.5px;">🎙️ Đưa Kịch Bản Này Sang Phòng 3 Đọc Vào Video</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- CẦU NỐI 2 CHIỀU NOVACUT ↔ CAPCUT DESKTOP -->
+  <div id="capcutHubModal" class="app-modal-backdrop hidden">
+    <div class="app-modal-card hub-modal-wide">
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;margin-bottom:10px;">
+        <div>
+          <h3 style="font-size:18px;color:#f8fafc;margin:0;">✂️ Cầu Nối Liên Kết 2 Chiều NovaCut ↔ CapCut Desktop</h3>
+          <p id="capcutEnvSummary" style="font-size:12.5px;color:#6ee7b7;margin-top:3px;">Đang kiểm tra CapCut trên máy Mac...</p>
+        </div>
+        <div style="display:flex;gap:8px;">
+          <button type="button" class="btn-probe" id="launchCapcutAppBtn" style="padding:6px 12px;font-size:12.5px;">🚀 Mở Ứng Dụng CapCut</button>
+          <button type="button" class="btn-ghost-sm" id="closeCapcutHubBtn">✖ Đóng</button>
+        </div>
+      </div>
+
+      <div class="hub-provider-card" style="margin-bottom:12px;">
+        <h4 style="font-size:14.5px;color:#38bdf8;margin-bottom:8px;">📤 Chiều 1: Đẩy Video + Giọng Đọc AI + Lớp Phụ Đề Rời Thẳng Vào CapCut Desktop</h4>
+        <p style="font-size:12.5px;color:#cbd5e1;margin-bottom:10px;">Tự động tạo dự án trực tiếp trong thư mục CapCut của máy Mac (gồm Track Video, Track Lồng Tiếng AI và <strong>Track Chữ Phụ Đề rời chỉnh sửa/gắn hiệu ứng chữ nhảy trong CapCut được ngay</strong>) kèm lưu gói `.ZIP` dự phòng!</p>
+        <div class="grid-2-gap">
+          <div class="form-group">
+            <label class="field-label">Chọn từ Tiến trình Đã Dịch & Lồng Tiếng (Khuyên dùng)</label>
+            <select id="ccSourceJobSelect"><option value="">-- Chọn bản dịch (kèm Giọng AI + Sub rời) --</option></select>
+          </div>
+          <div class="form-group">
+            <label class="field-label">Hoặc chọn bất kỳ Video nào từ Kho Tệp</label>
+            <select id="ccSourceVaultSelect"><option value="">-- Chọn Video từ Kho Tệp --</option></select>
+          </div>
+        </div>
+        <div class="quick-row-3" style="margin-top:8px;align-items:end;">
+          <div class="form-group">
+            <label class="field-label">Tên Dự Án hiện trong CapCut</label>
+            <input type="text" id="ccDraftTitleInput" placeholder="VD: Tap01_Review_KhoaHoc" />
+          </div>
+          <div class="form-group checkbox-stack" style="justify-content:center;">
+            <label class="check-item"><input type="checkbox" id="ccCleanVideoCheck" checked /><span>✨ Dùng hình gốc sạch (để chỉnh chữ Sub rời trong CapCut không bị đè 2 lớp)</span></label>
+            <label class="check-item"><input type="checkbox" id="ccOpenAfterCheck" checked /><span>🚀 Tự bật mở CapCut ngay sau khi đẩy xong</span></label>
+          </div>
+          <div class="form-group">
+            <button type="button" class="btn-capcut-action" id="runCapcutExportBtn" style="width:100%;">✂️ Đẩy Vào CapCut Desktop Ngay</button>
+          </div>
+        </div>
+        <div id="capcutExportResult" style="margin-top:8px;font-size:12.5px;color:#6ee7b7;"></div>
+      </div>
+
+      <div class="hub-provider-card">
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
+          <h4 style="font-size:14.5px;color:#fbbf24;margin:0;">📥 Chiều 2: Nhập Ngược Dự Án Từ CapCut Vào NovaCut (Tách Sub .SRT Miễn Phí & Dịch 26 Tiếng)</h4>
+          <button type="button" class="btn-ghost-sm" id="refreshCapcutDraftsBtn">🔄 Quét lại dự án CapCut</button>
+        </div>
+        <div id="capcutDraftsList" style="display:flex;flex-direction:column;gap:8px;max-height:230px;overflow-y:auto;"></div>
+      </div>
+    </div>
+  </div>
+
+  <script src="/app.js?v=7.4"></script>
 </body>
 </html>

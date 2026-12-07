@@ -12,12 +12,15 @@ from deep_translator import GoogleTranslator, MyMemoryTranslator
 import httpx
 import translators as ts
 
+from .ai_hub import resolve_active_llm_credentials
 from .config import TARGET_LANG_MAP
 from .schemas import JobOptions, SegmentItem
 
 
 MYMEMORY_SRC_MAP = {
     "zh": "zh-CN",
+    "zh-TW": "zh-TW",
+    "yue": "zh-HK",
     "auto": "en-US",
     "en": "en-US",
     "ja": "ja-JP",
@@ -28,9 +31,19 @@ MYMEMORY_SRC_MAP = {
     "de": "de-DE",
     "ru": "ru-RU",
     "id": "id-ID",
+    "ms": "ms-MY",
+    "fil": "tl-PH",
+    "km": "km-KH",
+    "lo": "lo-LA",
+    "my": "my-MM",
     "pt": "pt-BR",
     "hi": "hi-IN",
     "ar": "ar-SA",
+    "tr": "tr-TR",
+    "it": "it-IT",
+    "nl": "nl-NL",
+    "pl": "pl-PL",
+    "sv": "sv-SE",
     "vi": "vi-VN",
 }
 
@@ -46,6 +59,28 @@ def _engine_lang_code(engine: str, lang: str, is_source: bool = False) -> str:
         if engine == "sogou":
             return "zh-CHS"
         return "zh"
+    if lang == "zh-TW":
+        if engine in ("google", "gtx"):
+            return "zh-TW"
+        if engine == "bing":
+            return "zh-Hant"
+        if engine == "sogou":
+            return "zh-CHT"
+        return "zh-TW"
+    if lang == "yue":
+        if engine == "bing":
+            return "yue"
+        if engine in ("google", "gtx"):
+            return "zh-TW"
+        if engine == "sogou":
+            return "yue"
+        return "zh-TW"
+    if lang == "fil":
+        if engine in ("google", "gtx"):
+            return "tl"
+        if engine == "bing":
+            return "fil"
+        return "tl"
     return lang
 
 
@@ -189,8 +224,12 @@ def _polish_subtitle_text(
                     t = new_t
                     break
 
+    # Clean stray spaces around full-width CJK punctuation when target is Chinese/Japanese
+    if target_lang in ("zh", "zh-TW", "yue", "ja"):
+        t = re.sub(r"\s*([，。！？；：、])\s*", r"\1", t)
+
     # Capitalize first alphabetic character for Latin/Cyrillic subtitle scripts
-    if target_lang in ("vi", "en", "es", "fr", "de", "ru", "id", "pt") and t:
+    if target_lang in ("vi", "en", "es", "fr", "de", "ru", "id", "ms", "fil", "it", "pt", "tr", "nl", "pl", "sv") and t:
         for i, ch in enumerate(t):
             if ch.isalpha():
                 t = t[:i] + ch.upper() + t[i + 1 :]
@@ -198,20 +237,38 @@ def _polish_subtitle_text(
     return t
 
 
+LANG_REGISTER_NOTES: dict[str, str] = {
+    "vi": "Use natural Vietnamese spoken phrasing and consistent pronouns (mình/các bạn for vlog/review, anh/em or con/sư phụ for drama).",
+    "en": "Use natural, idiomatic native English spoken rhythm suitable for voiceover dubbing (avoid stiff textbook phrasing).",
+    "zh": "Use natural Mainland Mandarin spoken phrasing (地道口语化简体中文), concise for dubbing.",
+    "zh-TW": "Use authentic Taiwan Traditional Mandarin vocabulary and characters (台灣繁體中文口語).",
+    "yue": "Use authentic spoken Hong Kong Cantonese vocabulary and particles (地道香港粵語口語).",
+    "ja": "Use natural spoken Japanese matching speaker tone (自然な日本語の話し言葉, consistent です/ます or casual anime/drama register).",
+    "ko": "Use natural spoken Korean with consistent speech level (자연스러운 한국어 구어체, 해요체/반말 matching context).",
+    "th": "Use natural spoken Thai rhythm suitable for voiceover (ภาษาไทยธรรมชาติสำหรับพากย์เสียง).",
+    "km": "Use natural spoken Cambodian Khmer phrasing (ភាសាខ្មែរធម្មជាតិ).",
+    "lo": "Use natural spoken Lao phrasing (ພາສາລາວທຳມະຊາດ).",
+    "id": "Use natural conversational Bahasa Indonesia suitable for social media & dubbing.",
+    "ms": "Use natural conversational Bahasa Melayu (Malaysia) suitable for voiceover.",
+    "fil": "Use natural conversational Filipino / Tagalog suitable for voiceover.",
+}
+
+
 def _build_system_prompt(target_lang: str, custom_glossary: str = "") -> str:
     t_info = TARGET_LANG_MAP.get(target_lang, TARGET_LANG_MAP["vi"])
     lang_label = t_info["native_name"]
+    reg_note = LANG_REGISTER_NOTES.get(target_lang, f"Use natural, native spoken {lang_label} phrasing.")
     glossary_note = (
         f"\nMandatory glossary / pronoun rules from user: {custom_glossary.strip()}"
         if (custom_glossary or "").strip()
         else ""
     )
-    return f"""You are a master cinema subtitle translator and voiceover script localization director.
+    return f"""You are a master cinema subtitle translator and voiceover localization director.
 Translate all subtitle lines with 100% contextual accuracy into natural, idiomatic {lang_label} (code: {target_lang}).
 Mandatory rules:
 1. Translate the MEANING in full context across consecutive lines — NEVER translate stiffly word-by-word.
-2. Keep pronouns (e.g. anh/em, tôi/bạn, chúng ta, mình/các bạn) consistent across the entire conversation.
-3. Keep each line concise and natural for spoken dubbing and crisp on-screen subtitles so timing matches the speaker.
+2. {reg_note}
+3. Keep each line concise and rhythmic so AI voiceover dubbing matches the speaker's timing naturally.
 4. Accurately localize idioms, technical/science terms, anime/gaming/film nuances.{glossary_note}
 5. Preserve exact item count and `id` values. Return ONLY valid JSON: [{{"id": 1, "tr": "..."}}, ...]"""
 
@@ -460,42 +517,44 @@ def _translate_texts_llm(
     texts: list[str],
     target_lang: str,
     options: JobOptions,
+    creds: dict,
     source_lang: str = "auto",
     progress_cb: Optional[Callable[[int, str], None]] = None,
     lang_label: str = "",
     glossary_pairs: Optional[list[tuple[str, str]]] = None,
 ) -> list[str]:
-    api_key = (options.api_key or "").strip()
-    if not api_key:
-        raise ValueError(f"Bạn đã chọn {options.translation_engine.upper()} API nhưng chưa nhập API Key.")
-
+    api_key = creds["api_key"]
+    engine_type = creds["engine"]
     gpairs = glossary_pairs or []
+    enriched = _build_glossary_candidates(gpairs, target_lang, source_lang)
     sys_prompt = _build_system_prompt(target_lang, options.custom_glossary)
     results: list[str] = [""] * len(texts)
     batch_size = 32
     total = max(1, len(texts))
     prev_context_tail: list[str] = []
+    overview_sample = " | ".join(texts[:6])[:420]
 
-    with httpx.Client(timeout=65.0) as client:
+    with httpx.Client(timeout=75.0) as client:
         for start_idx in range(0, len(texts), batch_size):
             batch = texts[start_idx : start_idx + batch_size]
             payload_items = [{"id": i + 1, "text": txt} for i, txt in enumerate(batch)]
             ctx_block = (
                 "Previous translated lines (for pronoun & story continuity only, do NOT include in output):\n"
-                + "\n".join(prev_context_tail[-4:])
+                + "\n".join(prev_context_tail[-5:])
                 + "\n\n"
                 if prev_context_tail
                 else ""
             )
             user_prompt = (
+                f"Video opening context: {overview_sample}\n"
                 f"Style: {options.translation_style}\n"
                 f"Target language: {lang_label or target_lang}\n"
                 f"{ctx_block}"
                 f"Items to translate:\n{json.dumps(payload_items, ensure_ascii=False)}"
             )
 
-            if options.translation_engine == "gemini":
-                model = (options.api_model or "gemini-2.5-flash").strip()
+            if engine_type == "gemini":
+                model = (creds.get("model") or "gemini-2.5-flash").strip()
                 url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
                 resp = client.post(
                     url,
@@ -519,8 +578,8 @@ def _translate_texts_llm(
                     .get("text", "[]")
                 )
             else:
-                base_url = (options.api_base_url or "https://api.openai.com/v1").strip().rstrip("/")
-                model = (options.api_model or "gpt-4o-mini").strip()
+                base_url = (creds.get("base_url") or "https://api.openai.com/v1").strip().rstrip("/")
+                model = (creds.get("model") or "gpt-4o-mini").strip()
                 resp = client.post(
                     f"{base_url}/chat/completions",
                     headers={"Authorization": f"Bearer {api_key}", "Content-Type": "application/json"},
@@ -534,7 +593,7 @@ def _translate_texts_llm(
                     },
                 )
                 if resp.status_code != 200:
-                    raise RuntimeError(f"Lỗi OpenAI API ({resp.status_code}): {resp.text[:300]}")
+                    raise RuntimeError(f"Lỗi ChatGPT/OpenAI API ({resp.status_code}): {resp.text[:300]}")
                 text_out = resp.json()["choices"][0]["message"]["content"]
 
             arr = _extract_json_array(text_out)
@@ -547,16 +606,51 @@ def _translate_texts_llm(
             prev_context_tail = []
             for offset, orig_txt in enumerate(batch):
                 raw_tr = tr_map.get(offset + 1) or _translate_single_free(orig_txt, target_lang, source_lang)
-                polished = _polish_subtitle_text(raw_tr, target_lang, gpairs)
+                polished = _polish_subtitle_text(
+                    raw_tr,
+                    target_lang,
+                    gpairs,
+                    orig_line=orig_txt,
+                    enriched_glossary=enriched,
+                )
                 results[start_idx + offset] = polished
                 prev_context_tail.append(f"{orig_txt} => {polished}")
 
             if progress_cb:
                 done = min(total, start_idx + len(batch))
                 pct = int(done * 100 / total)
-                progress_cb(pct, f"AI đang dịch chuẩn ngữ cảnh sang {lang_label or target_lang} ({done}/{total} câu)...")
+                progress_cb(pct, f"{creds.get('label', 'AI')} đang dịch chuẩn ngữ cảnh sang {lang_label or target_lang} ({done}/{total} câu)...")
 
     return results
+
+
+def _run_best_engine_for_lang(
+    orig_texts: list[str],
+    target_lang: str,
+    options: JobOptions,
+    src_lang: str,
+    progress_cb: Optional[Callable[[int, str], None]],
+    lang_label: str,
+    gpairs: list[tuple[str, str]],
+) -> list[str]:
+    creds = resolve_active_llm_credentials(
+        options.translation_engine,
+        inline_api_key=options.api_key,
+        inline_model=options.api_model,
+        inline_base_url=options.api_base_url,
+    )
+    if options.translation_engine in ("gemini", "openai", "deepseek") and creds is None:
+        raise ValueError(
+            f"Bạn đã chọn bộ dịch {options.translation_engine.upper()} nhưng chưa dán API Key (hãy bấm nút '🤖 Kết nối Gemini / ChatGPT' trên thanh đầu trang hoặc nhập API Key)."
+        )
+    if creds is not None:
+        try:
+            return _translate_texts_llm(orig_texts, target_lang, options, creds, src_lang, progress_cb, lang_label, gpairs)
+        except Exception:
+            if options.translation_engine in ("gemini", "openai", "deepseek"):
+                raise
+            # In "auto" mode, fall back seamlessly to Neural Multi-Line Context Engine
+    return _translate_texts_free(orig_texts, target_lang, src_lang, progress_cb, lang_label, gpairs)
 
 
 def translate_segments(
@@ -576,10 +670,7 @@ def translate_segments(
     primary_lang = options.target_lang or "vi"
     primary_label = TARGET_LANG_MAP.get(primary_lang, TARGET_LANG_MAP["vi"])["name"]
 
-    if options.translation_engine in ("gemini", "openai"):
-        primary_trs = _translate_texts_llm(orig_texts, primary_lang, options, src_lang, progress_cb, primary_label, gpairs)
-    else:
-        primary_trs = _translate_texts_free(orig_texts, primary_lang, src_lang, progress_cb, primary_label, gpairs)
+    primary_trs = _run_best_engine_for_lang(orig_texts, primary_lang, options, src_lang, progress_cb, primary_label, gpairs)
 
     for seg, tr in zip(segments, primary_trs):
         seg.vi_text = tr
@@ -591,10 +682,7 @@ def translate_segments(
     ]
     for extra_lg in extra_langs:
         extra_label = TARGET_LANG_MAP[extra_lg]["name"]
-        if options.translation_engine in ("gemini", "openai"):
-            extra_trs = _translate_texts_llm(orig_texts, extra_lg, options, src_lang, progress_cb, extra_label, gpairs)
-        else:
-            extra_trs = _translate_texts_free(orig_texts, extra_lg, src_lang, progress_cb, extra_label, gpairs)
+        extra_trs = _run_best_engine_for_lang(orig_texts, extra_lg, options, src_lang, progress_cb, extra_label, gpairs)
         for seg, tr in zip(segments, extra_trs):
             seg.extra_translations[extra_lg] = tr
 

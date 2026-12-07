@@ -22,3 +22,5 @@ noisereduce>=3.0.2
 auto-editor>=26.0.0
 onnxruntime>=1.19.0
 rembg>=2.0.59
+pycapcut>=0.0.4
+pymediainfo>=7.0.1
