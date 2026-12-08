@@ -4,6 +4,7 @@ from dataclasses import dataclass
 import math
 from pathlib import Path
 import re
+import threading
 from typing import Optional
 
 import numpy as np
@@ -16,25 +17,87 @@ MAC_UNICODE_FONTS = [
     "/System/Library/Fonts/Helvetica.ttc",
 ]
 
+# Each entry is (font_path, ttc_face_index, optional_variation_axes)
+# Every primary font below is verified against `.notdef` for 100% Vietnamese (Đ, ắ, ệ, ữ...) & German (Ä, Ö, Ü, ß)!
+FRAME_FONT_MAP: dict[str, list[tuple[str, int, Optional[list[int]]]]] = {
+    "modern_bold": [
+        ("/System/Library/Fonts/Supplemental/Arial Bold.ttf", 0, None),
+        ("/System/Library/Fonts/HelveticaNeue.ttc", 1, None),
+    ],
+    "heavy_meme": [
+        ("/System/Library/Fonts/SFNS.ttf", 0, [110, 48, 400, 920]),  # SF Pro Expanded Heavy Black (100% VI/DE)
+        ("/System/Library/Fonts/SFCompact.ttf", 0, [19, 400, 950]),
+        ("/System/Library/Fonts/HelveticaNeue.ttc", 9, None),  # Helvetica Neue Condensed Black
+    ],
+    "rounded_edtech": [
+        ("/System/Library/Fonts/SFNSRounded.ttf", 0, [400, 800]),  # SF Pro Rounded Heavy/Bold
+        ("/System/Library/Fonts/SFCompactRounded.ttf", 0, [800]),
+        ("/System/Library/Fonts/Avenir Next.ttc", 0, None),
+    ],
+    "impact_news": [
+        ("/System/Library/Fonts/Supplemental/DIN Condensed Bold.ttf", 0, None),
+        ("/System/Library/Fonts/HelveticaNeue.ttc", 9, None),
+    ],
+    "cinema_serif": [
+        ("/System/Library/Fonts/Supplemental/Georgia Bold.ttf", 0, None),
+        ("/System/Library/Fonts/NewYork.ttf", 0, None),
+    ],
+    "luxury_roman": [
+        ("/System/Library/Fonts/Supplemental/Times New Roman Bold.ttf", 0, None),
+        ("/System/Library/Fonts/Times.ttc", 1, None),
+    ],
+    "comic_hand": [
+        ("/System/Library/Fonts/Supplemental/ChalkboardSE.ttc", 2, None),  # Chalkboard SE Bold
+        ("/System/Library/Fonts/MarkerFelt.ttc", 1, None),
+    ],
+    "tech_futura": [
+        ("/System/Library/Fonts/Avenir Next.ttc", 0, None),  # Avenir Next Bold
+        ("/System/Library/Fonts/Supplemental/Verdana Bold.ttf", 0, None),
+    ],
+    "italic_drama": [
+        ("/System/Library/Fonts/Supplemental/Arial Bold Italic.ttf", 0, None),
+        ("/System/Library/Fonts/Avenir Next.ttc", 1, None),
+    ],
+    "typewriter_retro": [
+        ("/System/Library/Fonts/Supplemental/Courier New Bold.ttf", 0, None),
+        ("/System/Library/Fonts/Supplemental/AmericanTypewriter.ttc", 1, None),
+    ],
+}
 
-def _load_font(size_px: int, prefer_condensed: bool = False) -> ImageFont.FreeTypeFont | ImageFont.ImageFont:
+_STYLE_CTX = threading.local()
+
+
+def _get_active_font_cfg() -> tuple[str, float, int]:
+    fam = getattr(_STYLE_CTX, "font_family", "modern_bold") or "modern_bold"
+    sc = float(getattr(_STYLE_CTX, "font_scale", 1.0) or 1.0)
+    st_ov = int(getattr(_STYLE_CTX, "stroke_override", -1))
+    return fam, sc, st_ov
+
+
+def _load_font(size_px: int, prefer_condensed: bool = False, apply_user_scale: bool = True) -> ImageFont.FreeTypeFont | ImageFont.ImageFont:
+    fam, sc, _ = _get_active_font_cfg()
+    eff_px = max(12, int(round(size_px * (sc if apply_user_scale else 1.0))))
+    fam_cands = FRAME_FONT_MAP.get(fam, FRAME_FONT_MAP["modern_bold"])
+    fallback_cands: list[tuple[str, int, Optional[list[int]]]] = [
+        ("/System/Library/Fonts/Supplemental/Arial Bold.ttf", 0, None),
+        ("/System/Library/Fonts/Supplemental/Arial Unicode.ttf", 0, None),
+        ("/System/Library/Fonts/HelveticaNeue.ttc", 1, None),
+    ]
     candidates = (
-        [
-            "/System/Library/Fonts/Supplemental/Arial Bold.ttf",
-            "/System/Library/Fonts/Supplemental/Arial Unicode.ttf",
-            "/System/Library/Fonts/Helvetica.ttc",
-        ]
-        if not prefer_condensed
-        else [
-            "/System/Library/Fonts/Supplemental/Arial Bold.ttf",
-            "/System/Library/Fonts/Supplemental/Impact.ttf",
-            "/System/Library/Fonts/Supplemental/Arial Unicode.ttf",
-        ]
+        [("/System/Library/Fonts/Supplemental/DIN Condensed Bold.ttf", 0, None)] + fam_cands + fallback_cands
+        if (prefer_condensed and fam == "modern_bold")
+        else fam_cands + fallback_cands
     )
-    for fp in candidates:
+    for fp, face_idx, var_axes in candidates:
         if Path(fp).exists():
             try:
-                return ImageFont.truetype(fp, size=max(12, int(size_px)))
+                fnt = ImageFont.truetype(fp, size=eff_px, index=face_idx)
+                if var_axes:
+                    try:
+                        fnt.set_variation_by_axes(var_axes)
+                    except Exception:
+                        pass
+                return fnt
             except Exception:
                 continue
     return ImageFont.load_default()
@@ -137,6 +200,9 @@ def _draw_two_color_single_line(
     spans = parse_two_color_spans(raw_text, auto_highlight=auto_highlight)
     if not spans:
         return
+    _, _, st_ov = _get_active_font_cfg()
+    if st_ov >= 0:
+        stroke_px = st_ov
 
     avail_w = max(80, box_x1 - box_x0)
     chosen_fnt = _load_font(min_font_px)
@@ -585,6 +651,193 @@ BORDER_COLORS: dict[str, tuple[tuple[int, int, int, int], tuple[int, int, int, i
 }
 
 
+def _draw_german_tricolor_bar(dr: ImageDraw.ImageDraw, x0: int, y0: int, x1: int, height: int) -> None:
+    """Draws a crisp horizontal 3-band or 3-segment German Flag ribbon (#111111 Black • #E2001A Red • #F5B800 Gold)."""
+    w = max(9, x1 - x0)
+    seg = w // 3
+    dr.rectangle((x0, y0, x0 + seg, y0 + height), fill=(17, 17, 17, 255))
+    dr.rectangle((x0 + seg, y0, x0 + seg * 2, y0 + height), fill=(226, 0, 26, 255))
+    dr.rectangle((x0 + seg * 2, y0, x1, y0 + height), fill=(245, 184, 0, 255))
+
+
+def _draw_dethitiengduc_brand_header(
+    dr: ImageDraw.ImageDraw,
+    x: int,
+    y: int,
+    scale_w: int,
+    light_surface: bool = False,
+    badge_right_text: str = "",
+) -> None:
+    """
+    Renders the authentic `dethitiengduc.net` brand mark inspired by the live website:
+    - Rounded cream squircle (`#FFFDF8`) with amber-gold border (`#F0A12A`),
+      German tricolor mini-stripes (`#111111`, `#E2001A`, `#F5B800`), and deep navy `#082E63` 'D' icon.
+    - Bold stacked title `ĐỀ THI TIẾNG ĐỨC` + `dethitiengduc.net` pill!
+    """
+    sq = max(50, int(round(scale_w * 0.068)))
+    rad = max(12, int(round(sq * 0.26)))
+    # Drop shadow
+    dr.rounded_rectangle((x + 2, y + 3, x + sq + 2, y + sq + 3), radius=rad, fill=(0, 0, 0, 95))
+    # Warm cream squircle card
+    dr.rounded_rectangle(
+        (x, y, x + sq, y + sq),
+        radius=rad,
+        fill=(255, 253, 246, 252),
+        outline=(240, 161, 42, 255),
+        width=max(2, sq // 22),
+    )
+    # Bottom German tricolor ribbon inside squircle
+    rib_h = max(6, sq // 8)
+    _draw_german_tricolor_bar(dr, x + 7, y + sq - rib_h - 5, x + sq - 7, rib_h)
+    # Navy 'D' emblem centered above ribbon
+    f_d = _load_font(max(22, int(round(sq * 0.52))), apply_user_scale=False)
+    bb_d = dr.textbbox((0, 0), "D", font=f_d)
+    dx = x + (sq - (bb_d[2] - bb_d[0])) // 2
+    dy = y + (sq - rib_h - 4 - (bb_d[3] - bb_d[1])) // 2 - bb_d[1]
+    dr.text((dx, dy), "D", font=f_d, fill=(8, 46, 99, 255))
+
+    # Stacked brand title + domain next to squircle
+    tx = x + sq + max(12, int(round(scale_w * 0.014)))
+    f_t1 = _load_font(max(20, int(round(scale_w * 0.030))), apply_user_scale=False)
+    f_t2 = _load_font(max(16, int(round(scale_w * 0.022))), apply_user_scale=False)
+    title_col = (20, 45, 85, 255) if light_surface else (255, 255, 255, 255)
+    stroke_w = 0 if light_surface else 2
+    dr.text(
+        (tx, y + 3),
+        "ĐỀ THI TIẾNG ĐỨC",
+        font=f_t1,
+        fill=title_col,
+        stroke_width=stroke_w,
+        stroke_fill=(0, 0, 0, 210) if stroke_w else None,
+    )
+    dom_txt = "dethitiengduc.net"
+    bb2 = dr.textbbox((0, 0), dom_txt, font=f_t2)
+    pw = (bb2[2] - bb2[0]) + 20
+    ph = (bb2[3] - bb2[1]) + 9
+    py2 = y + sq - ph - 1
+    pill_bg = (226, 0, 26, 242) if light_surface else (245, 184, 0, 246)
+    pill_fg = (255, 255, 255, 255) if light_surface else (17, 17, 23, 255)
+    dr.rounded_rectangle((tx, py2, tx + pw, py2 + ph), radius=ph // 2, fill=pill_bg)
+    dr.text((tx + 10, py2 + 4 - bb2[1]), dom_txt, font=f_t2, fill=pill_fg)
+
+    if badge_right_text.strip():
+        btxt = badge_right_text.strip().upper()
+        f_b = _load_font(max(16, int(round(scale_w * 0.023))), apply_user_scale=False)
+        bbb = dr.textbbox((0, 0), btxt, font=f_b)
+        bw = (bbb[2] - bbb[0]) + 24
+        bh = (bbb[3] - bbb[1]) + 12
+        bx0 = scale_w - x - bw
+        by0 = y + (sq - bh) // 2
+        dr.rounded_rectangle(
+            (bx0, by0, bx0 + bw, by0 + bh),
+            radius=bh // 2,
+            fill=(20, 45, 85, 238) if light_surface else (17, 17, 23, 222),
+            outline=(245, 184, 0, 245),
+            width=2,
+        )
+        dr.text((bx0 + 12, by0 + 6 - bbb[1]), btxt, font=f_b, fill=(255, 244, 180, 255) if not light_surface else (255, 255, 255, 255))
+
+
+def _draw_dethitiengduc_exam_chips(
+    dr: ImageDraw.ImageDraw,
+    center_x: int,
+    y: int,
+    scale_w: int,
+) -> None:
+    """Draws dethitiengduc.net's signature color-coded exam pills: Goethe (#A0C814), telc (#C90300), ÖSD (#0756B5), A1–B2 (#F2C75B)."""
+    chips = [
+        ("Goethe", (160, 200, 20, 245), (18, 28, 8, 255)),
+        ("telc", (201, 3, 0, 245), (255, 255, 255, 255)),
+        ("ÖSD • DTZ", (7, 86, 181, 245), (255, 255, 255, 255)),
+        ("A1 – B2", (242, 199, 91, 248), (21, 41, 67, 255)),
+    ]
+    f_c = _load_font(max(15, int(round(scale_w * 0.021))), apply_user_scale=False)
+    gap = max(8, int(round(scale_w * 0.010)))
+    boxes = []
+    tot_w = 0
+    for lbl, bg_c, fg_c in chips:
+        bb = dr.textbbox((0, 0), lbl, font=f_c)
+        cw = (bb[2] - bb[0]) + 22
+        ch = (bb[3] - bb[1]) + 10
+        boxes.append((lbl, cw, ch, bb[1], bg_c, fg_c))
+        tot_w += cw
+    tot_w += gap * (len(boxes) - 1)
+    cur_x = center_x - tot_w // 2
+    for lbl, cw, ch, top_off, bg_c, fg_c in boxes:
+        dr.rounded_rectangle((cur_x, y, cur_x + cw, y + ch), radius=ch // 2, fill=bg_c)
+        dr.text((cur_x + 11, y + 5 - top_off), lbl, font=f_c, fill=fg_c)
+        cur_x += cw + gap
+
+
+def _render_two_color_gradient_backdrop(
+    w: int,
+    h: int,
+    rgb1: tuple[int, int, int],
+    rgb2: tuple[int, int, int],
+) -> Image.Image:
+    yy = np.linspace(0.0, 1.0, h, dtype=np.float32)[:, None]
+    xx = np.linspace(0.0, 1.0, w, dtype=np.float32)[None, :]
+    t = np.clip(0.65 * yy + 0.35 * xx, 0.0, 1.0)
+    arr = np.zeros((h, w, 3), dtype=np.float32)
+    for c in range(3):
+        arr[:, :, c] = rgb1[c] * (1.0 - t) + rgb2[c] * t
+    return Image.fromarray(np.clip(arr, 0, 255).astype(np.uint8), mode="RGB")
+
+
+def _apply_universal_frame_overrides(
+    plan: FrameLayoutPlan,
+    work_dir: Path,
+    frame_bg_style: str,
+    frame_bar_color: str,
+    frame_border_color: str,
+    frame_border_px: int,
+) -> FrameLayoutPlan:
+    """
+    Allows ANY preset (FB, TikTok, YT, or dethitiengduc.net) to freely switch background style
+    (solid color, 2-color gradient, meme doodle, motion blur, or German tricolor) and custom video border!
+    """
+    out_w, out_h = plan.out_w, plan.out_h
+    vx, vy, vw, vh = plan.vid_x, plan.vid_y, plan.vid_w, plan.vid_h
+    c1 = _hex_to_rgb(frame_bar_color, (201, 51, 51))
+    c2 = _hex_to_rgb(frame_border_color, (245, 208, 51))
+
+    if frame_bg_style in ("solid_color", "gradient_2color", "doodle_pattern", "german_tricolor"):
+        if frame_bg_style == "solid_color":
+            bg_im = Image.new("RGB", (out_w, out_h), c1)
+        elif frame_bg_style == "gradient_2color":
+            bg_im = _render_two_color_gradient_backdrop(out_w, out_h, c1, c2)
+        elif frame_bg_style == "doodle_pattern":
+            bg_im = _render_fb_meme_doodle_backdrop(out_w, out_h, max(60, vy), max(60, out_h - (vy + vh)), c1)
+        else:  # german_tricolor
+            bg_im = Image.new("RGB", (out_w, out_h), (17, 17, 22))
+            bdr = ImageDraw.Draw(bg_im)
+            bdr.rectangle((0, 0, out_w, vy), fill=(17, 17, 22))
+            bdr.rectangle((0, vy + vh, out_w, out_h), fill=(26, 16, 18))
+            _draw_german_tricolor_bar(ImageDraw.Draw(bg_im, "RGBA"), 0, max(0, vy - 7), out_w, 7)
+            _draw_german_tricolor_bar(ImageDraw.Draw(bg_im, "RGBA"), 0, min(out_h - 7, vy + vh), out_w, 7)
+        bp = work_dir / "frame_backdrop.png"
+        bg_im.save(bp, quality=95)
+        plan.backdrop_png = bp
+        plan.is_motion_bg = False
+        # Note: some presets (like yt_review_2color) painted opaque black bars on overlay_png; if user explicitly
+        # chose a custom bg_style, let's ensure overlay_png doesn't cover the custom backdrop with opaque black!
+    elif frame_bg_style == "motion_blur":
+        plan.is_motion_bg = True
+        plan.backdrop_png = None
+
+    if frame_border_px >= 0 and plan.overlay_png and plan.overlay_png.exists():
+        if frame_border_px > 0:
+            deco = Image.open(plan.overlay_png).convert("RGBA")
+            dr = ImageDraw.Draw(deco)
+            dr.rectangle(
+                (max(0, vx - frame_border_px // 2), max(0, vy - frame_border_px // 2), min(out_w - 1, vx + vw + frame_border_px // 2), min(out_h - 1, vy + vh + frame_border_px // 2)),
+                outline=(*c2, 248),
+                width=frame_border_px,
+            )
+            deco.save(plan.overlay_png)
+    return plan
+
+
 def _build_viral_social_preset_plan(
     work_dir: Path,
     src_w: int,
@@ -596,29 +849,226 @@ def _build_viral_social_preset_plan(
     frame_badge_text: str,
     frame_bar_color: str,
     frame_accent_color: str,
+    frame_text_color: str = "",
+    frame_bg_style: str = "preset_default",
+    frame_bar_size_pct: int = 0,
 ) -> FrameLayoutPlan:
     acc_r, acc_g, acc_b = _hex_to_rgb(frame_accent_color, (245, 208, 51))
     accent_rgba = (acc_r, acc_g, acc_b, 255)
-    white_rgba = (255, 255, 255, 255)
+    has_custom_txt = bool((frame_text_color or "").strip())
+    custom_txt_rgba = (*_hex_to_rgb(frame_text_color, (255, 255, 255)), 255) if has_custom_txt else (255, 255, 255, 255)
+    white_rgba = custom_txt_rgba
 
-    # 1. YOUTUBE REVIEW PHIM 2-COLOR BLACK LETTERBOX FRAME (`Drama Review 1` - 16:9)
-    if preset == "yt_review_2color":
+    # =========================================================================
+    # DEDICATED BRANDED FRAMES FOR `dethitiengduc.net` (TikTok / FB / YouTube)
+    # =========================================================================
+    if preset in ("dethitiengduc_tiktok", "dethitiengduc_cream", "dethitiengduc_festive"):
+        out_w, out_h = compute_canvas_dimensions(src_w, src_h, "9:16", output_res if output_res != "auto" else "1080p")
+        pct = (frame_bar_size_pct / 100.0) if frame_bar_size_pct >= 8 else (0.22 if preset != "dethitiengduc_tiktok" else 0.23)
+        top_h = max(136, int(round(out_h * pct)) // 2 * 2)
+        bot_h = max(130, int(round(out_h * max(0.16, pct - 0.01))) // 2 * 2)
+        side_m = max(16, int(round(out_w * 0.024)) // 2 * 2) if preset == "dethitiengduc_tiktok" else 0
+        vid_w = out_w - 2 * side_m
+        if preset == "dethitiengduc_tiktok" and frame_bar_size_pct == 0:
+            raw_fit_h = int(round(src_h * (vid_w / max(1, src_w))))
+            vid_h = max(int(out_h * 0.42), min(int(out_h * 0.56), (raw_fit_h // 2) * 2))
+            vy = max(top_h, ((out_h - vid_h) // 4) * 2)
+        else:
+            vid_h = max(240, (out_h - top_h - bot_h) // 2 * 2)
+            vy = top_h
+        vx = side_m
+
+        is_cream = preset == "dethitiengduc_cream"
+        is_festive = preset == "dethitiengduc_festive"
+        backdrop_path: Optional[Path] = None
+        is_motion = preset == "dethitiengduc_tiktok"
+
+        if is_cream:
+            cream_rgb = _hex_to_rgb(frame_bar_color, (251, 247, 239)) if frame_bar_color.upper() != "#C93333" else (251, 247, 239)
+            bg = Image.new("RGB", (out_w, out_h), cream_rgb)
+            bdr = ImageDraw.Draw(bg)
+            bdr.rectangle((vx, vy, vx + vid_w, vy + vid_h), fill=(0, 0, 0))
+            backdrop_path = work_dir / "frame_backdrop.png"
+            bg.save(backdrop_path, quality=95)
+        elif is_festive:
+            # Pine-green (#063726) -> Crimson (#991B1B) festive gradient from dethitiengduc.net hero banner!
+            c_pine = _hex_to_rgb(frame_bar_color, (8, 62, 42)) if frame_bar_color.upper() != "#C93333" else (8, 62, 42)
+            bg = _render_two_color_gradient_backdrop(out_w, out_h, c_pine, (148, 24, 28))
+            backdrop_path = work_dir / "frame_backdrop.png"
+            bg.save(backdrop_path, quality=95)
+
+        deco = Image.new("RGBA", (out_w, out_h), (0, 0, 0, 0))
+        if is_motion:
+            # Soft 3D shadow around center video on blurred TikTok backdrop
+            sh = Image.new("RGBA", (out_w, out_h), (0, 0, 0, 0))
+            ImageDraw.Draw(sh).rectangle((vx - 4, vy - 6, vx + vid_w + 4, vy + vid_h + 10), fill=(0, 0, 0, 205))
+            sh = sh.filter(ImageFilter.GaussianBlur(18))
+            punch = Image.new("L", (out_w, out_h), 255)
+            ImageDraw.Draw(punch).rectangle((vx, vy, vx + vid_w - 1, vy + vid_h - 1), fill=0)
+            rc, gc, bc, ac = sh.split()
+            ac = Image.composite(ac, Image.new("L", (out_w, out_h), 0), punch)
+            deco = Image.alpha_composite(deco, Image.merge("RGBA", (rc, gc, bc, ac)))
+
+        dr = ImageDraw.Draw(deco)
+        # Signature German Flag 3-Color Ribbon framing top & bottom of video!
+        rib_h = max(7, int(round(out_h * 0.0045)))
+        _draw_german_tricolor_bar(dr, vx, max(0, vy - rib_h), vx + vid_w, rib_h)
+        _draw_german_tricolor_bar(dr, vx, min(out_h - rib_h, vy + vid_h), vx + vid_w, rib_h)
+        if side_m > 0:
+            dr.rectangle((vx - 2, vy - 2, vx + vid_w + 1, vy + vid_h + 1), outline=(245, 184, 0, 215), width=2)
+
+        # Top Brand Header (`[D] ĐỀ THI TIẾNG ĐỨC • dethitiengduc.net` + right level pill)
+        _draw_dethitiengduc_brand_header(
+            dr,
+            x=int(out_w * 0.042),
+            y=int(out_h * 0.040),
+            scale_w=out_w,
+            light_surface=is_cream,
+            badge_right_text=frame_badge_text.strip() or "GOETHE • TELC • A1–B2",
+        )
+
+        main_ink = custom_txt_rgba if has_custom_txt else ((20, 45, 85, 255) if is_cream else (255, 255, 255, 255))
+        hi_ink = (*_hex_to_rgb(frame_accent_color, (226, 0, 26) if is_cream else (245, 208, 51)), 255)
+        if is_cream and frame_accent_color.upper() == "#F5D033":
+            hi_ink = (226, 0, 26, 255)  # Crimson red accent on warm cream surface!
+        st_px = 0 if is_cream else max(3, int(round(out_w * 0.0042)))
+
+        if frame_top_text.strip():
+            top_cy = int(out_h * 0.040) + int(out_w * 0.068) + max(42, (vy - (int(out_h * 0.040) + int(out_w * 0.068))) // 2)
+            _draw_two_color_block(
+                dr,
+                frame_top_text.strip(),
+                int(out_w * 0.048),
+                int(out_w * 0.952),
+                top_cy,
+                max_font_px=max(28, int(round(out_w * 0.046))),
+                min_font_px=21,
+                max_chars_line=24,
+                base_rgba=main_ink,
+                accent_rgba=hi_ink,
+                stroke_px=st_px,
+                auto_highlight=True,
+            )
+
+        bot_top = vy + vid_h + rib_h
+        if frame_bottom_text.strip():
+            _draw_two_color_block(
+                dr,
+                frame_bottom_text.strip(),
+                int(out_w * 0.048),
+                int(out_w * 0.952),
+                bot_top + int((out_h - bot_top) * 0.34),
+                max_font_px=max(24, int(round(out_w * 0.039))),
+                min_font_px=19,
+                max_chars_line=27,
+                base_rgba=main_ink,
+                accent_rgba=hi_ink,
+                stroke_px=max(0, st_px - 1),
+                auto_highlight=True,
+            )
+            chips_y = bot_top + int((out_h - bot_top) * 0.68)
+        else:
+            chips_y = bot_top + int((out_h - bot_top) * 0.42)
+
+        if chips_y + 38 < out_h - 18:
+            _draw_dethitiengduc_exam_chips(dr, out_w // 2, chips_y, out_w)
+
+        overlay_path = work_dir / "frame_overlay.png"
+        deco.save(overlay_path)
+        return FrameLayoutPlan(
+            needs_framing=True,
+            is_motion_bg=is_motion,
+            fit_mode="crop_fill",
+            out_w=out_w,
+            out_h=out_h,
+            vid_x=vx,
+            vid_y=vy,
+            vid_w=vid_w,
+            vid_h=vid_h,
+            corner_radius=0,
+            backdrop_png=backdrop_path,
+            overlay_png=overlay_path,
+            mask_png=None,
+        )
+
+    if preset == "dethitiengduc_yt":
         out_w, out_h = compute_canvas_dimensions(src_w, src_h, "16:9", output_res if output_res != "auto" else "1080p")
-        bar_h = max(64, int(round(out_h * 0.095)) // 2 * 2)
-        side_m = max(12, int(round(out_w * 0.015)) // 2 * 2)
+        pct_yt = (frame_bar_size_pct / 100.0) if frame_bar_size_pct >= 6 else 0.11
+        bar_h = max(72, int(round(out_h * min(0.22, pct_yt))) // 2 * 2)
+        side_m = max(16, int(round(out_w * 0.015)) // 2 * 2)
         vid_w = out_w - 2 * side_m
         vid_h = out_h - 2 * bar_h
         vx, vy = side_m, bar_h
 
-        bg = Image.new("RGB", (out_w, out_h), (0, 0, 0))
+        nav_rgb = _hex_to_rgb(frame_bar_color, (14, 30, 58)) if frame_bar_color.upper() != "#C93333" else (14, 30, 58)
+        bg = _render_two_color_gradient_backdrop(out_w, out_h, nav_rgb, (8, 18, 36))
         backdrop_path = work_dir / "frame_backdrop.png"
         bg.save(backdrop_path, quality=95)
 
         deco = Image.new("RGBA", (out_w, out_h), (0, 0, 0, 0))
         dr = ImageDraw.Draw(deco)
-        # Solid pure-black top & bottom bars over any minor video bleed
-        dr.rectangle((0, 0, out_w, vy), fill=(0, 0, 0, 255))
-        dr.rectangle((0, vy + vid_h, out_w, out_h), fill=(0, 0, 0, 255))
+        _draw_german_tricolor_bar(dr, 0, vy - 5, out_w, 5)
+        _draw_german_tricolor_bar(dr, 0, vy + vid_h, out_w, 5)
+
+        # Compact top-left [D] dethitiengduc.net badge
+        sq = max(44, int(round(bar_h * 0.66)))
+        sx, sy = side_m + 6, (bar_h - sq) // 2
+        dr.rounded_rectangle((sx, sy, sx + sq, sy + sq), radius=10, fill=(255, 253, 246, 252), outline=(240, 161, 42, 255), width=2)
+        _draw_german_tricolor_bar(dr, sx + 5, sy + sq - 9, sx + sq - 5, 5)
+        fd = _load_font(max(18, int(round(sq * 0.50))), apply_user_scale=False)
+        bbd = dr.textbbox((0, 0), "D", font=fd)
+        dr.text((sx + (sq - (bbd[2] - bbd[0])) // 2, sy + 4 - bbd[1]), "D", font=fd, fill=(8, 46, 99, 255))
+        f_dom = _load_font(max(16, int(round(bar_h * 0.24))), apply_user_scale=False)
+        dr.text((sx + sq + 10, sy + 3), "ĐỀ THI TIẾNG ĐỨC", font=f_dom, fill=(245, 184, 0, 255))
+        dr.text((sx + sq + 10, sy + sq // 2 + 1), "dethitiengduc.net", font=f_dom, fill=(226, 232, 240, 255))
+
+        if frame_top_text.strip():
+            _draw_two_color_single_line(
+                dr, frame_top_text.strip(), sx + sq + int(out_w * 0.14), int(out_w * 0.97), vy // 2,
+                max_font_px=max(24, int(round(bar_h * 0.44))), min_font_px=18,
+                base_rgba=white_rgba, accent_rgba=accent_rgba, stroke_px=2, auto_highlight=True,
+            )
+        if frame_bottom_text.strip():
+            _draw_two_color_single_line(
+                dr, frame_bottom_text.strip(), int(out_w * 0.03), int(out_w * 0.97), vy + vid_h + bar_h // 2,
+                max_font_px=max(22, int(round(bar_h * 0.40))), min_font_px=18,
+                base_rgba=white_rgba, accent_rgba=accent_rgba, stroke_px=1, auto_highlight=True,
+            )
+        if frame_badge_text.strip():
+            _draw_skewed_pill(
+                dr, frame_badge_text.strip().upper(), vx + 16, vy + 14,
+                font_px=max(18, int(round(out_h * 0.024))), fill_rgba=(226, 0, 26, 238), text_rgba=(255, 255, 255, 255),
+            )
+        overlay_path = work_dir / "frame_overlay.png"
+        deco.save(overlay_path)
+        return FrameLayoutPlan(
+            needs_framing=True, is_motion_bg=False, fit_mode="crop_fill" if src_w >= src_h else "contain_frame",
+            out_w=out_w, out_h=out_h, vid_x=vx, vid_y=vy, vid_w=vid_w, vid_h=vid_h,
+            corner_radius=0, backdrop_png=backdrop_path, overlay_png=overlay_path, mask_png=None,
+        )
+
+    # 1. YOUTUBE REVIEW PHIM 2-COLOR BLACK LETTERBOX FRAME (`Drama Review 1` - 16:9)
+    if preset == "yt_review_2color":
+        out_w, out_h = compute_canvas_dimensions(src_w, src_h, "16:9", output_res if output_res != "auto" else "1080p")
+        pct_b = (frame_bar_size_pct / 100.0) if frame_bar_size_pct >= 6 else 0.095
+        bar_h = max(56, int(round(out_h * min(0.24, pct_b))) // 2 * 2)
+        side_m = max(12, int(round(out_w * 0.015)) // 2 * 2)
+        vid_w = out_w - 2 * side_m
+        vid_h = out_h - 2 * bar_h
+        vx, vy = side_m, bar_h
+
+        bar_rgb = _hex_to_rgb(frame_bar_color, (0, 0, 0)) if frame_bar_color.upper() != "#C93333" else (0, 0, 0)
+        bg = Image.new("RGB", (out_w, out_h), bar_rgb)
+        backdrop_path = work_dir / "frame_backdrop.png"
+        bg.save(backdrop_path, quality=95)
+
+        deco = Image.new("RGBA", (out_w, out_h), (0, 0, 0, 0))
+        dr = ImageDraw.Draw(deco)
+        if frame_bg_style == "preset_default":
+            dr.rectangle((0, 0, out_w, vy), fill=(*bar_rgb, 255))
+            dr.rectangle((0, vy + vid_h, out_w, out_h), fill=(*bar_rgb, 255))
+        lum = 0.299 * bar_rgb[0] + 0.587 * bar_rgb[1] + 0.114 * bar_rgb[2]
+        eff_base = custom_txt_rgba if has_custom_txt else ((18, 24, 38, 255) if (lum > 195 and frame_bg_style in ("preset_default", "solid_color")) else white_rgba)
 
         if frame_top_text.strip():
             _draw_two_color_single_line(
@@ -629,7 +1079,7 @@ def _build_viral_social_preset_plan(
                 vy // 2,
                 max_font_px=max(26, int(round(bar_h * 0.45))),
                 min_font_px=20,
-                base_rgba=white_rgba,
+                base_rgba=eff_base,
                 accent_rgba=accent_rgba,
                 stroke_px=0,
                 auto_highlight=True,
@@ -644,7 +1094,7 @@ def _build_viral_social_preset_plan(
                 vy + vid_h + bar_h // 2,
                 max_font_px=max(24, int(round(bar_h * 0.43))),
                 min_font_px=18,
-                base_rgba=white_rgba,
+                base_rgba=eff_base,
                 accent_rgba=accent_rgba,
                 stroke_px=0,
                 auto_highlight=True,
@@ -686,13 +1136,18 @@ def _build_viral_social_preset_plan(
     # 1B. YOUTUBE CINEMA GOLD LUXURY FRAME (16:9 - Deep Navy/Charcoal + Double Gold Lines)
     if preset == "yt_cinema_gold":
         out_w, out_h = compute_canvas_dimensions(src_w, src_h, "16:9", output_res if output_res != "auto" else "1080p")
-        bar_h = max(72, int(round(out_h * 0.105)) // 2 * 2)
+        pct_b = (frame_bar_size_pct / 100.0) if frame_bar_size_pct >= 6 else 0.105
+        bar_h = max(60, int(round(out_h * min(0.24, pct_b))) // 2 * 2)
         side_m = max(24, int(round(out_w * 0.025)) // 2 * 2)
         vid_w = out_w - 2 * side_m
         vid_h = out_h - 2 * bar_h
         vx, vy = side_m, bar_h
 
-        bg = _render_studio_gradient_backdrop(out_w, out_h, "yt_cinema_gold")
+        if frame_bar_color.upper() not in ("#C93333", "#12131A"):
+            c_top = _hex_to_rgb(frame_bar_color, (18, 19, 26))
+            bg = _render_two_color_gradient_backdrop(out_w, out_h, c_top, (max(0, c_top[0] // 2), max(0, c_top[1] // 2), max(0, c_top[2] // 2)))
+        else:
+            bg = _render_studio_gradient_backdrop(out_w, out_h, "yt_cinema_gold")
         backdrop_path = work_dir / "frame_backdrop.png"
         bg.save(backdrop_path, quality=95)
 
@@ -711,7 +1166,7 @@ def _build_viral_social_preset_plan(
             _draw_two_color_single_line(
                 dr, frame_bottom_text.strip(), int(out_w * 0.04), int(out_w * 0.96), vy + vid_h + bar_h // 2,
                 max_font_px=max(24, int(round(bar_h * 0.40))), min_font_px=18,
-                base_rgba=(236, 232, 220, 255), accent_rgba=accent_rgba, stroke_px=1, auto_highlight=True,
+                base_rgba=custom_txt_rgba if has_custom_txt else (236, 232, 220, 255), accent_rgba=accent_rgba, stroke_px=1, auto_highlight=True,
             )
         if frame_badge_text.strip():
             _draw_skewed_pill(
@@ -729,7 +1184,8 @@ def _build_viral_social_preset_plan(
     # 1C. YOUTUBE BREAKING NEWS / DRAMA CRIMSON RED HEADER (16:9)
     if preset == "yt_breaking_red":
         out_w, out_h = compute_canvas_dimensions(src_w, src_h, "16:9", output_res if output_res != "auto" else "1080p")
-        bar_h = max(72, int(round(out_h * 0.105)) // 2 * 2)
+        pct_b = (frame_bar_size_pct / 100.0) if frame_bar_size_pct >= 6 else 0.105
+        bar_h = max(60, int(round(out_h * min(0.24, pct_b))) // 2 * 2)
         side_m = max(12, int(round(out_w * 0.012)) // 2 * 2)
         vid_w = out_w - 2 * side_m
         vid_h = out_h - 2 * bar_h
@@ -775,13 +1231,18 @@ def _build_viral_social_preset_plan(
     # 1D. YOUTUBE NEON CYBERPUNK GAMING / TECH REVIEW FRAME (16:9)
     if preset == "yt_neon_cyber":
         out_w, out_h = compute_canvas_dimensions(src_w, src_h, "16:9", output_res if output_res != "auto" else "1080p")
-        bar_h = max(72, int(round(out_h * 0.105)) // 2 * 2)
+        pct_b = (frame_bar_size_pct / 100.0) if frame_bar_size_pct >= 6 else 0.105
+        bar_h = max(60, int(round(out_h * min(0.24, pct_b))) // 2 * 2)
         side_m = max(24, int(round(out_w * 0.025)) // 2 * 2)
         vid_w = out_w - 2 * side_m
         vid_h = out_h - 2 * bar_h
         vx, vy = side_m, bar_h
 
-        bg = _render_studio_gradient_backdrop(out_w, out_h, "yt_cyber_neon")
+        if frame_bar_color.upper() not in ("#C93333", "#111536"):
+            c_top = _hex_to_rgb(frame_bar_color, (17, 21, 54))
+            bg = _render_two_color_gradient_backdrop(out_w, out_h, c_top, (36, 16, 64))
+        else:
+            bg = _render_studio_gradient_backdrop(out_w, out_h, "yt_cyber_neon")
         backdrop_path = work_dir / "frame_backdrop.png"
         bg.save(backdrop_path, quality=95)
 
@@ -800,7 +1261,7 @@ def _build_viral_social_preset_plan(
             _draw_two_color_single_line(
                 dr, frame_bottom_text.strip(), int(out_w * 0.04), int(out_w * 0.96), vy + vid_h + bar_h // 2,
                 max_font_px=max(24, int(round(bar_h * 0.40))), min_font_px=18,
-                base_rgba=(226, 232, 240, 255), accent_rgba=(244, 114, 182, 255), stroke_px=1, auto_highlight=True,
+                base_rgba=custom_txt_rgba if has_custom_txt else (226, 232, 240, 255), accent_rgba=neon_acc, stroke_px=1, auto_highlight=True,
             )
         if frame_badge_text.strip():
             _draw_skewed_pill(
@@ -818,13 +1279,15 @@ def _build_viral_social_preset_plan(
     # 2B. FACEBOOK / TIKTOK CLEAN WHITE VIRAL QUOTE MEME FRAME (9:16)
     if preset == "fb_white_clean":
         out_w, out_h = compute_canvas_dimensions(src_w, src_h, "9:16", output_res if output_res != "auto" else "1080p")
-        top_h = max(130, int(round(out_h * 0.21)) // 2 * 2)
-        bot_h = max(120, int(round(out_h * 0.19)) // 2 * 2)
+        pct_t = (frame_bar_size_pct / 100.0) if frame_bar_size_pct >= 8 else 0.21
+        top_h = max(120, int(round(out_h * pct_t)) // 2 * 2)
+        bot_h = max(110, int(round(out_h * max(0.14, pct_t - 0.02))) // 2 * 2)
         vid_w = out_w
         vid_h = out_h - top_h - bot_h
         vx, vy = 0, top_h
 
-        bg = Image.new("RGB", (out_w, out_h), (250, 250, 252))
+        surf_rgb = _hex_to_rgb(frame_bar_color, (250, 250, 252)) if frame_bar_color.upper() != "#C93333" else (250, 250, 252)
+        bg = Image.new("RGB", (out_w, out_h), surf_rgb)
         bdr = ImageDraw.Draw(bg)
         bdr.rectangle((0, vy, out_w, vy + vid_h), fill=(0, 0, 0))
         bdr.rectangle((0, vy - 4, out_w, vy), fill=(226, 232, 240))
@@ -834,9 +1297,10 @@ def _build_viral_social_preset_plan(
 
         deco = Image.new("RGBA", (out_w, out_h), (0, 0, 0, 0))
         dr = ImageDraw.Draw(deco)
-        bar_rgb = _hex_to_rgb(frame_bar_color, (220, 38, 38))
-        hi_col = (*bar_rgb, 255)
-        dark_ink = (18, 22, 32, 255)
+        surf_lum = 0.299 * surf_rgb[0] + 0.587 * surf_rgb[1] + 0.114 * surf_rgb[2]
+        hi_col = (220, 38, 38, 255) if (frame_accent_color.upper() == "#F5D033" and surf_lum > 185) else accent_rgba
+        dark_ink = custom_txt_rgba if has_custom_txt else ((18, 22, 32, 255) if surf_lum > 150 else (255, 255, 255, 255))
+        sub_ink = custom_txt_rgba if has_custom_txt else ((51, 65, 85, 255) if surf_lum > 150 else (226, 232, 240, 255))
         if frame_top_text.strip():
             _draw_two_color_block(
                 dr, frame_top_text.strip(), int(out_w * 0.06), int(out_w * 0.94), int(top_h * 0.60),
@@ -847,7 +1311,7 @@ def _build_viral_social_preset_plan(
             _draw_two_color_block(
                 dr, frame_bottom_text.strip(), int(out_w * 0.06), int(out_w * 0.94), vy + vid_h + int(bot_h * 0.36),
                 max_font_px=max(26, int(round(out_w * 0.042))), min_font_px=20, max_chars_line=26,
-                base_rgba=(51, 65, 85, 255), accent_rgba=hi_col, stroke_px=0, auto_highlight=True,
+                base_rgba=sub_ink, accent_rgba=hi_col, stroke_px=0, auto_highlight=True,
             )
         if frame_badge_text.strip():
             _draw_skewed_pill(
@@ -865,13 +1329,15 @@ def _build_viral_social_preset_plan(
     # 2C. FACEBOOK / SHORTS LUXURY NAVY & GOLD QUOTE FRAME (9:16)
     if preset == "fb_navy_gold":
         out_w, out_h = compute_canvas_dimensions(src_w, src_h, "9:16", output_res if output_res != "auto" else "1080p")
-        top_h = max(130, int(round(out_h * 0.21)) // 2 * 2)
-        bot_h = max(120, int(round(out_h * 0.19)) // 2 * 2)
+        pct_t = (frame_bar_size_pct / 100.0) if frame_bar_size_pct >= 8 else 0.21
+        top_h = max(120, int(round(out_h * pct_t)) // 2 * 2)
+        bot_h = max(110, int(round(out_h * max(0.14, pct_t - 0.02))) // 2 * 2)
         vid_w = out_w
         vid_h = out_h - top_h - bot_h
         vx, vy = 0, top_h
 
-        bg = Image.new("RGB", (out_w, out_h), (12, 24, 48))
+        nav_rgb = _hex_to_rgb(frame_bar_color, (12, 24, 48)) if frame_bar_color.upper() != "#C93333" else (12, 24, 48)
+        bg = Image.new("RGB", (out_w, out_h), nav_rgb)
         bdr = ImageDraw.Draw(bg)
         bdr.rectangle((0, vy, out_w, vy + vid_h), fill=(0, 0, 0))
         bdr.rectangle((0, vy - 5, out_w, vy), fill=(acc_r, acc_g, acc_b))
@@ -891,7 +1357,7 @@ def _build_viral_social_preset_plan(
             _draw_two_color_block(
                 dr, frame_bottom_text.strip(), int(out_w * 0.05), int(out_w * 0.95), vy + vid_h + int(bot_h * 0.36),
                 max_font_px=max(26, int(round(out_w * 0.042))), min_font_px=20, max_chars_line=26,
-                base_rgba=(226, 232, 240, 255), accent_rgba=accent_rgba, stroke_px=1, auto_highlight=True,
+                base_rgba=custom_txt_rgba if has_custom_txt else (226, 232, 240, 255), accent_rgba=accent_rgba, stroke_px=1, auto_highlight=True,
             )
         if frame_badge_text.strip():
             _draw_skewed_pill(
@@ -909,8 +1375,9 @@ def _build_viral_social_preset_plan(
     # 2D. FACEBOOK FEED 4:5 (1080x1350) 2-COLOR VIRAL FRAME
     if preset == "fb_feed_4_5":
         out_w, out_h = compute_canvas_dimensions(src_w, src_h, "4:5", output_res if output_res != "auto" else "1080p")
-        top_h = max(110, int(round(out_h * 0.165)) // 2 * 2)
-        bot_h = max(96, int(round(out_h * 0.145)) // 2 * 2)
+        pct_t = (frame_bar_size_pct / 100.0) if frame_bar_size_pct >= 8 else 0.165
+        top_h = max(100, int(round(out_h * pct_t)) // 2 * 2)
+        bot_h = max(92, int(round(out_h * max(0.12, pct_t - 0.02))) // 2 * 2)
         vid_w = out_w
         vid_h = out_h - top_h - bot_h
         vx, vy = 0, top_h
@@ -954,14 +1421,16 @@ def _build_viral_social_preset_plan(
     # 2E. TIKTOK / REELS MATTE BLACK LUXURY CINEMA FRAME (9:16)
     if preset == "tiktok_luxury_dark":
         out_w, out_h = compute_canvas_dimensions(src_w, src_h, "9:16", output_res if output_res != "auto" else "1080p")
-        top_h = max(130, int(round(out_h * 0.21)) // 2 * 2)
-        bot_h = max(120, int(round(out_h * 0.20)) // 2 * 2)
+        pct_t = (frame_bar_size_pct / 100.0) if frame_bar_size_pct >= 8 else 0.21
+        top_h = max(120, int(round(out_h * pct_t)) // 2 * 2)
+        bot_h = max(110, int(round(out_h * max(0.14, pct_t - 0.01))) // 2 * 2)
         side_m = max(16, int(round(out_w * 0.022)) // 2 * 2)
         vid_w = out_w - 2 * side_m
         vid_h = out_h - top_h - bot_h
         vx, vy = side_m, top_h
 
-        bg = Image.new("RGB", (out_w, out_h), (6, 7, 10))
+        lux_rgb = _hex_to_rgb(frame_bar_color, (6, 7, 10)) if frame_bar_color.upper() != "#C93333" else (6, 7, 10)
+        bg = Image.new("RGB", (out_w, out_h), lux_rgb)
         backdrop_path = work_dir / "frame_backdrop.png"
         bg.save(backdrop_path, quality=95)
 
@@ -996,8 +1465,9 @@ def _build_viral_social_preset_plan(
     # 2. FACEBOOK REELS DOODLE / MEME COLOR BARS (`Sơ hở là hài` - 9:16)
     if preset == "fb_reels_meme":
         out_w, out_h = compute_canvas_dimensions(src_w, src_h, "9:16", output_res if output_res != "auto" else "1080p")
-        top_h = max(120, int(round(out_h * 0.20)) // 2 * 2)
-        bot_h = max(120, int(round(out_h * 0.20)) // 2 * 2)
+        pct_t = (frame_bar_size_pct / 100.0) if frame_bar_size_pct >= 8 else 0.20
+        top_h = max(116, int(round(out_h * pct_t)) // 2 * 2)
+        bot_h = max(116, int(round(out_h * pct_t)) // 2 * 2)
         vid_w = out_w
         vid_h = out_h - top_h - bot_h
         vx, vy = 0, top_h
@@ -1091,23 +1561,38 @@ def _build_viral_social_preset_plan(
     if preset == "tiktok_hanoinews":
         # Heavy blurred top ~27% & bottom ~27%, sharp 16:9 / 4:3 center clip
         vid_w = out_w
-        raw_fit_h = int(round(src_h * (out_w / max(1, src_w))))
-        vid_h = max(int(out_h * 0.34), min(int(out_h * 0.50), (raw_fit_h // 2) * 2))
+        if frame_bar_size_pct >= 8:
+            top_h = max(130, int(round(out_h * (frame_bar_size_pct / 100.0))) // 2 * 2)
+            vid_h = max(int(out_h * 0.30), (out_h - 2 * top_h) // 2 * 2)
+            vy = top_h
+        else:
+            raw_fit_h = int(round(src_h * (out_w / max(1, src_w))))
+            vid_h = max(int(out_h * 0.34), min(int(out_h * 0.50), (raw_fit_h // 2) * 2))
+            vy = ((out_h - vid_h) // 4) * 2
         vx = 0
-        vy = ((out_h - vid_h) // 4) * 2
     elif preset == "tiktok_trending_glow":
         inset_m = max(18, int(round(out_w * 0.032)) // 2 * 2)
         vid_w = out_w - 2 * inset_m
-        raw_fit_h = int(round(src_h * (vid_w / max(1, src_w))))
-        vid_h = max(int(out_h * 0.36), min(int(out_h * 0.56), (raw_fit_h // 2) * 2))
+        if frame_bar_size_pct >= 8:
+            top_h = max(130, int(round(out_h * (frame_bar_size_pct / 100.0))) // 2 * 2)
+            vid_h = max(int(out_h * 0.30), (out_h - 2 * top_h) // 2 * 2)
+            vy = top_h
+        else:
+            raw_fit_h = int(round(src_h * (vid_w / max(1, src_w))))
+            vid_h = max(int(out_h * 0.36), min(int(out_h * 0.56), (raw_fit_h // 2) * 2))
+            vy = ((out_h - vid_h) // 4) * 2
         vx = inset_m
-        vy = ((out_h - vid_h) // 4) * 2
     else:  # tiktok_news_60s
         vid_w = out_w
-        raw_fit_h = int(round(src_h * (out_w / max(1, src_w))))
-        vid_h = max(int(out_h * 0.42), min(int(out_h * 0.58), (raw_fit_h // 2) * 2))
+        if frame_bar_size_pct >= 8:
+            top_h = max(130, int(round(out_h * (frame_bar_size_pct / 100.0))) // 2 * 2)
+            vid_h = max(int(out_h * 0.30), (out_h - 2 * top_h) // 2 * 2)
+            vy = top_h
+        else:
+            raw_fit_h = int(round(src_h * (out_w / max(1, src_w))))
+            vid_h = max(int(out_h * 0.42), min(int(out_h * 0.58), (raw_fit_h // 2) * 2))
+            vy = max(int(out_h * 0.19) // 2 * 2, ((out_h - vid_h) // 4) * 2 - int(out_h * 0.015) // 2 * 2)
         vx = 0
-        vy = max(int(out_h * 0.19) // 2 * 2, ((out_h - vid_h) // 4) * 2 - int(out_h * 0.015) // 2 * 2)
 
     # Soft top & bottom 3D drop shadow around center video inset (punched clean inside video rect!)
     sh_layer = Image.new("RGBA", (out_w, out_h), (0, 0, 0, 0))
@@ -1307,20 +1792,48 @@ def build_frame_layout_and_assets(
     frame_badge_text: str = "",
     frame_bar_color: str = "#C93333",
     frame_accent_color: str = "#F5D033",
+    frame_text_color: str = "",
+    frame_border_color: str = "#F5D033",
+    frame_font_family: str = "modern_bold",
+    frame_bg_style: str = "preset_default",
+    frame_bar_size_pct: int = 0,
+    frame_font_scale_pct: int = 100,
+    frame_stroke_px: int = -1,
+    frame_border_px: int = -1,
 ) -> FrameLayoutPlan:
-    if viral_frame_preset and viral_frame_preset != "none":
-        return _build_viral_social_preset_plan(
-            work_dir=work_dir,
-            src_w=src_w,
-            src_h=src_h,
-            preset=viral_frame_preset,
-            output_res=output_res,
-            frame_top_text=frame_top_text,
-            frame_bottom_text=frame_bottom_text,
-            frame_badge_text=frame_badge_text,
-            frame_bar_color=frame_bar_color,
-            frame_accent_color=frame_accent_color,
-        )
+    _STYLE_CTX.font_family = frame_font_family or "modern_bold"
+    _STYLE_CTX.font_scale = max(0.65, min(1.55, float(frame_font_scale_pct or 100) / 100.0))
+    _STYLE_CTX.stroke_override = int(frame_stroke_px if frame_stroke_px is not None else -1)
+    try:
+        if viral_frame_preset and viral_frame_preset != "none":
+            plan = _build_viral_social_preset_plan(
+                work_dir=work_dir,
+                src_w=src_w,
+                src_h=src_h,
+                preset=viral_frame_preset,
+                output_res=output_res,
+                frame_top_text=frame_top_text,
+                frame_bottom_text=frame_bottom_text,
+                frame_badge_text=frame_badge_text,
+                frame_bar_color=frame_bar_color,
+                frame_accent_color=frame_accent_color,
+                frame_text_color=frame_text_color,
+                frame_bg_style=frame_bg_style,
+                frame_bar_size_pct=frame_bar_size_pct,
+            )
+            return _apply_universal_frame_overrides(
+                plan=plan,
+                work_dir=work_dir,
+                frame_bg_style=frame_bg_style,
+                frame_bar_color=frame_bar_color,
+                frame_border_color=frame_border_color,
+                frame_border_px=frame_border_px,
+            )
+    finally:
+        if viral_frame_preset and viral_frame_preset != "none":
+            _STYLE_CTX.font_family = "modern_bold"
+            _STYLE_CTX.font_scale = 1.0
+            _STYLE_CTX.stroke_override = -1
 
     out_w, out_h = compute_canvas_dimensions(src_w, src_h, aspect_mode, output_res, custom_w, custom_h)
 

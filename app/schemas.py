@@ -23,6 +23,10 @@ TargetAspectType = Literal[
 
 ViralFramePresetType = Literal[
     "none",
+    "dethitiengduc_tiktok",
+    "dethitiengduc_cream",
+    "dethitiengduc_festive",
+    "dethitiengduc_yt",
     "yt_review_2color",
     "yt_cinema_gold",
     "yt_breaking_red",
@@ -35,6 +39,28 @@ ViralFramePresetType = Literal[
     "tiktok_hanoinews",
     "tiktok_trending_glow",
     "tiktok_luxury_dark",
+]
+
+FrameFontFamilyType = Literal[
+    "modern_bold",
+    "heavy_meme",
+    "rounded_edtech",
+    "impact_news",
+    "cinema_serif",
+    "luxury_roman",
+    "comic_hand",
+    "tech_futura",
+    "italic_drama",
+    "typewriter_retro",
+]
+
+FrameBgStyleType = Literal[
+    "preset_default",
+    "solid_color",
+    "gradient_2color",
+    "doodle_pattern",
+    "motion_blur",
+    "german_tricolor",
 ]
 
 SubAnimationModeType = Literal[
@@ -161,6 +187,14 @@ class JobOptions(BaseModel):
     frame_badge_text: str = ""
     frame_bar_color: str = "#C93333"
     frame_accent_color: str = "#F5D033"
+    frame_text_color: str = ""
+    frame_border_color: str = "#F5D033"
+    frame_font_family: FrameFontFamilyType = "modern_bold"
+    frame_bg_style: FrameBgStyleType = "preset_default"
+    frame_bar_size_pct: int = Field(default=0, ge=0, le=34)
+    frame_font_scale_pct: int = Field(default=100, ge=65, le=155)
+    frame_stroke_px: int = Field(default=-1, ge=-1, le=10)
+    frame_border_px: int = Field(default=-1, ge=-1, le=14)
     scrolling_ticker_text: str = ""
     anti_copyright_shield: bool = False
     yt_reup_mode: YtReupModeType = "off"
@@ -327,6 +361,14 @@ class VideoEditOptions(BaseModel):
     frame_badge_text: str = ""
     frame_bar_color: str = "#C93333"
     frame_accent_color: str = "#F5D033"
+    frame_text_color: str = ""
+    frame_border_color: str = "#F5D033"
+    frame_font_family: FrameFontFamilyType = "modern_bold"
+    frame_bg_style: FrameBgStyleType = "preset_default"
+    frame_bar_size_pct: int = Field(default=0, ge=0, le=34)
+    frame_font_scale_pct: int = Field(default=100, ge=65, le=155)
+    frame_stroke_px: int = Field(default=-1, ge=-1, le=10)
+    frame_border_px: int = Field(default=-1, ge=-1, le=14)
     scrolling_ticker_text: str = ""
 
     color_preset: str = "none"

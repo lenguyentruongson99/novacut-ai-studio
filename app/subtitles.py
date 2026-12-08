@@ -516,11 +516,14 @@ def build_scrolling_marquee_ass_events(
 
 def effective_output_resolution(options: JobOptions, orig_w: int, orig_h: int) -> tuple[int, int]:
     rw, rh = (orig_h, orig_w) if options.rotate_deg in (90, 270) else (orig_w, orig_h)
-    if options.viral_frame_preset in ("yt_review_2color", "yt_cinema_gold", "yt_breaking_red", "yt_neon_cyber"):
+    if options.viral_frame_preset in ("yt_review_2color", "yt_cinema_gold", "yt_breaking_red", "yt_neon_cyber", "dethitiengduc_yt"):
         return 1920, 1080
     if options.viral_frame_preset == "fb_feed_4_5":
         return 1080, 1350
     if options.viral_frame_preset in (
+        "dethitiengduc_tiktok",
+        "dethitiengduc_cream",
+        "dethitiengduc_festive",
         "fb_reels_meme",
         "fb_white_clean",
         "fb_navy_gold",
@@ -582,15 +585,15 @@ def write_styled_ass(
     vi_font_px = int(round(options.sub_font_size * (1.88 if (is_portrait and is_karaoke) else (1.78 if is_portrait else 1.95))))
     orig_font_px = max(20, int(round(vi_font_px * 0.68)))
 
-    if options.viral_frame_preset in ("fb_reels_meme", "fb_white_clean", "fb_navy_gold", "tiktok_luxury_dark"):
+    if options.viral_frame_preset in ("fb_reels_meme", "fb_white_clean", "fb_navy_gold", "tiktok_luxury_dark", "dethitiengduc_cream", "dethitiengduc_festive"):
         # Sit cleanly inside lower center of video right above the 20% bottom bar!
         margin_v = int(play_y * (0.235 if options.sub_position == "bottom" else 0.30))
     elif options.viral_frame_preset == "fb_feed_4_5":
         margin_v = int(play_y * (0.18 if options.sub_position == "bottom" else 0.24))
-    elif options.viral_frame_preset in ("yt_review_2color", "yt_cinema_gold", "yt_breaking_red", "yt_neon_cyber"):
+    elif options.viral_frame_preset in ("yt_review_2color", "yt_cinema_gold", "yt_breaking_red", "yt_neon_cyber", "dethitiengduc_yt"):
         # Sit cleanly inside the 16:9 video above the 10% bottom title bar!
         margin_v = int(play_y * (0.125 if options.sub_position == "bottom" else 0.19))
-    elif options.viral_frame_preset in ("tiktok_news_60s", "tiktok_hanoinews", "tiktok_trending_glow"):
+    elif options.viral_frame_preset in ("tiktok_news_60s", "tiktok_hanoinews", "tiktok_trending_glow", "dethitiengduc_tiktok"):
         margin_v = int(play_y * (0.315 if options.frame_bottom_text.strip() else 0.165))
     elif options.target_aspect == "9:16_blur" and video_width > video_height:
         margin_v = int(play_y * 0.21)
@@ -1023,6 +1026,14 @@ def render_final_video(
             frame_badge_text=options.frame_badge_text,
             frame_bar_color=options.frame_bar_color,
             frame_accent_color=options.frame_accent_color,
+            frame_text_color=options.frame_text_color,
+            frame_border_color=options.frame_border_color,
+            frame_font_family=options.frame_font_family,
+            frame_bg_style=options.frame_bg_style,
+            frame_bar_size_pct=options.frame_bar_size_pct,
+            frame_font_scale_pct=options.frame_font_scale_pct,
+            frame_stroke_px=options.frame_stroke_px,
+            frame_border_px=options.frame_border_px,
         )
 
     out_w, _ = effective_output_resolution(options, raw_w, raw_h)

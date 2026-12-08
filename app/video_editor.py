@@ -950,6 +950,14 @@ def process_video_edit(
         frame_badge_text=opts.frame_badge_text,
         frame_bar_color=opts.frame_bar_color,
         frame_accent_color=opts.frame_accent_color,
+        frame_text_color=opts.frame_text_color,
+        frame_border_color=opts.frame_border_color,
+        frame_font_family=opts.frame_font_family,
+        frame_bg_style=opts.frame_bg_style,
+        frame_bar_size_pct=opts.frame_bar_size_pct,
+        frame_font_scale_pct=opts.frame_font_scale_pct,
+        frame_stroke_px=opts.frame_stroke_px,
+        frame_border_px=opts.frame_border_px,
     )
 
     def _fit_scale_chain(in_lbl: str, tw: int, th: int) -> str:

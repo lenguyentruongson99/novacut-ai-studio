@@ -1240,84 +1240,263 @@
     showAppToast("Đã bỏ tệp .SRT tải lên — Hệ thống sẽ dùng AI Nghe trực tiếp từ video.");
   });
 
-  // Viral Social Frame Quick Presets in Room 2 (YouTube 2-Color • FB Reels Meme + Running Pink Sub • 3 TikTok News/Glow)
-  function applyRoom2ViralFramePreset(preset) {
+  const FRAME_FONT_CSS_MAP = {
+    modern_bold: "'Arial', 'Helvetica Neue', sans-serif",
+    rounded_edtech: "ui-rounded, 'SF Pro Rounded', 'Avenir Next', Arial, sans-serif",
+    heavy_meme: "'Avenir Next', 'Helvetica Neue', Arial, sans-serif",
+    impact_news: "'DIN Condensed', 'Helvetica Neue Condensed Black', 'Arial Narrow', sans-serif",
+    tech_futura: "'Avenir Next', 'Verdana', sans-serif",
+    cinema_serif: "'Georgia', 'New York', 'Times New Roman', serif",
+    luxury_roman: "'Times New Roman', 'Didot', Georgia, serif",
+    comic_hand: "'Chalkboard SE', 'Marker Felt', cursive, sans-serif",
+    italic_drama: "'Arial', 'Helvetica Neue', sans-serif",
+    typewriter_retro: "'Courier New', 'American Typewriter', Courier, monospace",
+  };
+
+  function formatBarSizeLbl(v) {
+    const n = parseInt(v || "0", 10);
+    return n < 6 ? "Tự động" : `${n}%`;
+  }
+  function formatStrokeOrBorderLbl(v) {
+    const n = parseInt(v ?? "-1", 10);
+    return n < 0 ? "Tự động" : `${n}px`;
+  }
+
+  function resetFrameDesignControls(prefix, defaults = {}) {
+    const fontEl = document.getElementById(`${prefix}FrameFontSelect`);
+    const bgEl = document.getElementById(`${prefix}FrameBgStyleSelect`);
+    const barColEl = document.getElementById(`${prefix}FrameBarColorInput`);
+    const accColEl = document.getElementById(`${prefix}FrameAccentColorInput`);
+    const useTxtCheck = document.getElementById(`${prefix}UseCustomTextColorCheck`);
+    const txtColEl = document.getElementById(`${prefix}FrameTextColorInput`);
+    const bdrColEl = document.getElementById(`${prefix}FrameBorderColorInput`);
+    const barSzEl = document.getElementById(`${prefix}FrameBarSizeRange`);
+    const fScaleEl = document.getElementById(`${prefix}FrameFontScaleRange`);
+    const strokeEl = document.getElementById(`${prefix}FrameStrokeRange`);
+    const bdrPxEl = document.getElementById(`${prefix}FrameBorderPxRange`);
+
+    if (fontEl) fontEl.value = defaults.font || "modern_bold";
+    if (bgEl) bgEl.value = defaults.bgStyle || "preset_default";
+    if (barColEl && defaults.barColor) barColEl.value = defaults.barColor;
+    if (accColEl && defaults.accentColor) accColEl.value = defaults.accentColor;
+    if (useTxtCheck) useTxtCheck.checked = Boolean(defaults.useCustomText);
+    if (txtColEl) txtColEl.value = defaults.textColor || "#FFFFFF";
+    if (bdrColEl) bdrColEl.value = defaults.borderColor || "#F5D033";
+    if (barSzEl) {
+      barSzEl.value = "0";
+      const l = document.getElementById(`${prefix}FrameBarSizeLbl`);
+      if (l) l.textContent = "Tự động";
+    }
+    if (fScaleEl) {
+      fScaleEl.value = "100";
+      const l = document.getElementById(`${prefix}FrameFontScaleLbl`);
+      if (l) l.textContent = "100%";
+    }
+    if (strokeEl) {
+      strokeEl.value = "-1";
+      const l = document.getElementById(`${prefix}FrameStrokeLbl`);
+      if (l) l.textContent = "Tự động";
+    }
+    if (bdrPxEl) {
+      bdrPxEl.value = "-1";
+      const l = document.getElementById(`${prefix}FrameBorderPxLbl`);
+      if (l) l.textContent = "Tự động";
+    }
+  }
+
+  function bindFrameDesignerSliders(prefix, onUpdateCb) {
+    const pairs = [
+      [`${prefix}FrameBarSizeRange`, `${prefix}FrameBarSizeLbl`, formatBarSizeLbl],
+      [`${prefix}FrameFontScaleRange`, `${prefix}FrameFontScaleLbl`, (v) => `${v}%`],
+      [`${prefix}FrameStrokeRange`, `${prefix}FrameStrokeLbl`, formatStrokeOrBorderLbl],
+      [`${prefix}FrameBorderPxRange`, `${prefix}FrameBorderPxLbl`, formatStrokeOrBorderLbl],
+    ];
+    pairs.forEach(([rId, lId, fmt]) => {
+      const el = document.getElementById(rId);
+      if (!el) return;
+      el.addEventListener("input", (e) => {
+        const lbl = document.getElementById(lId);
+        if (lbl) lbl.textContent = fmt(e.target.value);
+        if (onUpdateCb) onUpdateCb();
+      });
+    });
+    [
+      `${prefix}FrameFontSelect`,
+      `${prefix}FrameBgStyleSelect`,
+      `${prefix}FrameBarColorInput`,
+      `${prefix}FrameAccentColorInput`,
+      `${prefix}UseCustomTextColorCheck`,
+      `${prefix}FrameTextColorInput`,
+      `${prefix}FrameBorderColorInput`,
+    ].forEach((cid) => {
+      const el = document.getElementById(cid);
+      if (!el) return;
+      el.addEventListener("input", () => {
+        if (cid === `${prefix}FrameTextColorInput`) {
+          const chk = document.getElementById(`${prefix}UseCustomTextColorCheck`);
+          if (chk) chk.checked = true;
+        }
+        if (onUpdateCb) onUpdateCb();
+      });
+      el.addEventListener("change", () => {
+        if (onUpdateCb) onUpdateCb();
+      });
+    });
+  }
+
+  function getPresetSmartMeta(preset) {
+    const todayStr = new Date().toLocaleDateString("vi-VN");
+    if (preset === "dethitiengduc_tiktok") {
+      return {
+        aspect: "9:16_blur", edAspect: "tiktok_9_16", font: "rounded_edtech",
+        barColor: "#0E1E3A", accentColor: "#F5B800", borderColor: "#E2001A", textColor: "#FFFFFF",
+        top: "MẸO ĐỖ [GOETHE / TELC B1] NGAY LẦN ĐẦU",
+        bot: "Luyện đề tủ A1–B2 sát 99% tại: [dethitiengduc.net]",
+        badge: "GOETHE • TELC • A1–B2",
+        subAnim: "karaoke_word_pop", subTheme: "tiktok_karaoke_gold", subHi: "#FFD615",
+      };
+    }
+    if (preset === "dethitiengduc_cream") {
+      return {
+        aspect: "9:16_blur", edAspect: "fb_reels_9_16", font: "rounded_edtech",
+        barColor: "#FBF7EF", accentColor: "#E2001A", borderColor: "#F0A12A", textColor: "#142D55",
+        top: "CẤU TRÚC ĐỀ THI [TIẾNG ĐỨC B1/B2] MỚI NHẤT",
+        bot: "Tải bộ đề mẫu Goethe • telc • ÖSD: [dethitiengduc.net]",
+        badge: "CHUẨN ĐỀ MỚI 2026",
+        subAnim: "karaoke_word_pop", subTheme: "tiktok_karaoke_gold", subHi: "#FFD615",
+      };
+    }
+    if (preset === "dethitiengduc_festive") {
+      return {
+        aspect: "9:16_blur", edAspect: "tiktok_9_16", font: "rounded_edtech",
+        barColor: "#083E2A", accentColor: "#FACC15", borderColor: "#94181C", textColor: "#FFFFFF",
+        top: "BÍ KÍP LUYỆN NGHE NÓI [TIẾNG ĐỨC A1–B2] CỰC NHANH",
+        bot: "Thi thử miễn phí có chấm điểm: [dethitiengduc.net]",
+        badge: "GOETHE • TELC • ÖSD",
+        subAnim: "karaoke_word_pop", subTheme: "tiktok_karaoke_gold", subHi: "#FFD615",
+      };
+    }
+    if (preset === "dethitiengduc_yt") {
+      return {
+        aspect: "16:9_blur", edAspect: "16:9", font: "rounded_edtech",
+        barColor: "#0E1E3A", accentColor: "#F5B800", borderColor: "#E2001A", textColor: "#FFFFFF",
+        top: "GIẢI CHI TIẾT ĐỀ THI [GOETHE / TELC B1] — MẸO ĂN TRỌN ĐIỂM",
+        bot: "Luyện full 4 kỹ năng Nghe • Nói • Đọc • Viết tại: [dethitiengduc.net]",
+        badge: "BÀI GIẢNG A1–B2",
+        subAnim: "static_clean", subTheme: "classic_white", subHi: "#FFD615",
+      };
+    }
+    if (preset === "yt_review_2color" || preset === "yt_cinema_gold" || preset === "yt_breaking_red" || preset === "yt_neon_cyber") {
+      return {
+        aspect: "16:9_blur", edAspect: "16:9", font: preset === "yt_cinema_gold" ? "cinema_serif" : "modern_bold",
+        barColor: preset === "yt_breaking_red" ? "#B91C1C" : preset === "yt_neon_cyber" ? "#111536" : "#0A0C12",
+        accentColor: preset === "yt_neon_cyber" ? "#22D3EE" : "#F5D033",
+        borderColor: preset === "yt_neon_cyber" ? "#22D3EE" : "#F5D033", textColor: "#FFFFFF",
+        top: "Tóm Tắt Phim Hay [Kịch Tính] Không Thể Rời Mắt",
+        bot: "Review Phim: [Siêu Phẩm Chọn Lọc] (Bản Full)",
+        badge: "",
+        subAnim: "static_clean", subTheme: "classic_white", subHi: "#F5D033",
+      };
+    }
+    if (preset === "fb_reels_meme" || preset === "fb_white_clean" || preset === "fb_navy_gold" || preset === "fb_feed_4_5") {
+      return {
+        aspect: preset === "fb_feed_4_5" ? "4:5_blur" : "9:16_blur",
+        edAspect: preset === "fb_feed_4_5" ? "fb_feed_4_5" : "fb_reels_9_16",
+        font: preset === "fb_reels_meme" ? "heavy_meme" : "modern_bold",
+        barColor: preset === "fb_white_clean" ? "#FAFAFC" : preset === "fb_navy_gold" ? "#0C1830" : "#C93333",
+        accentColor: preset === "fb_white_clean" ? "#DC2626" : "#F5D033",
+        borderColor: "#F5D033",
+        textColor: preset === "fb_white_clean" ? "#121620" : "#FFFFFF",
+        top: "KHOẢNH KHẮC [CỰC ĐỈNH] KHÔNG THỂ BỎ LỠ",
+        bot: "",
+        badge: "#XU HƯỚNG REELS",
+        subAnim: "karaoke_word_pop", subTheme: "fb_karaoke_pink", subHi: "#FF3DC8", upper: true,
+      };
+    }
+    if (preset === "tiktok_news_60s" || preset === "tiktok_hanoinews" || preset === "tiktok_trending_glow" || preset === "tiktok_luxury_dark") {
+      return {
+        aspect: "9:16_blur", edAspect: "tiktok_9_16",
+        font: preset === "tiktok_hanoinews" ? "impact_news" : preset === "tiktok_luxury_dark" ? "cinema_serif" : "modern_bold",
+        barColor: "#080A10",
+        accentColor: preset === "tiktok_trending_glow" ? "#FF7A00" : preset === "tiktok_hanoinews" ? "#FFE600" : "#F5D033",
+        borderColor: preset === "tiktok_trending_glow" ? "#FF7A00" : "#F5D033",
+        textColor: "#FFFFFF",
+        top: preset === "tiktok_news_60s" ? "THEO: [TIN NÓNG 24H]" : "CÂU CHUYỆN [GÂY BÃO] MẠNG XÃ HỘI",
+        bot: "",
+        badge: preset === "tiktok_hanoinews" ? `TIN TỨC | NEWS | NGÀY ĐĂNG: ${todayStr}` : preset === "tiktok_trending_glow" ? "TRENDING VIRAL" : `NGÀY ĐĂNG: ${todayStr}`,
+        subAnim: "karaoke_word_pop",
+        subTheme: preset === "tiktok_trending_glow" ? "reels_karaoke_cyan" : "tiktok_karaoke_gold",
+        subHi: preset === "tiktok_trending_glow" ? "#22E6F2" : "#FFD615",
+      };
+    }
+    return null;
+  }
+
+  // Viral Social & dethitiengduc.net Frame Quick Presets in Room 2
+  function applyRoom2ViralFramePreset(preset, forceReplaceSampleText = false) {
     document.getElementById("trViralFrameSelect").value = preset;
     document.querySelectorAll(".tr-vframe-btn").forEach((b) => {
       b.classList.toggle("active", b.dataset.vfpreset === preset);
     });
-    const todayStr = new Date().toLocaleDateString("vi-VN");
-    if (preset === "yt_review_2color" || preset === "yt_cinema_gold" || preset === "yt_breaking_red" || preset === "yt_neon_cyber") {
-      document.getElementById("targetAspectSelect").value = "16:9_blur";
-      document.getElementById("trFrameAccentColorInput").value = preset === "yt_neon_cyber" ? "#22D3EE" : "#F5D033";
-      if (preset === "yt_breaking_red") document.getElementById("trFrameBarColorInput").value = "#B91C1C";
-      document.getElementById("trSubAnimSelect").value = "static_clean";
-      subThemeSelect.value = "classic_white";
+    const meta = getPresetSmartMeta(preset);
+    if (meta) {
+      document.getElementById("targetAspectSelect").value = meta.aspect;
+      resetFrameDesignControls("tr", {
+        font: meta.font,
+        bgStyle: "preset_default",
+        barColor: meta.barColor,
+        accentColor: meta.accentColor,
+        borderColor: meta.borderColor,
+        textColor: meta.textColor,
+        useCustomText: false,
+      });
+      document.getElementById("trSubHighlightColorInput").value = meta.subHi;
+      document.getElementById("trSubAnimSelect").value = meta.subAnim;
+      if (meta.upper) document.getElementById("trSubUppercaseCheck").checked = true;
       document.getElementById("trAntiCopyrightCheck").checked = true;
-      if (!document.getElementById("trFrameTopTextInput").value.trim()) {
-        document.getElementById("trFrameTopTextInput").value = "Tóm Tắt Phim Hay [Kịch Tính] Không Thể Rời Mắt";
+      subThemeSelect.value = meta.subTheme;
+
+      const topEl = document.getElementById("trFrameTopTextInput");
+      const botEl = document.getElementById("trFrameBotTextInput");
+      const badgeEl = document.getElementById("trFrameBadgeTextInput");
+      const isDtd = preset.startsWith("dethitiengduc_");
+      if (forceReplaceSampleText || !topEl.value.trim() || (isDtd && !topEl.value.includes("GOETHE") && !topEl.value.includes("TIẾNG ĐỨC"))) {
+        if (meta.top) topEl.value = meta.top;
       }
-      if (!document.getElementById("trFrameBotTextInput").value.trim()) {
-        document.getElementById("trFrameBotTextInput").value = "Review Phim: [Siêu Phẩm Chọn Lọc] (Bản Full)";
+      if (forceReplaceSampleText || !botEl.value.trim() || (isDtd && !botEl.value.includes("dethitiengduc"))) {
+        if (meta.bot) botEl.value = meta.bot;
       }
-    } else if (preset === "fb_reels_meme" || preset === "fb_white_clean" || preset === "fb_navy_gold" || preset === "fb_feed_4_5") {
-      document.getElementById("targetAspectSelect").value = preset === "fb_feed_4_5" ? "4:5_blur" : "9:16_blur";
-      document.getElementById("trFrameBarColorInput").value = preset === "fb_white_clean" ? "#DC2626" : "#C93333";
-      document.getElementById("trFrameAccentColorInput").value = "#F5D033";
-      document.getElementById("trSubHighlightColorInput").value = "#FF3DC8";
-      document.getElementById("trSubAnimSelect").value = "karaoke_word_pop";
-      document.getElementById("trSubUppercaseCheck").checked = true;
-      document.getElementById("trAntiCopyrightCheck").checked = true;
-      subThemeSelect.value = "fb_karaoke_pink";
-      if (!document.getElementById("trFrameTopTextInput").value.trim()) {
-        document.getElementById("trFrameTopTextInput").value = "KHOẢNH KHẮC [CỰC ĐỈNH] KHÔNG THỂ BỎ LỠ";
-      }
-      if (!document.getElementById("trFrameBadgeTextInput").value.trim()) {
-        document.getElementById("trFrameBadgeTextInput").value = "#XU HƯỚNG REELS";
-      }
-    } else if (preset === "tiktok_luxury_dark") {
-      document.getElementById("targetAspectSelect").value = "9:16_blur";
-      document.getElementById("trFrameAccentColorInput").value = "#F5D033";
-      document.getElementById("trSubAnimSelect").value = "karaoke_word_pop";
-      document.getElementById("trAntiCopyrightCheck").checked = true;
-      subThemeSelect.value = "tiktok_karaoke_gold";
-      if (!document.getElementById("trFrameTopTextInput").value.trim()) {
-        document.getElementById("trFrameTopTextInput").value = "CÂU CHUYỆN [GÂY BÃO] MẠNG XÃ HỘI";
-      }
-    } else if (preset === "tiktok_news_60s") {
-      document.getElementById("targetAspectSelect").value = "9:16_blur";
-      document.getElementById("trFrameAccentColorInput").value = "#F5D033";
-      document.getElementById("trSubHighlightColorInput").value = "#FFD615";
-      document.getElementById("trSubAnimSelect").value = "karaoke_word_pop";
-      document.getElementById("trAntiCopyrightCheck").checked = true;
-      subThemeSelect.value = "tiktok_karaoke_gold";
-      if (!document.getElementById("trFrameTopTextInput").value.trim()) {
-        document.getElementById("trFrameTopTextInput").value = "THEO: [TIN NÓNG 24H]";
-      }
-      if (!document.getElementById("trFrameBadgeTextInput").value.trim()) {
-        document.getElementById("trFrameBadgeTextInput").value = `NGÀY ĐĂNG: ${todayStr}`;
-      }
-    } else if (preset === "tiktok_hanoinews") {
-      document.getElementById("targetAspectSelect").value = "9:16_blur";
-      document.getElementById("trFrameAccentColorInput").value = "#FFE600";
-      document.getElementById("trSubHighlightColorInput").value = "#FFD615";
-      document.getElementById("trSubAnimSelect").value = "karaoke_word_pop";
-      document.getElementById("trAntiCopyrightCheck").checked = true;
-      subThemeSelect.value = "tiktok_karaoke_gold";
-      if (!document.getElementById("trFrameBadgeTextInput").value.trim()) {
-        document.getElementById("trFrameBadgeTextInput").value = `TIN TỨC | NEWS | NGÀY ĐĂNG: ${todayStr}`;
-      }
-    } else if (preset === "tiktok_trending_glow") {
-      document.getElementById("targetAspectSelect").value = "9:16_blur";
-      document.getElementById("trFrameAccentColorInput").value = "#FF7A00";
-      document.getElementById("trSubHighlightColorInput").value = "#22E6F2";
-      document.getElementById("trSubAnimSelect").value = "karaoke_word_pop";
-      document.getElementById("trAntiCopyrightCheck").checked = true;
-      subThemeSelect.value = "reels_karaoke_cyan";
-      if (!document.getElementById("trFrameBadgeTextInput").value.trim()) {
-        document.getElementById("trFrameBadgeTextInput").value = "TRENDING VIRAL";
+      if (forceReplaceSampleText || !badgeEl.value.trim() || isDtd) {
+        if (meta.badge !== undefined) badgeEl.value = meta.badge;
       }
     }
+    // Mirror live to inline result preview if a video is open below!
+    if (!document.getElementById("resultWorkspace").classList.contains("hidden")) {
+      syncTrFrameFieldsToResInline();
+      updateResLiveFramePreview(preset !== "none");
+    }
+  }
+
+  function syncTrFrameFieldsToResInline() {
+    document.getElementById("resFramePresetSelect").value = document.getElementById("trViralFrameSelect").value || "none";
+    document.getElementById("resFrameFontSelect").value = document.getElementById("trFrameFontSelect").value || "modern_bold";
+    document.getElementById("resFrameBgStyleSelect").value = document.getElementById("trFrameBgStyleSelect").value || "preset_default";
+    document.getElementById("resFrameBarColorInput").value = document.getElementById("trFrameBarColorInput").value || "#C93333";
+    document.getElementById("resFrameAccentColorInput").value = document.getElementById("trFrameAccentColorInput").value || "#F5D033";
+    document.getElementById("resUseCustomTextColorCheck").checked = document.getElementById("trUseCustomTextColorCheck").checked;
+    document.getElementById("resFrameTextColorInput").value = document.getElementById("trFrameTextColorInput").value || "#FFFFFF";
+    document.getElementById("resFrameBorderColorInput").value = document.getElementById("trFrameBorderColorInput").value || "#F5D033";
+    document.getElementById("resFrameBarSizeRange").value = document.getElementById("trFrameBarSizeRange").value || "0";
+    document.getElementById("resFrameBarSizeLbl").textContent = formatBarSizeLbl(document.getElementById("resFrameBarSizeRange").value);
+    document.getElementById("resFrameFontScaleRange").value = document.getElementById("trFrameFontScaleRange").value || "100";
+    document.getElementById("resFrameFontScaleLbl").textContent = `${document.getElementById("resFrameFontScaleRange").value}%`;
+    document.getElementById("resFrameStrokeRange").value = document.getElementById("trFrameStrokeRange").value || "-1";
+    document.getElementById("resFrameStrokeLbl").textContent = formatStrokeOrBorderLbl(document.getElementById("resFrameStrokeRange").value);
+    document.getElementById("resFrameBorderPxRange").value = document.getElementById("trFrameBorderPxRange").value || "-1";
+    document.getElementById("resFrameBorderPxLbl").textContent = formatStrokeOrBorderLbl(document.getElementById("resFrameBorderPxRange").value);
+    document.getElementById("resFrameTopInput").value = document.getElementById("trFrameTopTextInput").value;
+    document.getElementById("resFrameBotInput").value = document.getElementById("trFrameBotTextInput").value;
+    document.getElementById("resFrameBadgeInput").value = document.getElementById("trFrameBadgeTextInput").value;
   }
 
   document.querySelectorAll(".tr-vframe-btn").forEach((btn) => {
@@ -1325,6 +1504,38 @@
   });
   document.getElementById("trViralFrameSelect").addEventListener("change", (ev) => {
     applyRoom2ViralFramePreset(ev.target.value || "none");
+  });
+  bindFrameDesignerSliders("tr", () => {
+    if (!document.getElementById("resultWorkspace").classList.contains("hidden")) {
+      syncTrFrameFieldsToResInline();
+      updateResLiveFramePreview(true);
+    }
+  });
+  ["trFrameTopTextInput", "trFrameBotTextInput", "trFrameBadgeTextInput"].forEach((tid) => {
+    document.getElementById(tid).addEventListener("input", () => {
+      if (!document.getElementById("resultWorkspace").classList.contains("hidden")) {
+        syncTrFrameFieldsToResInline();
+        updateResLiveFramePreview(true);
+      }
+    });
+  });
+  document.getElementById("trResetFrameDesignBtn").addEventListener("click", () => {
+    const cur = document.getElementById("trViralFrameSelect").value || "none";
+    const meta = getPresetSmartMeta(cur) || {};
+    resetFrameDesignControls("tr", {
+      font: meta.font || "modern_bold",
+      bgStyle: "preset_default",
+      barColor: meta.barColor || "#C93333",
+      accentColor: meta.accentColor || "#F5D033",
+      borderColor: meta.borderColor || "#F5D033",
+      textColor: meta.textColor || "#FFFFFF",
+      useCustomText: false,
+    });
+    if (!document.getElementById("resultWorkspace").classList.contains("hidden")) {
+      syncTrFrameFieldsToResInline();
+      updateResLiveFramePreview(cur !== "none");
+    }
+    showAppToast("🔄 Đã đặt lại màu sắc, kiểu chữ & độ dày về mặc định chuẩn của mẫu khung!");
   });
 
   function renderYtAuditHtml(data, showRules = false) {
@@ -1451,6 +1662,16 @@
       frame_badge_text: document.getElementById("trFrameBadgeTextInput").value.trim(),
       frame_bar_color: document.getElementById("trFrameBarColorInput").value || "#C93333",
       frame_accent_color: document.getElementById("trFrameAccentColorInput").value || "#F5D033",
+      frame_text_color: document.getElementById("trUseCustomTextColorCheck").checked
+        ? document.getElementById("trFrameTextColorInput").value || "#FFFFFF"
+        : "",
+      frame_border_color: document.getElementById("trFrameBorderColorInput").value || "#F5D033",
+      frame_font_family: document.getElementById("trFrameFontSelect").value || "modern_bold",
+      frame_bg_style: document.getElementById("trFrameBgStyleSelect").value || "preset_default",
+      frame_bar_size_pct: parseInt(document.getElementById("trFrameBarSizeRange").value || "0", 10),
+      frame_font_scale_pct: parseInt(document.getElementById("trFrameFontScaleRange").value || "100", 10),
+      frame_stroke_px: parseInt(document.getElementById("trFrameStrokeRange").value || "-1", 10),
+      frame_border_px: parseInt(document.getElementById("trFrameBorderPxRange").value || "-1", 10),
       scrolling_ticker_text: document.getElementById("trScrollingTickerInput").value.trim(),
       anti_copyright_shield: document.getElementById("trAntiCopyrightCheck").checked,
       yt_reup_mode: document.getElementById("trYtReupModeSelect").value || "off",
@@ -1548,6 +1769,14 @@
       frame_badge_text: baseOpts.frame_badge_text,
       frame_bar_color: baseOpts.frame_bar_color,
       frame_accent_color: baseOpts.frame_accent_color,
+      frame_text_color: baseOpts.frame_text_color,
+      frame_border_color: baseOpts.frame_border_color,
+      frame_font_family: baseOpts.frame_font_family,
+      frame_bg_style: baseOpts.frame_bg_style,
+      frame_bar_size_pct: baseOpts.frame_bar_size_pct,
+      frame_font_scale_pct: baseOpts.frame_font_scale_pct,
+      frame_stroke_px: baseOpts.frame_stroke_px,
+      frame_border_px: baseOpts.frame_border_px,
       scrolling_ticker_text: baseOpts.scrolling_ticker_text,
       target_aspect: baseOpts.target_aspect,
       sub_theme: baseOpts.sub_theme,
@@ -1678,53 +1907,163 @@
     return `<span style="color:${baseColor};">${escapeHtml(txt)}</span>`;
   }
 
+  function hexLuminance(hex) {
+    const clean = (hex || "#000000").replace("#", "");
+    if (clean.length !== 6) return 0;
+    const r = parseInt(clean.slice(0, 2), 16);
+    const g = parseInt(clean.slice(2, 4), 16);
+    const b = parseInt(clean.slice(4, 6), 16);
+    return 0.299 * r + 0.587 * g + 0.114 * b;
+  }
+
+  function buildStrokeCssShadow(strokePx, lightBg) {
+    if (strokePx === 0) return "none";
+    if (strokePx < 0) {
+      return lightBg ? "none" : "0 2px 6px rgba(0,0,0,0.88)";
+    }
+    const px = Math.min(6, Math.max(1, Math.round(strokePx * 0.55)));
+    return `-${px}px -${px}px 0 #000, ${px}px -${px}px 0 #000, -${px}px ${px}px 0 #000, ${px}px ${px}px 0 #000, 0 3px 7px rgba(0,0,0,0.85)`;
+  }
+
   function updateResLiveFramePreview(activeEdit = true) {
     if (!resLiveTopBar || !resLiveBotBar || !resLiveBadgePill) return;
+    const wrapEl = document.getElementById("resultVideoWrap");
     if (!activeEdit) {
       resLiveTopBar.classList.add("hidden");
       resLiveBotBar.classList.add("hidden");
       resLiveBadgePill.classList.add("hidden");
+      if (wrapEl) wrapEl.style.outline = "";
       return;
     }
     const preset = document.getElementById("resFramePresetSelect").value || "none";
+    const fontKey = document.getElementById("resFrameFontSelect").value || "modern_bold";
+    const bgMode = document.getElementById("resFrameBgStyleSelect").value || "preset_default";
     const topTxt = document.getElementById("resFrameTopInput").value.trim();
     const botTxt = document.getElementById("resFrameBotInput").value.trim();
     const badgeTxt = document.getElementById("resFrameBadgeInput").value.trim();
     const barCol = document.getElementById("resFrameBarColorInput").value || "#C93333";
     const accCol = document.getElementById("resFrameAccentColorInput").value || "#F5D033";
+    const useCustomTxt = document.getElementById("resUseCustomTextColorCheck").checked;
+    const customTxtCol = document.getElementById("resFrameTextColorInput").value || "#FFFFFF";
+    const bdrCol = document.getElementById("resFrameBorderColorInput").value || "#F5D033";
+    const barSizePct = parseInt(document.getElementById("resFrameBarSizeRange").value || "0", 10);
+    const fontScalePct = parseInt(document.getElementById("resFrameFontScaleRange").value || "100", 10);
+    const strokePx = parseInt(document.getElementById("resFrameStrokeRange").value || "-1", 10);
+    const borderPx = parseInt(document.getElementById("resFrameBorderPxRange").value || "-1", 10);
 
-    const isWhite = preset === "fb_white_clean";
-    const isRedOrMeme = preset === "fb_reels_meme" || preset === "yt_breaking_red" || preset === "fb_feed_4_5";
-    const isNavy = preset === "fb_navy_gold";
+    const isDtd = preset.startsWith("dethitiengduc_");
+    const isCream = preset === "dethitiengduc_cream" || preset === "fb_white_clean";
+    const isFestive = preset === "dethitiengduc_festive";
+    const isNavy = preset === "fb_navy_gold" || preset === "dethitiengduc_yt";
     const isNeon = preset === "yt_neon_cyber";
-    const bgStyle =
-      preset === "none" && !topTxt && !botTxt
-        ? "transparent"
-        : isWhite
-        ? "rgba(250,250,252,0.95)"
-        : isRedOrMeme
-        ? barCol
-        : isNavy
-        ? "rgba(12,24,48,0.94)"
-        : isNeon
-        ? "linear-gradient(90deg,rgba(14,18,44,0.94),rgba(36,16,64,0.94))"
-        : "rgba(6,8,14,0.92)";
-    const baseInk = isWhite ? "#111827" : "#FFFFFF";
-    const hiInk = isWhite ? barCol : accCol;
 
-    if (topTxt && preset !== "none") {
-      resLiveTopBar.style.background = bgStyle;
-      resLiveTopBar.style.textShadow = isWhite ? "none" : "0 2px 6px rgba(0,0,0,0.85)";
-      resLiveTopBar.innerHTML = renderTwoColorPreviewHtml(topTxt, baseInk, hiInk);
+    let bgCss = "rgba(6,8,14,0.92)";
+    let lightSurface = false;
+    if (bgMode === "solid_color") {
+      bgCss = barCol;
+      lightSurface = hexLuminance(barCol) > 175;
+    } else if (bgMode === "gradient_2color") {
+      bgCss = `linear-gradient(135deg, ${barCol}, ${bdrCol})`;
+      lightSurface = (hexLuminance(barCol) + hexLuminance(bdrCol)) / 2 > 180;
+    } else if (bgMode === "doodle_pattern") {
+      bgCss = `radial-gradient(rgba(255,255,255,0.16) 1.5px, transparent 1.5px) 0 0 / 16px 16px, ${barCol}`;
+      lightSurface = hexLuminance(barCol) > 180;
+    } else if (bgMode === "motion_blur") {
+      bgCss = "rgba(15, 23, 42, 0.56)";
+    } else if (bgMode === "german_tricolor") {
+      bgCss = "linear-gradient(180deg, rgba(10,12,18,0.96), rgba(18,20,28,0.94))";
+    } else {
+      // preset_default — still responsive to custom bar color!
+      const isDefaultRed = barCol.toUpperCase() === "#C93333";
+      if (preset === "dethitiengduc_cream") {
+        bgCss = isDefaultRed ? "#FBF7EF" : barCol;
+        lightSurface = hexLuminance(isDefaultRed ? "#FBF7EF" : barCol) > 165;
+      } else if (isFestive) {
+        const c1 = isDefaultRed ? "#083E2A" : barCol;
+        bgCss = `linear-gradient(135deg, ${c1}, #94181C)`;
+      } else if (preset === "dethitiengduc_tiktok" || preset.startsWith("tiktok_news") || preset === "tiktok_hanoinews" || preset === "tiktok_trending_glow") {
+        bgCss = "rgba(10, 18, 34, 0.68)";
+      } else if (preset === "fb_white_clean") {
+        const c1 = isDefaultRed ? "#FAFAFC" : barCol;
+        bgCss = c1;
+        lightSurface = hexLuminance(c1) > 165;
+      } else if (isNavy) {
+        bgCss = isDefaultRed ? "rgba(14,30,58,0.95)" : barCol;
+        lightSurface = !isDefaultRed && hexLuminance(barCol) > 175;
+      } else if (isNeon) {
+        bgCss = isDefaultRed ? "linear-gradient(90deg,rgba(14,18,44,0.95),rgba(36,16,64,0.95))" : `linear-gradient(90deg, ${barCol}, #241040)`;
+      } else if (preset === "fb_reels_meme" || preset === "yt_breaking_red" || preset === "fb_feed_4_5") {
+        bgCss = barCol;
+        lightSurface = hexLuminance(barCol) > 180;
+      } else {
+        bgCss = isDefaultRed ? "rgba(6,8,14,0.93)" : barCol;
+        lightSurface = !isDefaultRed && hexLuminance(barCol) > 180;
+      }
+    }
+
+    const baseInk = useCustomTxt
+      ? customTxtCol
+      : preset === "dethitiengduc_cream" && lightSurface
+      ? "#142D55"
+      : lightSurface
+      ? "#111827"
+      : "#FFFFFF";
+    const hiInk =
+      preset === "dethitiengduc_cream" && accCol.toUpperCase() === "#F5D033" && lightSurface
+        ? "#E2001A"
+        : preset === "fb_white_clean" && accCol.toUpperCase() === "#F5D033" && lightSurface
+        ? "#DC2626"
+        : accCol;
+
+    const cssFont = FRAME_FONT_CSS_MAP[fontKey] || FRAME_FONT_CSS_MAP.modern_bold;
+    const cssStyle = fontKey === "italic_drama" ? "italic" : "normal";
+    const scaleMul = Math.max(0.65, Math.min(1.55, fontScalePct / 100.0));
+    const shadowCss = buildStrokeCssShadow(strokePx, lightSurface);
+    const hasGermanRibbon = isDtd || bgMode === "german_tricolor";
+    const germanRibbonHtml = `<div style="width:100%;height:4px;display:flex;border-radius:2px;overflow:hidden;margin:1px 0;"><span style="flex:1;background:#111111;"></span><span style="flex:1;background:#E2001A;"></span><span style="flex:1;background:#F5B800;"></span></div>`;
+    const dtdBrandMiniHtml = isDtd
+      ? `<div style="display:inline-flex;align-items:center;gap:6px;font-family:${FRAME_FONT_CSS_MAP.rounded_edtech};font-style:normal;margin-bottom:2px;">
+          <span style="display:inline-flex;flex-direction:column;align-items:center;justify-content:center;width:22px;height:22px;border-radius:6px;background:#FFFDF6;border:1.5px solid #F0A12A;color:#082E63;font-weight:900;font-size:12px;line-height:1;">D<span style="display:flex;width:15px;height:3px;margin-top:1px;"><i style="flex:1;background:#111;"></i><i style="flex:1;background:#E2001A;"></i><i style="flex:1;background:#F5B800;"></i></span></span>
+          <span style="font-size:11px;font-weight:900;color:${lightSurface ? "#142D55" : "#FDE047"};letter-spacing:0.3px;">ĐỀ THI TIẾNG ĐỨC</span>
+          <span style="font-size:10.5px;font-weight:800;padding:1px 7px;border-radius:99px;background:${lightSurface ? "#142D55" : "rgba(255,255,255,0.16)"};color:#FFF;">dethitiengduc.net</span>
+        </div>`
+      : "";
+    const dtdChipsMiniHtml = isDtd
+      ? `<div style="display:inline-flex;gap:5px;align-items:center;font-size:10px;font-weight:800;font-style:normal;margin-top:2px;">
+          <span style="padding:1px 7px;border-radius:99px;background:#A0C814;color:#0F1E05;">Goethe</span>
+          <span style="padding:1px 7px;border-radius:99px;background:#C90300;color:#FFF;">telc</span>
+          <span style="padding:1px 7px;border-radius:99px;background:#0756B5;color:#FFF;">ÖSD • DTZ</span>
+          <span style="padding:1px 7px;border-radius:99px;background:#F2C75B;color:#1C1608;">A1 – B2</span>
+        </div>`
+      : "";
+
+    const minBarCss = barSizePct >= 8 ? `${Math.min(28, Math.round(barSizePct * 0.72))}%` : "9.5%";
+
+    if ((topTxt || isDtd) && preset !== "none") {
+      resLiveTopBar.style.background = bgCss;
+      resLiveTopBar.style.minHeight = minBarCss;
+      resLiveTopBar.style.fontFamily = cssFont;
+      resLiveTopBar.style.fontStyle = cssStyle;
+      resLiveTopBar.style.fontSize = `calc(clamp(13px, 1.8vw, 21px) * ${scaleMul.toFixed(2)})`;
+      resLiveTopBar.style.textShadow = shadowCss;
+      resLiveTopBar.style.backdropFilter = bgMode === "motion_blur" || preset === "dethitiengduc_tiktok" ? "blur(10px)" : "none";
+      const lineHtml = topTxt ? `<div>${renderTwoColorPreviewHtml(topTxt, baseInk, hiInk)}</div>` : "";
+      resLiveTopBar.innerHTML = `${dtdBrandMiniHtml}${lineHtml}${hasGermanRibbon ? germanRibbonHtml : ""}`;
       resLiveTopBar.classList.remove("hidden");
     } else {
       resLiveTopBar.classList.add("hidden");
     }
 
-    if (botTxt && preset !== "none") {
-      resLiveBotBar.style.background = preset === "yt_breaking_red" ? "rgba(18,22,32,0.94)" : bgStyle;
-      resLiveBotBar.style.textShadow = isWhite ? "none" : "0 2px 6px rgba(0,0,0,0.85)";
-      resLiveBotBar.innerHTML = renderTwoColorPreviewHtml(botTxt, baseInk, hiInk);
+    if ((botTxt || isDtd) && preset !== "none") {
+      resLiveBotBar.style.background = preset === "yt_breaking_red" && bgMode === "preset_default" ? "rgba(18,22,32,0.94)" : bgCss;
+      resLiveBotBar.style.minHeight = barSizePct >= 8 ? `${Math.min(26, Math.round(barSizePct * 0.66))}%` : "8.5%";
+      resLiveBotBar.style.fontFamily = cssFont;
+      resLiveBotBar.style.fontStyle = cssStyle;
+      resLiveBotBar.style.fontSize = `calc(clamp(12px, 1.55vw, 19px) * ${scaleMul.toFixed(2)})`;
+      resLiveBotBar.style.textShadow = shadowCss;
+      resLiveBotBar.style.backdropFilter = bgMode === "motion_blur" || preset === "dethitiengduc_tiktok" ? "blur(10px)" : "none";
+      const botLineHtml = botTxt ? `<div>${renderTwoColorPreviewHtml(botTxt, baseInk, hiInk)}</div>` : "";
+      resLiveBotBar.innerHTML = `${hasGermanRibbon ? germanRibbonHtml : ""}${botLineHtml}${dtdChipsMiniHtml}`;
       resLiveBotBar.classList.remove("hidden");
     } else {
       resLiveBotBar.classList.add("hidden");
@@ -1732,19 +2071,74 @@
 
     if (badgeTxt && preset !== "none") {
       resLiveBadgePill.textContent = badgeTxt;
-      resLiveBadgePill.style.color = accCol;
+      resLiveBadgePill.style.fontFamily = cssFont;
+      resLiveBadgePill.style.background = isDtd ? "rgba(226,0,26,0.92)" : "rgba(15,23,42,0.88)";
+      resLiveBadgePill.style.color = isDtd ? "#FFFFFF" : accCol;
+      resLiveBadgePill.style.borderColor = isDtd ? "#F5B800" : accCol;
       resLiveBadgePill.classList.remove("hidden");
     } else {
       resLiveBadgePill.classList.add("hidden");
     }
+
+    if (wrapEl) {
+      if (preset !== "none" && borderPx > 0) {
+        wrapEl.style.outline = `${Math.min(8, Math.max(1, Math.round(borderPx * 0.6)))}px solid ${bdrCol}`;
+        wrapEl.style.outlineOffset = "-3px";
+      } else {
+        wrapEl.style.outline = "";
+      }
+    }
   }
 
-  ["resFramePresetSelect", "resFrameBarColorInput", "resFrameAccentColorInput"].forEach((id) => {
-    document.getElementById(id).addEventListener("input", () => updateResLiveFramePreview(true));
-    document.getElementById(id).addEventListener("change", () => updateResLiveFramePreview(true));
+  function applyInlineResPresetSmartDefaults(preset, fillSampleIfEmpty = true) {
+    document.getElementById("resFramePresetSelect").value = preset;
+    document.querySelectorAll(".res-qpreset-btn").forEach((b) => {
+      b.classList.toggle("active", b.dataset.rpreset === preset);
+    });
+    const meta = getPresetSmartMeta(preset);
+    if (meta) {
+      resetFrameDesignControls("res", {
+        font: meta.font,
+        bgStyle: "preset_default",
+        barColor: meta.barColor,
+        accentColor: meta.accentColor,
+        borderColor: meta.borderColor,
+        textColor: meta.textColor,
+        useCustomText: false,
+      });
+      if (fillSampleIfEmpty) {
+        const tEl = document.getElementById("resFrameTopInput");
+        const bEl = document.getElementById("resFrameBotInput");
+        const bgEl = document.getElementById("resFrameBadgeInput");
+        const isDtd = preset.startsWith("dethitiengduc_");
+        if (!tEl.value.trim() || isDtd) {
+          if (meta.top) tEl.value = meta.top;
+        }
+        if (!bEl.value.trim() || isDtd) {
+          if (meta.bot) bEl.value = meta.bot;
+        }
+        if (!bgEl.value.trim() || isDtd) {
+          if (meta.badge !== undefined) bgEl.value = meta.badge;
+        }
+      }
+    }
+    updateResLiveFramePreview(preset !== "none");
+  }
+
+  document.querySelectorAll(".res-qpreset-btn").forEach((btn) => {
+    btn.addEventListener("click", () => applyInlineResPresetSmartDefaults(btn.dataset.rpreset || "none", true));
   });
+  document.getElementById("resFramePresetSelect").addEventListener("change", (e) => {
+    applyInlineResPresetSmartDefaults(e.target.value || "none", true);
+  });
+  bindFrameDesignerSliders("res", () => updateResLiveFramePreview(true));
   ["resFrameTopInput", "resFrameBotInput", "resFrameBadgeInput"].forEach((id) => {
     document.getElementById(id).addEventListener("input", () => updateResLiveFramePreview(true));
+  });
+  document.getElementById("resResetFrameDesignBtn").addEventListener("click", () => {
+    const cur = document.getElementById("resFramePresetSelect").value || "none";
+    applyInlineResPresetSmartDefaults(cur, false);
+    showAppToast("🔄 Đã đặt lại màu sắc, kiểu chữ & độ dày về mặc định mẫu khung!");
   });
 
   function syncResDraggableLogoUI() {
@@ -1898,6 +2292,16 @@
         frame_badge_text: document.getElementById("resFrameBadgeInput").value.trim(),
         frame_bar_color: document.getElementById("resFrameBarColorInput").value || "#C93333",
         frame_accent_color: document.getElementById("resFrameAccentColorInput").value || "#F5D033",
+        frame_text_color: document.getElementById("resUseCustomTextColorCheck").checked
+          ? document.getElementById("resFrameTextColorInput").value || "#FFFFFF"
+          : "",
+        frame_border_color: document.getElementById("resFrameBorderColorInput").value || "#F5D033",
+        frame_font_family: document.getElementById("resFrameFontSelect").value || "modern_bold",
+        frame_bg_style: document.getElementById("resFrameBgStyleSelect").value || "preset_default",
+        frame_bar_size_pct: parseInt(document.getElementById("resFrameBarSizeRange").value || "0", 10),
+        frame_font_scale_pct: parseInt(document.getElementById("resFrameFontScaleRange").value || "100", 10),
+        frame_stroke_px: parseInt(document.getElementById("resFrameStrokeRange").value || "-1", 10),
+        frame_border_px: parseInt(document.getElementById("resFrameBorderPxRange").value || "-1", 10),
         logo_path: state.trUploadedLogoPath || "",
         logo_position: document.getElementById("resLogoPosSelect").value || "top_right",
         logo_x: Number((state.resLogoX ?? 0.80).toFixed(4)),
@@ -2002,6 +2406,15 @@
     const newBadge = document.getElementById("resFrameBadgeInput").value.trim();
     const newBarCol = document.getElementById("resFrameBarColorInput").value || "#C93333";
     const newAccCol = document.getElementById("resFrameAccentColorInput").value || "#F5D033";
+    const newUseCustomTxt = document.getElementById("resUseCustomTextColorCheck").checked;
+    const newTxtCol = newUseCustomTxt ? document.getElementById("resFrameTextColorInput").value || "#FFFFFF" : "";
+    const newBdrCol = document.getElementById("resFrameBorderColorInput").value || "#F5D033";
+    const newFontFam = document.getElementById("resFrameFontSelect").value || "modern_bold";
+    const newBgStyle = document.getElementById("resFrameBgStyleSelect").value || "preset_default";
+    const newBarSz = parseInt(document.getElementById("resFrameBarSizeRange").value || "0", 10);
+    const newFontScale = parseInt(document.getElementById("resFrameFontScaleRange").value || "100", 10);
+    const newStrokePx = parseInt(document.getElementById("resFrameStrokeRange").value || "-1", 10);
+    const newBorderPx = parseInt(document.getElementById("resFrameBorderPxRange").value || "-1", 10);
     const fastNoSub = document.getElementById("resFastNoSubCheck").checked;
     const newLogoPath = state.trUploadedLogoPath || "";
     const newLogoPos = document.getElementById("resLogoPosSelect").value || "top_right";
@@ -2015,6 +2428,19 @@
     document.getElementById("trFrameBadgeTextInput").value = newBadge;
     document.getElementById("trFrameBarColorInput").value = newBarCol;
     document.getElementById("trFrameAccentColorInput").value = newAccCol;
+    document.getElementById("trUseCustomTextColorCheck").checked = newUseCustomTxt;
+    if (newTxtCol) document.getElementById("trFrameTextColorInput").value = newTxtCol;
+    document.getElementById("trFrameBorderColorInput").value = newBdrCol;
+    document.getElementById("trFrameFontSelect").value = newFontFam;
+    document.getElementById("trFrameBgStyleSelect").value = newBgStyle;
+    document.getElementById("trFrameBarSizeRange").value = String(newBarSz);
+    document.getElementById("trFrameBarSizeLbl").textContent = formatBarSizeLbl(newBarSz);
+    document.getElementById("trFrameFontScaleRange").value = String(newFontScale);
+    document.getElementById("trFrameFontScaleLbl").textContent = `${newFontScale}%`;
+    document.getElementById("trFrameStrokeRange").value = String(newStrokePx);
+    document.getElementById("trFrameStrokeLbl").textContent = formatStrokeOrBorderLbl(newStrokePx);
+    document.getElementById("trFrameBorderPxRange").value = String(newBorderPx);
+    document.getElementById("trFrameBorderPxLbl").textContent = formatStrokeOrBorderLbl(newBorderPx);
     document.getElementById("trLogoPosSelect").value = newLogoPos;
     document.getElementById("trLogoScaleRange").value = String(newLogoScale);
     document.getElementById("trLogoScaleLbl").textContent = `${newLogoScale}%`;
@@ -2027,6 +2453,14 @@
       frame_badge_text: newBadge,
       frame_bar_color: newBarCol,
       frame_accent_color: newAccCol,
+      frame_text_color: newTxtCol,
+      frame_border_color: newBdrCol,
+      frame_font_family: newFontFam,
+      frame_bg_style: newBgStyle,
+      frame_bar_size_pct: newBarSz,
+      frame_font_scale_pct: newFontScale,
+      frame_stroke_px: newStrokePx,
+      frame_border_px: newBorderPx,
       logo_path: newLogoPath,
       logo_position: newLogoPos,
       logo_x: Number((state.resLogoX ?? 0.80).toFixed(4)),
@@ -2070,6 +2504,19 @@
     document.getElementById("edViralFrameSelect").value = vf;
     document.getElementById("edFrameBarColorInput").value = document.getElementById("trFrameBarColorInput").value || "#C93333";
     document.getElementById("edFrameAccentColorInput").value = document.getElementById("trFrameAccentColorInput").value || "#F5D033";
+    document.getElementById("edUseCustomTextColorCheck").checked = document.getElementById("trUseCustomTextColorCheck").checked;
+    document.getElementById("edFrameTextColorInput").value = document.getElementById("trFrameTextColorInput").value || "#FFFFFF";
+    document.getElementById("edFrameBorderColorInput").value = document.getElementById("trFrameBorderColorInput").value || "#F5D033";
+    document.getElementById("edFrameFontSelect").value = document.getElementById("trFrameFontSelect").value || "modern_bold";
+    document.getElementById("edFrameBgStyleSelect").value = document.getElementById("trFrameBgStyleSelect").value || "preset_default";
+    document.getElementById("edFrameBarSizeRange").value = document.getElementById("trFrameBarSizeRange").value || "0";
+    document.getElementById("edFrameBarSizeLbl").textContent = formatBarSizeLbl(document.getElementById("edFrameBarSizeRange").value);
+    document.getElementById("edFrameFontScaleRange").value = document.getElementById("trFrameFontScaleRange").value || "100";
+    document.getElementById("edFrameFontScaleLbl").textContent = `${document.getElementById("edFrameFontScaleRange").value}%`;
+    document.getElementById("edFrameStrokeRange").value = document.getElementById("trFrameStrokeRange").value || "-1";
+    document.getElementById("edFrameStrokeLbl").textContent = formatStrokeOrBorderLbl(document.getElementById("edFrameStrokeRange").value);
+    document.getElementById("edFrameBorderPxRange").value = document.getElementById("trFrameBorderPxRange").value || "-1";
+    document.getElementById("edFrameBorderPxLbl").textContent = formatStrokeOrBorderLbl(document.getElementById("edFrameBorderPxRange").value);
     document.getElementById("edFrameTopTextInput").value = document.getElementById("trFrameTopTextInput").value.trim();
     document.getElementById("edFrameBotTextInput").value = document.getElementById("trFrameBotTextInput").value.trim();
     document.getElementById("edFrameBadgeInput").value = document.getElementById("trFrameBadgeTextInput").value.trim();
@@ -2083,7 +2530,8 @@
     document.getElementById("edYtBgmMoodSelect").value = document.getElementById("trYtBgmMoodSelect").value || "suspense_thriller";
     document.getElementById("edBlurCornerSelect").value = document.getElementById("trBlurCornerSelect").value || "none";
     if (vf !== "none") {
-      document.getElementById("edAspectSelect").value = vf === "yt_review_2color" ? "16:9" : "tiktok_9_16";
+      const meta = getPresetSmartMeta(vf);
+      document.getElementById("edAspectSelect").value = meta?.edAspect || (vf.startsWith("yt_") || vf === "dethitiengduc_yt" ? "16:9" : "tiktok_9_16");
     }
     const vaultPath = trVaultVideoSelect.value || state.activeVariantDiskPath || state.activeJob?.saved_disk_path || "";
     if (vaultPath) {
@@ -2545,11 +2993,28 @@
     // Populate inline Quick Frame & Text Editor right below the video player!
     const jo = job.options || {};
     document.getElementById("resFramePresetSelect").value = jo.viral_frame_preset || "none";
+    document.querySelectorAll(".res-qpreset-btn").forEach((b) => {
+      b.classList.toggle("active", b.dataset.rpreset === (jo.viral_frame_preset || "none"));
+    });
     document.getElementById("resFrameTopInput").value = jo.frame_top_text || "";
     document.getElementById("resFrameBotInput").value = jo.frame_bottom_text || "";
     document.getElementById("resFrameBadgeInput").value = jo.frame_badge_text || "";
     document.getElementById("resFrameBarColorInput").value = jo.frame_bar_color || "#C93333";
     document.getElementById("resFrameAccentColorInput").value = jo.frame_accent_color || "#F5D033";
+    const hasSavedCustomTxt = Boolean((jo.frame_text_color || "").trim());
+    document.getElementById("resUseCustomTextColorCheck").checked = hasSavedCustomTxt;
+    document.getElementById("resFrameTextColorInput").value = hasSavedCustomTxt ? jo.frame_text_color : "#FFFFFF";
+    document.getElementById("resFrameBorderColorInput").value = jo.frame_border_color || "#F5D033";
+    document.getElementById("resFrameFontSelect").value = jo.frame_font_family || "modern_bold";
+    document.getElementById("resFrameBgStyleSelect").value = jo.frame_bg_style || "preset_default";
+    document.getElementById("resFrameBarSizeRange").value = String(jo.frame_bar_size_pct ?? 0);
+    document.getElementById("resFrameBarSizeLbl").textContent = formatBarSizeLbl(jo.frame_bar_size_pct ?? 0);
+    document.getElementById("resFrameFontScaleRange").value = String(jo.frame_font_scale_pct ?? 100);
+    document.getElementById("resFrameFontScaleLbl").textContent = `${jo.frame_font_scale_pct ?? 100}%`;
+    document.getElementById("resFrameStrokeRange").value = String(jo.frame_stroke_px ?? -1);
+    document.getElementById("resFrameStrokeLbl").textContent = formatStrokeOrBorderLbl(jo.frame_stroke_px ?? -1);
+    document.getElementById("resFrameBorderPxRange").value = String(jo.frame_border_px ?? -1);
+    document.getElementById("resFrameBorderPxLbl").textContent = formatStrokeOrBorderLbl(jo.frame_border_px ?? -1);
     document.getElementById("resLogoPosSelect").value = jo.logo_position || "top_right";
     state.resLogoX = jo.logo_x ?? 0.80;
     state.resLogoY = jo.logo_y ?? 0.04;
@@ -3380,6 +3845,15 @@
         frameBadgeTxt: document.getElementById("edFrameBadgeInput").value,
         frameBarCol: document.getElementById("edFrameBarColorInput").value,
         frameAccCol: document.getElementById("edFrameAccentColorInput").value,
+        frameUseTxtCol: document.getElementById("edUseCustomTextColorCheck").checked,
+        frameTxtCol: document.getElementById("edFrameTextColorInput").value,
+        frameBdrCol: document.getElementById("edFrameBorderColorInput").value,
+        frameFont: document.getElementById("edFrameFontSelect").value,
+        frameBgStyle: document.getElementById("edFrameBgStyleSelect").value,
+        frameBarSize: document.getElementById("edFrameBarSizeRange").value,
+        frameFontScale: document.getElementById("edFrameFontScaleRange").value,
+        frameStroke: document.getElementById("edFrameStrokeRange").value,
+        frameBorderPx: document.getElementById("edFrameBorderPxRange").value,
         scrollTicker: document.getElementById("edScrollingTickerInput").value,
         color: document.getElementById("edColorSelect").value,
         bright: document.getElementById("edBrightRange").value,
@@ -3459,6 +3933,19 @@
     document.getElementById("edFrameBadgeInput").value = snap.frameBadgeTxt || "";
     document.getElementById("edFrameBarColorInput").value = snap.frameBarCol || "#C93333";
     document.getElementById("edFrameAccentColorInput").value = snap.frameAccCol || "#F5D033";
+    document.getElementById("edUseCustomTextColorCheck").checked = Boolean(snap.frameUseTxtCol);
+    document.getElementById("edFrameTextColorInput").value = snap.frameTxtCol || "#FFFFFF";
+    document.getElementById("edFrameBorderColorInput").value = snap.frameBdrCol || "#F5D033";
+    document.getElementById("edFrameFontSelect").value = snap.frameFont || "modern_bold";
+    document.getElementById("edFrameBgStyleSelect").value = snap.frameBgStyle || "preset_default";
+    document.getElementById("edFrameBarSizeRange").value = snap.frameBarSize || "0";
+    document.getElementById("edFrameBarSizeLbl").textContent = formatBarSizeLbl(snap.frameBarSize || "0");
+    document.getElementById("edFrameFontScaleRange").value = snap.frameFontScale || "100";
+    document.getElementById("edFrameFontScaleLbl").textContent = `${snap.frameFontScale || "100"}%`;
+    document.getElementById("edFrameStrokeRange").value = snap.frameStroke ?? "-1";
+    document.getElementById("edFrameStrokeLbl").textContent = formatStrokeOrBorderLbl(snap.frameStroke ?? "-1");
+    document.getElementById("edFrameBorderPxRange").value = snap.frameBorderPx ?? "-1";
+    document.getElementById("edFrameBorderPxLbl").textContent = formatStrokeOrBorderLbl(snap.frameBorderPx ?? "-1");
     document.getElementById("edScrollingTickerInput").value = snap.scrollTicker || "";
     document.getElementById("edColorSelect").value = snap.color || "none";
     document.getElementById("edBrightRange").value = snap.bright ?? "0";
@@ -3830,21 +4317,78 @@
 
     const topLbl = document.getElementById("edFrameTopPreviewLbl");
     const botLbl = document.getElementById("edFrameBotPreviewLbl");
-    topLbl.textContent = topTxt;
+    const edFontKey = document.getElementById("edFrameFontSelect")?.value || "modern_bold";
+    const edCssFont = FRAME_FONT_CSS_MAP[edFontKey] || FRAME_FONT_CSS_MAP.modern_bold;
+    const edAccCol = document.getElementById("edFrameAccentColorInput")?.value || "#F5D033";
+    const edUseTxt = document.getElementById("edUseCustomTextColorCheck")?.checked;
+    const edBaseCol = edUseTxt ? document.getElementById("edFrameTextColorInput")?.value || "#FFFFFF" : "#FFFFFF";
+    const edBarCol = document.getElementById("edFrameBarColorInput")?.value || "#0C1220";
+    topLbl.style.fontFamily = edCssFont;
+    topLbl.style.fontStyle = edFontKey === "italic_drama" ? "italic" : "normal";
+    topLbl.style.background = edBarCol;
+    topLbl.style.borderColor = edAccCol;
+    topLbl.innerHTML = topTxt ? renderTwoColorPreviewHtml(topTxt, edBaseCol, edAccCol) : "";
     topLbl.classList.toggle("hidden", !topTxt);
-    botLbl.textContent = botTxt;
+    botLbl.style.fontFamily = edCssFont;
+    botLbl.style.fontStyle = edFontKey === "italic_drama" ? "italic" : "normal";
+    botLbl.style.background = edBarCol;
+    botLbl.style.borderColor = edAccCol;
+    botLbl.innerHTML = botTxt ? renderTwoColorPreviewHtml(botTxt, edBaseCol, edAccCol) : "";
     botLbl.classList.toggle("hidden", !botTxt);
 
     setTimeout(syncCanvasSize, 40);
   }
 
-  // 1-Click YouTube Shrunk-Frame & Multi-Aspect Presets!
+  function applyEditorViralPresetMeta(vfPreset) {
+    const meta = getPresetSmartMeta(vfPreset);
+    if (!meta) return;
+    document.getElementById("edViralFrameSelect").value = vfPreset;
+    document.getElementById("edAspectSelect").value = meta.edAspect;
+    document.getElementById("edOutResSelect").value = "1080p";
+    resetFrameDesignControls("ed", {
+      font: meta.font,
+      bgStyle: "preset_default",
+      barColor: meta.barColor,
+      accentColor: meta.accentColor,
+      borderColor: meta.borderColor,
+      textColor: meta.textColor,
+      useCustomText: false,
+    });
+    document.getElementById("edSubThemeSelect").value = meta.subTheme;
+    document.getElementById("edSubAnimSelect").value = meta.subAnim;
+    document.getElementById("edSubHighlightColorInput").value = meta.subHi;
+    if (meta.upper) document.getElementById("edSubUppercaseCheck").checked = true;
+    document.getElementById("edAntiCopyrightCheck").checked = true;
+    const isDtd = vfPreset.startsWith("dethitiengduc_");
+    const tEl = document.getElementById("edFrameTopTextInput");
+    const bEl = document.getElementById("edFrameBotTextInput");
+    const bgEl = document.getElementById("edFrameBadgeInput");
+    if (!tEl.value.trim() || isDtd) {
+      if (meta.top) tEl.value = meta.top;
+    }
+    if (!bEl.value.trim() || isDtd) {
+      if (meta.bot) bEl.value = meta.bot;
+    }
+    if (!bgEl.value.trim() || isDtd) {
+      if (meta.badge !== undefined) bgEl.value = meta.badge;
+    }
+  }
+
+  // 1-Click YouTube Shrunk-Frame, dethitiengduc.net & Multi-Aspect Presets!
   document.querySelectorAll(".ed-fpreset").forEach((btn) => {
     btn.addEventListener("click", () => {
       pushEditorUndo();
       const p = btn.dataset.fpreset;
       const todayStr = new Date().toLocaleDateString("vi-VN");
-      if (p === "viral_yt_2color") {
+      if (p === "viral_dtd_tiktok") {
+        applyEditorViralPresetMeta("dethitiengduc_tiktok");
+      } else if (p === "viral_dtd_cream") {
+        applyEditorViralPresetMeta("dethitiengduc_cream");
+      } else if (p === "viral_dtd_festive") {
+        applyEditorViralPresetMeta("dethitiengduc_festive");
+      } else if (p === "viral_dtd_yt") {
+        applyEditorViralPresetMeta("dethitiengduc_yt");
+      } else if (p === "viral_yt_2color") {
         document.getElementById("edViralFrameSelect").value = "yt_review_2color";
         document.getElementById("edAspectSelect").value = "16:9";
         document.getElementById("edOutResSelect").value = "1080p";
@@ -4023,10 +4567,27 @@
       pushEditorUndo();
       const vf = document.getElementById("edViralFrameSelect").value;
       if (sid === "edViralFrameSelect" && vf !== "none") {
-        document.getElementById("edAspectSelect").value = vf === "yt_review_2color" ? "16:9" : "tiktok_9_16";
+        applyEditorViralPresetMeta(vf);
       }
       updateFlipPreviewUI();
     });
+  });
+  bindFrameDesignerSliders("ed", updateFlipPreviewUI);
+  document.getElementById("edResetFrameDesignBtn").addEventListener("click", () => {
+    pushEditorUndo();
+    const vf = document.getElementById("edViralFrameSelect").value || "none";
+    const meta = getPresetSmartMeta(vf) || {};
+    resetFrameDesignControls("ed", {
+      font: meta.font || "modern_bold",
+      bgStyle: "preset_default",
+      barColor: meta.barColor || "#C93333",
+      accentColor: meta.accentColor || "#F5D033",
+      borderColor: meta.borderColor || "#F5D033",
+      textColor: meta.textColor || "#FFFFFF",
+      useCustomText: false,
+    });
+    updateFlipPreviewUI();
+    showAppToast("🔄 Đã đặt lại thiết kế khung về mặc định mẫu!");
   });
   ["edCustomWidthInput", "edCustomHeightInput"].forEach((iid) => {
     document.getElementById(iid).addEventListener("focus", pushEditorUndo);
@@ -5254,6 +5815,16 @@
       frame_badge_text: document.getElementById("edFrameBadgeInput").value.trim(),
       frame_bar_color: document.getElementById("edFrameBarColorInput").value || "#C93333",
       frame_accent_color: document.getElementById("edFrameAccentColorInput").value || "#F5D033",
+      frame_text_color: document.getElementById("edUseCustomTextColorCheck").checked
+        ? document.getElementById("edFrameTextColorInput").value || "#FFFFFF"
+        : "",
+      frame_border_color: document.getElementById("edFrameBorderColorInput").value || "#F5D033",
+      frame_font_family: document.getElementById("edFrameFontSelect").value || "modern_bold",
+      frame_bg_style: document.getElementById("edFrameBgStyleSelect").value || "preset_default",
+      frame_bar_size_pct: parseInt(document.getElementById("edFrameBarSizeRange").value || "0", 10),
+      frame_font_scale_pct: parseInt(document.getElementById("edFrameFontScaleRange").value || "100", 10),
+      frame_stroke_px: parseInt(document.getElementById("edFrameStrokeRange").value || "-1", 10),
+      frame_border_px: parseInt(document.getElementById("edFrameBorderPxRange").value || "-1", 10),
       scrolling_ticker_text: document.getElementById("edScrollingTickerInput").value.trim(),
       color_preset: document.getElementById("edColorSelect").value,
       brightness: parseInt(document.getElementById("edBrightRange").value || "0", 10) / 100.0,
