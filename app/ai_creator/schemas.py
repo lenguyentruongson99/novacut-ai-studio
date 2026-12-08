@@ -74,6 +74,7 @@ class DanceGenerateRequest(BaseModel):
     dance_style_id: str = "tiktok_shop_cute_sway"
     motion_mode: Literal[
         "wan22_realistic_dance",
+        "viggle_motion_clone",
         "kling_fal_cloud",
         "multi_pose_ai",
         "single_photo_groove",
@@ -84,6 +85,8 @@ class DanceGenerateRequest(BaseModel):
     framing_mode: Literal["auto_preset", "three_quarter_thigh", "full_body_shoes"] = "auto_preset"
     stage_particles: Literal["none", "sparkles", "sakura", "lasers"] = "none"
     shop_tag_text: str = ""  # Optional subtle corner product/shop badge (empty = 100% clean canvas like the 7 TikTok refs)
+    shop_safe_audio: bool = True  # Micro-pitch audio shield so attaching TikTok Shop yellow basket avoids music mute
+    driving_dance_url: str = ""  # Optional TikTok/Shorts video URL whose exact dance moves will be cloned!
     song_banner_text: str = ""
     aspect_ratio: AspectRatioType = "9:16"
     builtin_beat_id: str = "vinahouse_136"
@@ -130,3 +133,4 @@ class StudioJobStatus(BaseModel):
     scenes: list[ScenePlan] = Field(default_factory=list)
     srt_url: Optional[str] = None
     bpm_detected: Optional[float] = None
+    shop_caption_pack: Optional[dict] = None

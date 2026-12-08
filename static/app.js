@@ -21,7 +21,7 @@
     // Global Unlimited Navigation Back / Forward Stack
     currentWs: "downloader",
     currentTtsSubTab: "video",
-    currentCreatorTab: "c-story",
+    currentCreatorTab: "c-dance",
     liveSourceMode: "live_url_relay",
     liveUploadedLogoPath: "",
     savedLiveNicks: [],
@@ -321,6 +321,9 @@
     }
     if (ws === "tts") {
       loadTtsHistory();
+    }
+    if (ws === "creator") {
+      loadAiCreatorHistory();
     }
     if (ws === "livepub") {
       loadSavedLiveNicks();
@@ -6231,6 +6234,174 @@
     a.click();
   });
 
+  function lockDressedModelFromJob(j) {
+    if (!j || !j.dressed_model_path) return;
+    state.precomputedTryOnModelPath = j.dressed_model_path;
+    if (j.preview_images?.length) {
+      document.getElementById("tryOnPreviewImg").src = j.preview_images[0];
+    }
+    document.getElementById("tryOnPreviewBadge").textContent =
+      "✅ Đã khóa nguyên Người Mẫu & Bộ Đồ vừa nhảy — Chỉ cần đổi Link Nhạc bên dưới để làm tiếp bài mới!";
+    document.getElementById("tryOnPreviewBox").classList.remove("hidden");
+    document.getElementById("clearPrecomputedModelBtn").classList.remove("hidden");
+    switchCreatorTab("c-dance", false);
+    const urlInp = document.getElementById("danceMusicUrlInput");
+    urlInp.focus();
+    urlInp.select();
+    showAppToast("🎵 Đã khóa nguyên Người mẫu & Bộ đồ! Hãy dán Link nhạc TikTok mới rồi bấm Tạo Video!");
+  }
+
+  function renderCompletedAiJob(j, shouldScroll = false) {
+    const panel = document.getElementById("aiCreatorResultCard");
+    panel.classList.remove("hidden");
+    document.getElementById("aiJobTitle").textContent = j.title || "Video AI Đã Hoàn Tất";
+    document.getElementById("aiJobMsg").textContent = j.message || "✅ Đã hoàn tất";
+    document.getElementById("aiJobPct").textContent = `${j.progress ?? 100}%`;
+    document.getElementById("aiJobFill").style.width = `${j.progress ?? 100}%`;
+    document.getElementById("aiCompletedArea").classList.remove("hidden");
+    if (j.output_video_url) {
+      document.getElementById("aiResVideo").src = j.output_video_url;
+    }
+    document.getElementById("aiDlMp4").href = `/api/creator/jobs/${j.job_id}/media/output.mp4?download=true`;
+    const thBtn = document.getElementById("aiDlThumb");
+    if (j.thumbnail_url) {
+      thBtn.href = `/api/creator/jobs/${j.job_id}/media/thumbnail.jpg?download=true`;
+      thBtn.classList.remove("hidden");
+    } else {
+      thBtn.classList.add("hidden");
+    }
+    document.getElementById("aiRevealBtn").onclick = () => revealPathInFinder(j.saved_disk_path);
+    document.getElementById("aiSaveMacBtn").onclick = (ev) => saveToMacDownloads(j.saved_disk_path, ev.target);
+    document.getElementById("aiSendToEditorBtn").onclick = () => {
+      if (j.saved_disk_path) {
+        const stUrl = `/api/storage/stream-abs?path=${encodeURIComponent(j.saved_disk_path)}`;
+        sendVideoToEditor(j.saved_disk_path, stUrl, j.saved_disk_path.split("/").pop());
+      }
+    };
+    const againBtn = document.getElementById("aiDanceAnotherSongBtn");
+    if (j.kind === "dance" && j.dressed_model_path) {
+      againBtn.classList.remove("hidden");
+      againBtn.onclick = () => lockDressedModelFromJob(j);
+    } else {
+      againBtn.classList.add("hidden");
+    }
+
+    const capBox = document.getElementById("aiShopCaptionBox");
+    if (j.kind === "dance" && j.shop_caption_pack) {
+      const pack = j.shop_caption_pack;
+      const caps = (pack.captions || []).map((c, idx) => `[Mẫu ${idx + 1}] ${c}`).join("\n\n");
+      const tags = pack.hashtags || "";
+      document.getElementById("aiShopCaptionText").value = `${caps}\n\n${tags}`.trim();
+      document.getElementById("aiShopCartTip").textContent = pack.shop_cart_audio_tip || "";
+      capBox.classList.remove("hidden");
+    } else {
+      capBox.classList.add("hidden");
+    }
+
+    document.getElementById("aiGallery").innerHTML = (j.preview_images || [])
+      .map((u) => `<img src="${u}" style="width:100%;border-radius:10px;" />`)
+      .join("");
+    if (shouldScroll) {
+      panel.scrollIntoView({ behavior: "smooth", block: "center" });
+    }
+  }
+
+  document.getElementById("copyShopCaptionBtn").addEventListener("click", async () => {
+    const txt = document.getElementById("aiShopCaptionText").value.trim();
+    if (!txt) return;
+    try {
+      await navigator.clipboard.writeText(txt);
+      showAppToast("📋 Đã copy trọn bộ Caption & Hashtag bán quần áo TikTok Shop!");
+    } catch (_) {
+      document.getElementById("aiShopCaptionText").select();
+      document.execCommand("copy");
+      showAppToast("📋 Đã copy Caption & Hashtag!");
+    }
+  });
+
+  async function loadAiCreatorHistory() {
+    const listEl = document.getElementById("aiCreatorHistoryList");
+    if (!listEl) return;
+    try {
+      const r = await fetch("/api/creator/jobs");
+      if (!r.ok) return;
+      const jobs = await r.json();
+      if (!Array.isArray(jobs) || !jobs.length) {
+        listEl.innerHTML = `<div class="small-note" style="color:#94a3b8;">Chưa có video AI nào trong lịch sử. Hãy chọn 1 mẫu ở trên và bấm Tạo Video để bắt đầu!</div>`;
+        return;
+      }
+      listEl.innerHTML = jobs
+        .slice(0, 18)
+        .map((j) => {
+          const kindBadge =
+            j.kind === "dance"
+              ? "🛍️💃 Mẫu Nhảy Bán Đồ"
+              : j.kind === "mc"
+              ? "🎤 Nữ MC AI"
+              : "🎬 Phim AI";
+          const bpmBadge = j.bpm_detected ? ` • ${j.bpm_detected} BPM` : "";
+          const stColor = j.status === "completed" ? "#34d399" : j.status === "failed" ? "#f87171" : "#38bdf8";
+          const vidHtml =
+            j.status === "completed" && j.output_video_url
+              ? `<video data-lazy-vid="1" preload="none" controls playsinline src="${escapeHtml(j.output_video_url)}" style="width:100%;max-height:240px;border-radius:9px;background:#000;"></video>`
+              : `<div class="small-note" style="color:${stColor};">${escapeHtml(j.message || j.error || j.status)}</div>`;
+          const reuseBtn =
+            j.status === "completed" && j.kind === "dance" && j.dressed_model_path
+              ? `<button type="button" class="btn-ghost-sm ai-hist-reuse-btn" data-jid="${escapeHtml(j.job_id)}" style="border-color:#facc15;color:#fef08a;">🎵 Đổi Nhạc Nhảy Tiếp</button>`
+              : "";
+          const openBtn =
+            j.status === "completed"
+              ? `<button type="button" class="btn-ghost-sm ai-hist-open-btn" data-jid="${escapeHtml(j.job_id)}" style="border-color:#38bdf8;color:#7dd3fc;">▶️ Mở &amp; Caption</button>
+                 <a class="btn-ghost-sm" href="/api/creator/jobs/${encodeURIComponent(j.job_id)}/media/output.mp4?download=true" download style="text-decoration:none;">⬇️ MP4</a>`
+              : "";
+          return `<div class="dl-card">
+            <div class="dl-card-top">
+              <span class="dl-plat-tag" style="color:#fda4af;">${kindBadge}${bpmBadge}</span>
+              <span style="font-size:11.5px;color:${stColor};font-weight:700;">${j.status === "completed" ? "✅ Hoàn tất" : j.status === "failed" ? "❌ Lỗi" : `⏳ ${j.progress}%`}</span>
+            </div>
+            <strong style="font-size:13.5px;color:#f8fafc;">${escapeHtml(j.title || j.job_id)}</strong>
+            ${vidHtml}
+            <div style="display:flex;gap:6px;flex-wrap:wrap;">
+              ${openBtn}
+              ${reuseBtn}
+              <button type="button" class="btn-ghost-sm ai-hist-del-btn" data-jid="${escapeHtml(j.job_id)}" style="color:#fca5a5;">🗑️ Xoá</button>
+            </div>
+          </div>`;
+        })
+        .join("");
+      observeLazyVideos(listEl);
+
+      const jobMap = new Map(jobs.map((it) => [it.job_id, it]));
+      listEl.querySelectorAll(".ai-hist-open-btn").forEach((b) => {
+        b.addEventListener("click", () => {
+          const item = jobMap.get(b.dataset.jid);
+          if (item) renderCompletedAiJob(item, true);
+        });
+      });
+      listEl.querySelectorAll(".ai-hist-reuse-btn").forEach((b) => {
+        b.addEventListener("click", () => {
+          const item = jobMap.get(b.dataset.jid);
+          if (item) lockDressedModelFromJob(item);
+        });
+      });
+      listEl.querySelectorAll(".ai-hist-del-btn").forEach((b) => {
+        b.addEventListener("click", async () => {
+          const jid = b.dataset.jid;
+          const ok = await openCustomConfirmModal(
+            "🗑️ Xoá mục lịch sử AI này?",
+            "Tệp video đã lưu trong thư mục Output_Files trên máy Mac vẫn được giữ nguyên an toàn.",
+            "🗑️ Xoá khỏi lịch sử"
+          );
+          if (!ok) return;
+          await fetch(`/api/creator/jobs/${encodeURIComponent(jid)}`, { method: "DELETE" });
+          loadAiCreatorHistory();
+        });
+      });
+    } catch (_) {}
+  }
+
+  document.getElementById("refreshAiHistoryBtn").addEventListener("click", () => loadAiCreatorHistory());
+
   function watchAiJob(jobId) {
     const panel = document.getElementById("aiCreatorResultCard");
     panel.classList.remove("hidden");
@@ -6248,49 +6419,13 @@
 
       if (j.status === "completed") {
         clearInterval(tmr);
-        document.getElementById("aiCompletedArea").classList.remove("hidden");
-        document.getElementById("aiResVideo").src = j.output_video_url;
-        document.getElementById("aiDlMp4").href = `/api/creator/jobs/${j.job_id}/media/output.mp4?download=true`;
-        const thBtn = document.getElementById("aiDlThumb");
-        if (j.thumbnail_url) {
-          thBtn.href = `/api/creator/jobs/${j.job_id}/media/thumbnail.jpg?download=true`;
-          thBtn.classList.remove("hidden");
-        } else {
-          thBtn.classList.add("hidden");
-        }
-        document.getElementById("aiRevealBtn").onclick = () => revealPathInFinder(j.saved_disk_path);
-        document.getElementById("aiSaveMacBtn").onclick = (ev) => saveToMacDownloads(j.saved_disk_path, ev.target);
-        document.getElementById("aiSendToEditorBtn").onclick = () => {
-          if (j.saved_disk_path) {
-            const stUrl = `/api/storage/stream-abs?path=${encodeURIComponent(j.saved_disk_path)}`;
-            sendVideoToEditor(j.saved_disk_path, stUrl, j.saved_disk_path.split("/").pop());
-          }
-        };
-        const againBtn = document.getElementById("aiDanceAnotherSongBtn");
-        if (j.kind === "dance" && j.dressed_model_path && j.preview_images?.length) {
-          againBtn.classList.remove("hidden");
-          againBtn.onclick = () => {
-            state.precomputedTryOnModelPath = j.dressed_model_path;
-            document.getElementById("tryOnPreviewImg").src = j.preview_images[0];
-            document.getElementById("tryOnPreviewBadge").textContent = "✅ Đã khóa nguyên Người Mẫu & Bộ Đồ vừa nhảy — Chỉ cần đổi Link Nhạc bên dưới để làm tiếp bài mới!";
-            document.getElementById("tryOnPreviewBox").classList.remove("hidden");
-            document.getElementById("clearPrecomputedModelBtn").classList.remove("hidden");
-            switchCreatorTab("c-dance", false);
-            const urlInp = document.getElementById("danceMusicUrlInput");
-            urlInp.focus();
-            urlInp.select();
-            showAppToast("🎵 Đã khóa nguyên Người mẫu & Bộ đồ! Hãy dán Link nhạc TikTok mới rồi bấm Tạo Video!");
-          };
-        } else {
-          againBtn.classList.add("hidden");
-        }
-        document.getElementById("aiGallery").innerHTML = (j.preview_images || [])
-          .map((u) => `<img src="${u}" style="width:100%;border-radius:10px;" />`)
-          .join("");
+        renderCompletedAiJob(j, false);
         refreshVaultData();
+        loadAiCreatorHistory();
       } else if (j.status === "failed") {
         clearInterval(tmr);
         document.getElementById("aiJobMsg").textContent = `❌ ${j.error || j.message}`;
+        loadAiCreatorHistory();
       }
     }, 1000);
   }
@@ -6352,6 +6487,7 @@
       document.getElementById("danceStyleSelect").value = styleId;
       document.getElementById("danceFramingSelect").value = "auto_preset";
       document.getElementById("danceMotionModeSelect").value = "wan22_realistic_dance";
+      syncDrivingDanceBoxVisibility();
       document.getElementById("danceCamCutSelect").value = "locked_tiktok_static";
       document.getElementById("stageParticlesSelect").value = "none";
       if (document.getElementById("useRefTiktokAudioCheck").checked && refUrl) {
@@ -6397,6 +6533,13 @@
     showAppToast("🔄 Đã bỏ khóa ảnh mẫu cũ — hệ thống sẽ chụp/mặc thử mẫu mới!");
   });
 
+  function syncDrivingDanceBoxVisibility() {
+    const mode = document.getElementById("danceMotionModeSelect").value;
+    const show = mode === "viggle_motion_clone" || mode === "musepose_cloud";
+    document.getElementById("drivingDanceBox").classList.toggle("hidden", !show);
+  }
+  document.getElementById("danceMotionModeSelect").addEventListener("change", syncDrivingDanceBoxVisibility);
+
   function buildDanceRequestPayload() {
     const stagePart = document.getElementById("stageParticlesSelect").value || "none";
     const hfTok = document.getElementById("danceHfTokenInput").value.trim();
@@ -6415,6 +6558,8 @@
       framing_mode: document.getElementById("danceFramingSelect").value || "auto_preset",
       stage_particles: stagePart,
       shop_tag_text: document.getElementById("shopTagTextInput").value.trim(),
+      shop_safe_audio: Boolean(document.getElementById("shopSafeAudioCheck").checked),
+      driving_dance_url: document.getElementById("drivingDanceUrlInput").value.trim(),
       builtin_beat_id: document.getElementById("builtinBeatSelect").value,
       music_url: document.getElementById("danceMusicUrlInput").value.trim(),
       duration_seconds: parseFloat(document.getElementById("danceDurRange").value || "10"),
@@ -6505,6 +6650,8 @@
       }
       const mf = document.getElementById("danceMusicInput").files?.[0];
       if (mf) fd.append("music", mf);
+      const dvf = document.getElementById("drivingDanceFileInput").files?.[0];
+      if (dvf) fd.append("driving_video", dvf);
       const r = await fetch("/api/creator/dance", { method: "POST", body: fd });
       const j = await r.json();
       if (r.ok) {
@@ -6515,6 +6662,136 @@
       }
     } finally {
       btn.disabled = false;
+    }
+  });
+
+  document.getElementById("fillSampleTiktokSongsBtn").addEventListener("click", () => {
+    document.getElementById("batchDanceUrlsInput").value = [
+      "https://vt.tiktok.com/ZSsK3sArp/",
+      "https://vt.tiktok.com/ZSsK3quc8/",
+      "https://vt.tiktok.com/ZSsK3ufM2/",
+      "https://vt.tiktok.com/ZSsK3GxrK/",
+      "https://vt.tiktok.com/ZSsK3U3TY/",
+      "https://vt.tiktok.com/ZSsK3bjxq/",
+    ].join("\n");
+    showAppToast("🎵 Đã nạp sẵn 6 bài nhạc TikTok mẫu để sản xuất hàng loạt!");
+  });
+
+  function waitAiJobCompletion(jobId, onProgress) {
+    return new Promise((resolve, reject) => {
+      const tmr = setInterval(async () => {
+        try {
+          const r = await fetch(`/api/creator/jobs/${encodeURIComponent(jobId)}`);
+          if (!r.ok) return;
+          const j = await r.json();
+          if (onProgress) onProgress(j);
+          if (j.status === "completed") {
+            clearInterval(tmr);
+            resolve(j);
+          } else if (j.status === "failed") {
+            clearInterval(tmr);
+            reject(new Error(j.error || j.message || "Lỗi tạo video."));
+          }
+        } catch (e) {
+          clearInterval(tmr);
+          reject(e);
+        }
+      }, 1200);
+    });
+  }
+
+  document.getElementById("runBatchDanceBtn").addEventListener("click", async (e) => {
+    const btn = e.currentTarget;
+    const rawUrls = document
+      .getElementById("batchDanceUrlsInput")
+      .value.split(/\r?\n/)
+      .map((s) => s.trim())
+      .filter(Boolean)
+      .slice(0, 10);
+    if (!rawUrls.length) {
+      showAppToast("Hãy dán ít nhất 1 link nhạc TikTok / YouTube (hoặc bấm nút Nạp Sẵn 6 Nhạc Hot Trend)!", true);
+      return;
+    }
+    const statusBox = document.getElementById("batchDanceStatusBox");
+    const gridEl = document.getElementById("batchDanceResultsGrid");
+    statusBox.classList.remove("hidden");
+    btn.disabled = true;
+    const origLbl = btn.textContent;
+    try {
+      // Bước 1: Khóa cứng 1 người mẫu mặc bộ đồ 1 lần duy nhất
+      if (!state.precomputedTryOnModelPath) {
+        statusBox.textContent = "👗 Bước 1: Đang chụp & mặc bộ đồ lên người mẫu 1 lần duy nhất để khóa đồng nhất cho cả lô...";
+        const fdTry = new FormData();
+        fdTry.append("request_json", JSON.stringify({ ...buildDanceRequestPayload(), precomputed_model_path: "" }));
+        const pf = document.getElementById("dancerPhotoInput").files?.[0];
+        if (pf) fdTry.append("photo", pf);
+        const gf = garmentPhotoInput.files?.[0];
+        if (gf) fdTry.append("garment", gf);
+        const rTry = await fetch("/api/creator/tryon-preview", { method: "POST", body: fdTry });
+        const dTry = await rTry.json();
+        if (!rTry.ok) throw new Error(parseApiError(dTry, "Không thể tạo ảnh mặc đồ khóa mẫu."));
+        state.precomputedTryOnModelPath = dTry.model_abs_path || "";
+        document.getElementById("tryOnPreviewImg").src = dTry.preview_url;
+        document.getElementById("tryOnPreviewBadge").textContent = `✅ Đã khóa mẫu mặc đồ cho lô ${rawUrls.length} bài nhạc (${dTry.engine_used})`;
+        document.getElementById("tryOnPreviewBox").classList.remove("hidden");
+        document.getElementById("clearPrecomputedModelBtn").classList.remove("hidden");
+      }
+
+      gridEl.innerHTML = "";
+      let doneCount = 0;
+      for (let i = 0; i < rawUrls.length; i++) {
+        const songUrl = rawUrls[i];
+        btn.textContent = `⏳ Đang xuất bài #${i + 1}/${rawUrls.length}...`;
+        statusBox.textContent = `💃 Đang dựng video #${i + 1}/${rawUrls.length} với bài nhạc: ${songUrl}`;
+        const payload = {
+          ...buildDanceRequestPayload(),
+          title: `Mẫu Nhảy Bán Đồ #${i + 1}`,
+          music_url: songUrl,
+          precomputed_model_path: state.precomputedTryOnModelPath,
+        };
+        const fd = new FormData();
+        fd.append("request_json", JSON.stringify(payload));
+        const dvf = document.getElementById("drivingDanceFileInput").files?.[0];
+        if (dvf) fd.append("driving_video", dvf);
+        const r = await fetch("/api/creator/dance", { method: "POST", body: fd });
+        const d = await r.json();
+        if (!r.ok) {
+          statusBox.textContent = `⚠️ Bài #${i + 1} lỗi: ${parseApiError(d)}`;
+          continue;
+        }
+        try {
+          const finJob = await waitAiJobCompletion(d.job_id, (pj) => {
+            statusBox.textContent = `💃 Bài #${i + 1}/${rawUrls.length} (${pj.progress}%): ${pj.message}`;
+          });
+          doneCount++;
+          const card = document.createElement("div");
+          card.className = "dl-card";
+          card.innerHTML = `
+            <div class="dl-card-top">
+              <span class="dl-plat-tag" style="color:#fde047;">🛍️ Bài #${i + 1}/${rawUrls.length} • ${finJob.bpm_detected || 120} BPM</span>
+              <span style="font-size:11.5px;color:#34d399;font-weight:700;">✅ Đã lưu máy</span>
+            </div>
+            <video controls playsinline preload="metadata" src="${escapeHtml(finJob.output_video_url)}" style="width:100%;max-height:260px;border-radius:9px;background:#000;"></video>
+            <div style="display:flex;gap:6px;flex-wrap:wrap;">
+              <a class="btn-ghost-sm" href="/api/creator/jobs/${encodeURIComponent(finJob.job_id)}/media/output.mp4?download=true" download style="text-decoration:none;border-color:#34d399;color:#6ee7b7;">⬇️ Tải MP4</a>
+              <button type="button" class="btn-ghost-sm batch-open-cap-btn" style="border-color:#38bdf8;color:#7dd3fc;">🛒 Xem &amp; Copy Caption</button>
+            </div>`;
+          card.querySelector(".batch-open-cap-btn").addEventListener("click", () => renderCompletedAiJob(finJob, true));
+          gridEl.appendChild(card);
+        } catch (jobErr) {
+          statusBox.textContent = `⚠️ Bài #${i + 1} bỏ qua: ${jobErr.message}`;
+        }
+      }
+      statusBox.textContent = `✅ Hoàn tất xuất hàng loạt ${doneCount}/${rawUrls.length} video người mẫu nhảy bán quần áo! Toàn bộ đã lưu vào Kho Tệp & ngăn Video Đã Làm.`;
+      refreshVaultData();
+      loadAiCreatorHistory();
+      showAppToast(`✅ Đã xuất xong ${doneCount}/${rawUrls.length} video người mẫu nhảy theo các bài nhạc!`);
+    } catch (err) {
+      statusBox.textContent = `❌ ${err.message}`;
+      showAppToast(err.message, true);
+    } finally {
+      btn.disabled = false;
+      btn.textContent = origLbl;
     }
   });
 
@@ -8399,6 +8676,7 @@
     await loadCapcutHubStatus();
     await loadMemoryProfiles();
     await loadLatestBatchReadOnly();
+    await loadAiCreatorHistory();
   }
 
   // ===========================================================================

@@ -1010,3 +1010,60 @@ def generate_wan_realistic_dance_clip(
         except Exception:
             continue
     raise RuntimeError("ZeroGPU_Dance_Quota_Reached")
+
+
+def generate_viggle_remake_dance_clip(
+    driving_video_path: Path,
+    model_image_path: Path,
+    prompt: str,
+    out_mp4: Path,
+    seed: int = 2026,
+    hf_token: Optional[str] = None,
+) -> tuple[Path, str]:
+    """
+    Clones 1:1 exact human dance choreography from a reference TikTok dance video onto the dressed
+    fashion model via Viggle Remake ZeroGPU (`Viggle/viggle-remake`).
+    """
+    base = "https://viggle-viggle-remake.hf.space"
+    headers = _gradio_headers(hf_token)
+    with httpx.Client(timeout=180.0, follow_redirects=True, headers=headers) as c:
+        with driving_video_path.open("rb") as fv, model_image_path.open("rb") as fi:
+            rv = c.post(f"{base}/gradio_api/upload", files={"files": ("dance_ref.mp4", fv, "video/mp4")})
+            ri = c.post(f"{base}/gradio_api/upload", files={"files": ("model.jpg", fi, "image/jpeg")})
+        if rv.status_code != 200 or ri.status_code != 200:
+            raise RuntimeError("Viggle_Upload_Failed")
+        uv, ui = rv.json()[0], ri.json()[0]
+        vid_fd = {
+            "video": {"path": uv, "orig_name": "dance_ref.mp4", "mime_type": "video/mp4", "meta": {"_type": "gradio.FileData"}},
+            "subtitles": None,
+        }
+        img_fd = {"path": ui, "orig_name": "model.jpg", "mime_type": "image/jpeg", "meta": {"_type": "gradio.FileData"}}
+        refs = [{"image": img_fd, "caption": "the fashion model"}]
+        cr = c.post(
+            f"{base}/gradio_api/call/remake",
+            json={"data": ["swap", vid_fd, prompt or "Swap the dancer with @1 keeping exact dance motion and outfit.", refs, "", int(seed) % 2147483647]},
+        )
+        if cr.status_code != 200:
+            raise RuntimeError("Viggle_Call_Failed")
+        ev_id = cr.json().get("event_id")
+        if not ev_id:
+            raise RuntimeError("Viggle_No_Event")
+        vid_url = ""
+        with c.stream("GET", f"{base}/gradio_api/call/remake/{ev_id}") as s:
+            last_ev = ""
+            for line in s.iter_lines():
+                if line.startswith("event:"):
+                    last_ev = line.split(":", 1)[1].strip()
+                elif line.startswith("data:") and last_ev == "complete":
+                    arr = json.loads(line[5:].strip())
+                    if arr:
+                        vid_url = _extract_gradio_media_url(base, "/gradio_api", arr[0])
+                    break
+                elif last_ev == "error":
+                    raise RuntimeError("Viggle_Quota_Or_Error")
+        if vid_url:
+            vr = c.get(vid_url)
+            if vr.status_code == 200 and len(vr.content) > 15000:
+                out_mp4.write_bytes(vr.content)
+                return out_mp4, "Viggle Motion-Clone 1:1"
+    raise RuntimeError("Viggle_Empty_Output")

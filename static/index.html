@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>NovaCut AI Studio — Tải 4K • Dịch Đa Ngữ • Giọng Đọc TTS • Edit Logo & Làm Mờ • Tạo Phim AI</title>
-  <link rel="stylesheet" href="/style.css?v=8.4" />
+  <link rel="stylesheet" href="/style.css?v=9.3" />
 </head>
 <body>
   <div class="bg-glow bg-glow-pink"></div>
@@ -50,7 +50,7 @@
       <button type="button" class="ws-btn" data-ws="tts">🎙️ 3. Đọc Vào Video & TTS</button>
       <button type="button" class="ws-btn" data-ws="splicer">🎞️ 4. Cắt Ghép Video</button>
       <button type="button" class="ws-btn" data-ws="editor">🖼️ 5. Khung Viền • Né Bản Quyền • Edit Pro</button>
-      <button type="button" class="ws-btn" data-ws="creator">🎬 6. Tạo Phim AI & Nữ Nhảy</button>
+      <button type="button" class="ws-btn" data-ws="creator">🎬 6. Phim AI &amp; Mẫu Nhảy Bán Đồ</button>
       <button type="button" class="ws-btn" data-ws="livepub">📡 7. Live • Đăng Kênh • Telegram</button>
       <button type="button" class="ws-btn" data-ws="vault">📂 8. Kho Tệp Máy Mac</button>
     </nav>
@@ -2232,15 +2232,15 @@
     <!-- ======================================================================= -->
     <div id="ws-creator" class="ws-pane">
       <div class="input-tabs" style="margin-bottom:14px;">
-        <button type="button" class="tab-btn active" data-ctab="c-story">🎬 Tạo Phim Liền Mạch (Veo 3 / Muse / Kling)</button>
-        <button type="button" class="tab-btn" data-ctab="c-dance" style="border-color:rgba(244,63,94,0.55);color:#fecdd3;font-weight:700;">🛍️💃 Người Mẫu Giống Thật Nhảy Bán Quần Áo Theo Nhạc</button>
+        <button type="button" class="tab-btn active" data-ctab="c-dance" style="border-color:rgba(244,63,94,0.55);color:#fecdd3;font-weight:700;">🛍️💃 Người Mẫu Giống Thật Nhảy Bán Quần Áo</button>
+        <button type="button" class="tab-btn" data-ctab="c-story">🎬 Tạo Phim Liền Mạch (Veo 3 / Muse / Kling)</button>
         <button type="button" class="tab-btn" data-ctab="c-mc">🎤 Nữ MC / KOL Thuyết Minh</button>
         <button type="button" class="tab-btn" data-ctab="c-form">🪄 Biểu Mẫu Tạo Prompt Đa Công Cụ</button>
         <button type="button" class="tab-btn" data-ctab="c-stitch">🔗 Nối Các Clip Có Sẵn</button>
       </div>
 
       <!-- 5A: Phim Câu Chuyện Liền Mạch & Tạo Prompt Hàng Loạt Không Lệch -->
-      <div class="ctab-pane active card" id="c-story">
+      <div class="ctab-pane card hidden" id="c-story">
         <div class="dl-hero-head">
           <div>
             <h3>🎬 Gõ 1 Ý Tưởng → Tạo Prompt Hàng Loạt Liền Mạch (Không Bị Lệch) & Nhớ Lịch Sử Cho Các Tập Sau</h3>
@@ -2347,7 +2347,7 @@
       </div>
 
       <!-- 5B: Người Mẫu Giống Thật Mặc Quần Áo Shop & Nhảy Theo Nhạc Chuẩn 7 Link TikTok -->
-      <div class="ctab-pane card hidden" id="c-dance">
+      <div class="ctab-pane active card" id="c-dance">
         <div class="dl-hero-head">
           <div>
             <h3>🛍️💃 Phòng Tạo Người Mẫu AI Giống Thật 100% Mặc Quần Áo Shop &amp; Nhảy Theo Nhạc (Chuẩn 7 Phong Cách TikTok Bán Hàng)</h3>
@@ -2475,6 +2475,7 @@
             <div class="clip-range-pair">
               <select id="danceMotionModeSelect">
                 <option value="wan22_realistic_dance" selected>🔥 Wan 2.2 AI Người Thật Nhảy Cử Động Tay • Hông • Tóc &amp; Vải (Miễn phí — Giống Y Mẫu!)</option>
+                <option value="viggle_motion_clone">🕺 Sao Chép 1:1 Điệu Nhảy Từ Video TikTok Mẫu (Viggle Motion-Clone)</option>
                 <option value="kling_fal_cloud">💎 Kling AI 1.6 Pro Cloud (Fal.ai Key — Sản xuất hàng loạt)</option>
                 <option value="veo3_dance">🎬 Google Veo 3 Dance API (Gemini Key)</option>
                 <option value="musepose_cloud">🎭 MusePose / Wan Cloud (Theo Video Vũ Đạo Mẫu)</option>
@@ -2501,6 +2502,45 @@
             </div>
           </div>
         </div>
+
+        <!-- TUỲ CHỌN SAO CHÉP 1:1 ĐIỆU NHẢY TỪ VIDEO TIKTOK MẪU (VIGGLE / MUSEPOSE) -->
+        <div id="drivingDanceBox" class="subpanel hidden" style="margin-top:10px;border-color:rgba(168,85,247,0.50);background:rgba(88,28,135,0.16);">
+          <strong style="font-size:13px;color:#e9d5ff;display:block;margin-bottom:6px;">🕺 Nguồn Video Điệu Nhảy Mẫu Để Người Mẫu Bắt Chước 1:1 (Bỏ trống sẽ tự lấy điệu nhảy từ ô Link TikTok số 4):</strong>
+          <div class="grid-2-gap">
+            <div class="form-group">
+              <label class="field-label">🔗 Link TikTok / Shorts Có Điệu Nhảy Muốn Sao Chép 100%</label>
+              <input type="text" id="drivingDanceUrlInput" placeholder="VD: https://vt.tiktok.com/ZSsK3quc8/ (bỏ trống sẽ lấy theo ô Link Nhạc số 4)..." />
+            </div>
+            <div class="form-group">
+              <label class="field-label">📹 Hoặc Tải Tệp Video Điệu Nhảy (.MP4 / .MOV) Từ Máy</label>
+              <input type="file" id="drivingDanceFileInput" accept="video/*" />
+            </div>
+          </div>
+        </div>
+
+        <!-- BẢO VỆ NHẠC KHI GẮN GIỎ HÀNG VÀNG TIKTOK SHOP -->
+        <label class="check-item" style="margin-top:10px;padding:9px 12px;border-radius:10px;background:rgba(16,185,129,0.10);border:1px solid rgba(16,185,129,0.38);display:flex;align-items:center;gap:8px;cursor:pointer;">
+          <input type="checkbox" id="shopSafeAudioCheck" checked />
+          <span style="font-size:12.5px;color:#a7f3d0;font-weight:600;">🛒 Bảo Vệ Nhạc Khi Gắn Giỏ Hàng Vàng TikTok Shop (Vi chỉnh tần số +1.8% giữ nguyên giọng &amp; nhịp để tránh bị tắt tiếng nhạc thương mại)</span>
+        </label>
+
+        <!-- SẢN XUẤT HÀNG LOẠT NHIỀU BÀI NHẠC CHO CÙNG 1 BỘ QUẦN ÁO -->
+        <details class="advanced-panel" id="batchDancePanel" style="margin-top:10px;border-color:rgba(245,158,11,0.45);">
+          <summary style="color:#fde68a;font-weight:700;">📦 Sản Xuất Hàng Loạt Nhiều Bài Nhạc Cho Cùng 1 Bộ Quần Áo (Khóa Cứng 1 Người Mẫu • Xuất 2–10 Video Liên Tiếp)</summary>
+          <div style="margin-top:8px;">
+            <p class="small-note" style="color:#cbd5e1;margin-bottom:8px;">Hệ thống sẽ <strong>mặc bộ đồ lên người mẫu 1 lần duy nhất</strong> rồi tự động cho người mẫu đó nhảy lần lượt qua tất cả các bài nhạc TikTok/YouTube bên dưới để bạn đăng rải nhiều khung giờ bán hàng!</p>
+            <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:6px;">
+              <label class="field-label" style="margin:0;">🎵 Danh sách Link Nhạc TikTok / YouTube (mỗi dòng 1 link bài nhạc):</label>
+              <button type="button" class="btn-ghost-sm" id="fillSampleTiktokSongsBtn" style="border-color:#facc15;color:#fef08a;">⚡ Nạp Sẵn 6 Nhạc Hot Trend Từ Các Link TikTok Mẫu</button>
+            </div>
+            <textarea id="batchDanceUrlsInput" rows="3" placeholder="https://vt.tiktok.com/ZSsK3sArp/&#10;https://vt.tiktok.com/ZSsK3quc8/&#10;https://vt.tiktok.com/ZSsK3bjxq/"></textarea>
+            <button type="button" class="btn-probe" id="runBatchDanceBtn" style="margin-top:8px;width:100%;border-color:#fbbf24;color:#fef08a;padding:10px;">
+              📦 Xuất Hàng Loạt Tất Cả Các Bài Nhạc Này (Khóa Nguyên 1 Người Mẫu &amp; Bộ Đồ)
+            </button>
+            <div id="batchDanceStatusBox" class="hidden" style="margin-top:8px;padding:8px 11px;border-radius:9px;background:rgba(15,23,42,0.85);border:1px solid rgba(56,189,248,0.4);font-size:12.5px;color:#7dd3fc;"></div>
+            <div id="batchDanceResultsGrid" class="dl-items-list" style="margin-top:10px;"></div>
+          </div>
+        </details>
 
         <details class="advanced-panel" style="margin-top:10px;border-color:rgba(56,189,248,0.4);">
           <summary style="color:#7dd3fc;font-weight:700;">🚀 Tăng x10 Lượt Tạo Video Nhảy GPU Miễn Phí Mỗi Ngày (HuggingFace Token Miễn Phí / Kling Fal Key — Tuỳ chọn)</summary>
@@ -2605,8 +2645,28 @@
             <a class="btn-download-sub hidden" id="aiDlThumb" href="#" download>🖼️ Tải Ảnh Bìa Thumbnail</a>
             <button type="button" class="btn-ghost" id="aiRevealBtn">📂 Mở Tệp Trong Finder</button>
           </div>
+          <div id="aiShopCaptionBox" class="subpanel hidden" style="margin-top:12px;border-color:rgba(250,204,21,0.45);background:rgba(15,23,42,0.82);">
+            <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:6px;">
+              <strong style="font-size:13px;color:#fde68a;">🛒 Bộ Caption &amp; Hashtag Đăng Bán Quần Áo TikTok Shop / Affiliate:</strong>
+              <button type="button" class="btn-ghost-sm" id="copyShopCaptionBtn" style="border-color:#34d399;color:#6ee7b7;">📋 Copy Trọn Bộ Caption + Hashtag</button>
+            </div>
+            <textarea id="aiShopCaptionText" rows="4" style="font-size:12.5px;line-height:1.45;"></textarea>
+            <div id="aiShopCartTip" class="small-note" style="margin-top:6px;color:#a7f3d0;"></div>
+          </div>
           <div class="dl-items-list" id="aiGallery" style="margin-top:12px;"></div>
         </div>
+      </section>
+
+      <!-- Lịch Sử Video Người Mẫu Nhảy & Phim AI Đã Tạo -->
+      <section class="card" id="aiCreatorHistoryCard" style="margin-top:18px;">
+        <div class="history-header">
+          <div>
+            <h3>🕒 Lịch Sử Video Người Mẫu Nhảy Bán Đồ &amp; Phim AI Đã Tạo</h3>
+            <p class="field-hint">Bấm mở lại bất kỳ video nào đã tạo, tải <code>.MP4</code> hoặc khóa nguyên người mẫu &amp; bộ đồ cũ để đổi nhạc nhảy tiếp bài mới!</p>
+          </div>
+          <button type="button" class="btn-ghost-sm" id="refreshAiHistoryBtn">🔄 Làm mới</button>
+        </div>
+        <div class="dl-items-list" id="aiCreatorHistoryList" style="margin-top:12px;"></div>
       </section>
     </div>
 
@@ -3151,6 +3211,6 @@
     </div>
   </div>
 
-  <script src="/app.js?v=9.2"></script>
+  <script src="/app.js?v=9.3"></script>
 </body>
 </html>

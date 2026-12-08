@@ -25,6 +25,7 @@ from .video_engines import (
     ffmpeg_has_videotoolbox,
     generate_muse_cloud_clip,
     generate_veo3_clip,
+    generate_viggle_remake_dance_clip,
     generate_wan_realistic_dance_clip,
     target_dimensions,
 )
@@ -64,6 +65,62 @@ def download_music_from_url(raw_url: str, proj_dir: Path, max_duration: float) -
 
     out_wav = proj_dir / "dance_music.wav"
     return prepare_uploaded_music(candidates[0], out_wav, max_duration)
+
+
+def download_reference_dance_video(raw_url: str, proj_dir: Path, max_duration: float = 10.0) -> Path:
+    """Downloads a clean H.264 vertical reference dance clip from a TikTok / Shorts URL for 1:1 motion cloning."""
+    m = URL_RE.search(raw_url.strip())
+    if not m:
+        raise ValueError("Đường dẫn video điệu nhảy mẫu không hợp lệ.")
+    url = m.group(0).rstrip(".,;!")
+    ffmpeg_path, _ = ensure_ffmpeg()
+    out_tmpl = str(proj_dir / "dl_dance_ref.%(ext)s")
+    ydl_opts = {
+        "format": "bestvideo[ext=mp4]+bestaudio[ext=m4a]/best[ext=mp4]/best",
+        "outtmpl": out_tmpl,
+        "noplaylist": True,
+        "quiet": True,
+        "no_warnings": True,
+        "ffmpeg_location": str(Path(ffmpeg_path).parent),
+        "http_headers": {"User-Agent": "Mozilla/5.0 Chrome/126.0.0.0"},
+    }
+    with yt_dlp.YoutubeDL(ydl_opts) as ydl:
+        ydl.extract_info(url, download=True)
+    cands = [p for p in sorted(proj_dir.glob("dl_dance_ref.*"), key=lambda p: p.stat().st_size, reverse=True) if p.suffix.lower() not in (".part", ".ytdl")]
+    if not cands:
+        raise RuntimeError("Không tải được video vũ đạo mẫu từ đường dẫn này.")
+    trimmed = proj_dir / "dance_ref_trimmed.mp4"
+    subprocess.run(
+        [
+            ffmpeg_path, "-y", "-i", str(cands[0]), "-t", f"{min(12.0, max(4.0, max_duration)):.2f}",
+            "-vf", "scale=540:960:force_original_aspect_ratio=increase,crop=540:960,fps=24",
+            "-an", "-c:v", "libx264", "-preset", "veryfast", "-crf", "20", "-pix_fmt", "yuv420p",
+            str(trimmed),
+        ],
+        check=True,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+    )
+    return trimmed
+
+
+def build_tiktok_shop_caption_pack(req: DanceGenerateRequest, bpm: float) -> dict:
+    outfit_vi = (req.outfit_prompt or "").strip() or "Set đồ xinh tôn dáng"
+    shop_tag = (req.shop_tag_text or "").strip()
+    tag_note = f" ({shop_tag})" if shop_tag else ""
+    return {
+        "captions": [
+            f"Lên form {outfit_vi}{tag_note} xinh hết nước chấm luôn mấy bà ơi 😙 Hàng sẵn trong giỏ góc trái nha!",
+            f"Đứng nhún nhẹ theo nhạc thôi mà form {outfit_vi} tôn dáng cực đỉnh ✨ Bấm vào giỏ hàng săn voucher ngay nhé!",
+            f"Mặc em {outfit_vi} này đi chơi hay hẹn hò đều xinh xỉu 💕 Số lượng có hạn ở giỏ hàng bên dưới ạ!",
+        ],
+        "hashtags": "#xuhuong #hottrend #shopquanao #thoitrangnu #outfit #phoidoxinh #tiepthilienket #dance",
+        "cart_audio_tip": (
+            "Đã bật Bảo Vệ Âm Thanh Giỏ Hàng (+1.8% lệch tần tự nhiên) giúp hạn chế quét tắt tiếng nhạc khi gắn giỏ hàng TikTok Shop. "
+            "Mẹo thêm: Khi đăng lên TikTok có gắn Giỏ hàng vàng, bạn cũng có thể bấm 'Thêm âm thanh → Nhạc thương mại' kéo âm lượng nhạc thương mại xuống 1% và giữ Âm thanh gốc 100% để lách kiểm duyệt nhạc tuyệt đối!"
+        ),
+        "bpm": bpm,
+    }
 
 
 def synthesize_dance_music(out_wav: Path, duration: float, bpm: int = 128, style: str = "edm") -> Path:
@@ -431,7 +488,16 @@ def render_beat_choreography_video(
             bw, bh = loaded_poses[0].size
             x0, y0 = max(0, (bw - width) // 2), max(0, (bh - height) // 2)
             if single_photo_only or n_poses == 1:
-                frame = loaded_poses[0].crop((x0, y0, x0 + width, y0 + height))
+                # Locked camera (no tilt / no sway) + subtle on-beat body pulse so the frame never looks frozen
+                pulse = 1.0 - (0.010 * abs(math.sin(math.pi * beat_pos)) + 0.012 * kick_v)
+                cw, ch = width * pulse, height * pulse
+                cx, cy = bw * 0.5, bh * 0.5 + (height * 0.5 - ch * 0.5) * 0.35
+                frame = loaded_poses[0].transform(
+                    (width, height),
+                    Image.Transform.AFFINE,
+                    (cw / width, 0.0, cx - cw * 0.5, 0.0, ch / height, cy - ch * 0.5),
+                    resample=Image.Resampling.BICUBIC,
+                )
             else:
                 pose_slot = beat_pos / beats_per_pose
                 idx_a = int(math.floor(pose_slot)) % n_poses
@@ -587,6 +653,7 @@ def assemble_realistic_tiktok_dance_mp4(
     target_dur: float,
     bpm: float,
     shop_tag_text: str = "",
+    shop_safe_audio: bool = True,
 ) -> Path:
     """
     Assembles 1 or more real Wan 2.2 / Kling AI dance clips into a crisp Full-HD 1080x1920 30fps
@@ -665,28 +732,34 @@ def assemble_realistic_tiktok_dance_mp4(
             f"crop={width}:{height},unsharp=5:5:0.45:3:3:0.0"
         )
 
+    a_filter = (
+        "asetrate=44100*1.018,aresample=44100,atempo=0.9823,alimiter=limit=0.96"
+        if shop_safe_audio
+        else "aresample=44100"
+    )
+
     if overlay_png and overlay_png.exists():
-        fc_final = f"{base_v_chain}[vb];[vb][2:v]overlay=0:0,format=yuv420p[vout]"
+        fc_final = f"{base_v_chain}[vb];[vb][2:v]overlay=0:0,format=yuv420p[vout];[1:a]{a_filter}[aout]"
         cmd = [
             ffmpeg, "-y",
             *loop_input,
             "-t", f"{target_dur:.3f}", "-i", str(music_wav),
             "-i", str(overlay_png),
             "-filter_complex", fc_final,
-            "-map", "[vout]", "-map", "1:a:0",
+            "-map", "[vout]", "-map", "[aout]",
             *enc_args,
             "-c:a", "aac", "-b:a", "192k",
             "-shortest", "-movflags", "+faststart",
             str(out_mp4),
         ]
     else:
-        fc_final = f"{base_v_chain},format=yuv420p[vout]"
+        fc_final = f"{base_v_chain},format=yuv420p[vout];[1:a]{a_filter}[aout]"
         cmd = [
             ffmpeg, "-y",
             *loop_input,
             "-t", f"{target_dur:.3f}", "-i", str(music_wav),
             "-filter_complex", fc_final,
-            "-map", "[vout]", "-map", "1:a:0",
+            "-map", "[vout]", "-map", "[aout]",
             *enc_args,
             "-c:a", "aac", "-b:a", "192k",
             "-shortest", "-movflags", "+faststart",
@@ -793,6 +866,7 @@ async def create_female_dance_video(
     uploaded_music: Optional[Path] = None,
     progress_cb: Optional[Callable[[int, str], None]] = None,
     uploaded_garment: Optional[Path] = None,
+    uploaded_driving_video: Optional[Path] = None,
 ) -> dict:
     width, height = target_dimensions(req.aspect_ratio)
 
@@ -842,10 +916,12 @@ async def create_female_dance_video(
     )
     wan_p2 = style_meta.get("wan_prompt_2", wan_p1)
 
+    fallback_single_groove = False
+
     # =========================================================================
-    # MODE 1 (NEW DEFAULT): REALISTIC WAN 2.2 / WAN 2.1 / LTX HUMAN DANCE VIDEO
+    # MODE 1 (NEW DEFAULT): REALISTIC WAN 2.2 / VIGGLE MOTION-CLONE / KLING DANCE
     # =========================================================================
-    if req.motion_mode in ("wan22_realistic_dance", "kling_fal_cloud"):
+    if req.motion_mode in ("wan22_realistic_dance", "viggle_motion_clone", "kling_fal_cloud"):
         ref_img, preview_files, vton_used = await prepare_fashion_model_portrait(
             req=req,
             proj_dir=proj_dir,
@@ -858,6 +934,34 @@ async def create_female_dance_video(
 
         raw_clips: list[Path] = []
         engine_used = ""
+
+        if req.motion_mode == "viggle_motion_clone":
+            drv_vid: Optional[Path] = uploaded_driving_video if (uploaded_driving_video and uploaded_driving_video.exists()) else None
+            drv_url = (req.driving_dance_url or req.music_url or preset.get("ref_tiktok_url") or "").strip()
+            if drv_vid is None and drv_url:
+                if progress_cb:
+                    progress_cb(36, "🕺 Đang tải video vũ đạo TikTok mẫu để sao chép chuẩn 100% động tác nhảy...")
+                try:
+                    drv_vid = await asyncio.to_thread(download_reference_dance_video, drv_url, proj_dir, actual_dur)
+                except Exception:
+                    drv_vid = None
+            if drv_vid and drv_vid.exists():
+                if progress_cb:
+                    progress_cb(48, "🕺 Viggle AI đang ghép người mẫu mặc đồ shop nhảy theo đúng 100% động tác video mẫu...")
+                try:
+                    c_vig = proj_dir / "viggle_clone_01.mp4"
+                    _, engine_used = await asyncio.to_thread(
+                        generate_viggle_remake_dance_clip,
+                        drv_vid,
+                        ref_img,
+                        "Swap the person with @1 keeping exact clothing, face and natural lighting while matching every dance movement.",
+                        c_vig,
+                        req.seed,
+                        req.hf_token,
+                    )
+                    raw_clips.append(c_vig)
+                except Exception:
+                    pass
 
         if req.motion_mode == "kling_fal_cloud":
             if progress_cb:
@@ -874,7 +978,7 @@ async def create_female_dance_video(
             )
             raw_clips.append(c1)
             engine_used = "Kling 1.6 Cloud"
-        else:
+        elif not raw_clips:
             if progress_cb:
                 progress_cb(40, "💃 Wan 2.2 AI đang tạo chuyển động người mẫu thật nhảy theo nhạc (tay, hông, tóc & độ rũ vải quần áo)...")
             try:
@@ -930,6 +1034,7 @@ async def create_female_dance_video(
                 actual_dur,
                 bpm,
                 req.shop_tag_text,
+                req.shop_safe_audio,
             )
             thumb = await asyncio.to_thread(
                 generate_viral_thumbnail,
@@ -946,9 +1051,12 @@ async def create_female_dance_video(
                 "preview_images": preview_files,
                 "bpm": bpm,
                 "engine_used": f"{engine_used}{' + ' + vton_used if vton_used else ''}",
+                "shop_caption_pack": build_tiktok_shop_caption_pack(req, bpm),
             }
         # If raw_clips remained empty due to ZeroGPU anonymous cooldown, fall through smoothly to static-locked multi-pose using ref_img!
+        # Keep the exact dressed model (never regenerate new poses that would lose the shop garment!)
         uploaded_photo = ref_img
+        fallback_single_groove = True
 
     preview_files = []
     pose_paths: list[Path] = []
@@ -1043,7 +1151,7 @@ async def create_female_dance_video(
         pose_paths.append(fitted_path)
         preview_files.append(fitted_path.name)
 
-    if req.motion_mode == "single_photo_groove":
+    if req.motion_mode == "single_photo_groove" or fallback_single_groove:
         if not pose_paths:
             if progress_cb:
                 progress_cb(25, "AI đang chụp ảnh chân dung toàn thân nhân vật nữ siêu thực...")
@@ -1107,8 +1215,8 @@ async def create_female_dance_video(
         width,
         height,
         req.beat_effects,
-        req.motion_mode == "single_photo_groove",
-        req.camera_cut_mode,
+        req.motion_mode == "single_photo_groove" or fallback_single_groove,
+        "locked_tiktok_static" if fallback_single_groove else req.camera_cut_mode,
         req.stage_particles,
         progress_cb,
     )
@@ -1128,4 +1236,5 @@ async def create_female_dance_video(
         "thumbnail": thumb.name,
         "preview_images": preview_files,
         "bpm": bpm,
+        "shop_caption_pack": build_tiktok_shop_caption_pack(req, bpm),
     }

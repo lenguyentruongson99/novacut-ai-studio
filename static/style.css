@@ -155,15 +155,10 @@ body {
 
 .super-nav {
   display: grid;
-  grid-template-columns: repeat(7, 1fr);
-  gap: 7px;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 8px;
 }
-@media (max-width: 1180px) {
-  .super-nav {
-    grid-template-columns: repeat(4, 1fr);
-  }
-}
-@media (max-width: 640px) {
+@media (max-width: 760px) {
   .super-nav {
     grid-template-columns: 1fr 1fr;
   }
@@ -443,6 +438,11 @@ input[type="file"] {
   grid-template-columns: 1fr 1fr;
   gap: 8px;
 }
+@media (max-width: 640px) {
+  .clip-range-pair {
+    grid-template-columns: 1fr;
+  }
+}
 
 .dl-items-list {
   display: grid;
@@ -533,31 +533,41 @@ input[type="file"] {
   display: none !important;
 }
 
-/* Input Tabs */
+/* Input Tabs (Responsive Multi-Column Wrap — Never Squishes Text Vertically) */
 .input-tabs {
-  display: inline-flex;
+  display: flex;
+  flex-wrap: wrap;
+  width: 100%;
   background: rgba(255, 255, 255, 0.05);
-  padding: 4px;
-  border-radius: 12px;
+  padding: 6px;
+  border-radius: 13px;
   margin-bottom: 18px;
-  gap: 4px;
+  gap: 6px;
 }
 
 .tab-btn {
-  border: none;
-  background: transparent;
+  flex: 1 1 205px;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  background: rgba(15, 23, 42, 0.48);
   color: var(--text-muted);
-  font-size: 14px;
-  font-weight: 600;
-  padding: 9px 18px;
-  border-radius: 9px;
+  font-size: 13.5px;
+  font-weight: 650;
+  line-height: 1.35;
+  padding: 10px 14px;
+  border-radius: 10px;
   cursor: pointer;
+  text-align: center;
   transition: all 0.2s;
 }
+.tab-btn:hover {
+  border-color: rgba(255, 255, 255, 0.22);
+  color: #f8fafc;
+}
 .tab-btn.active {
-  background: linear-gradient(135deg, rgba(251, 114, 153, 0.22), rgba(0, 174, 236, 0.22));
+  background: linear-gradient(135deg, rgba(251, 114, 153, 0.24), rgba(0, 174, 236, 0.24));
   color: #fff;
-  border: 1px solid rgba(251, 114, 153, 0.4);
+  border: 1px solid rgba(251, 114, 153, 0.52);
+  box-shadow: 0 4px 16px rgba(251, 114, 153, 0.16);
 }
 
 .tab-panel {

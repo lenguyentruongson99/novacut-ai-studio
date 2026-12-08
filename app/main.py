@@ -178,9 +178,19 @@ from .yt_reup_studio import (
 )
 
 app = FastAPI(
-    title="NovaCut AI Studio — Tải 4K • Dịch Lồng Tiếng • Giọng TTS • Edit Logo/Làm Mờ • Tạo Phim AI",
-    version="6.0.0",
+    title="NovaCut AI Studio — Tải 4K • Dịch Lồng Tiếng • Giọng TTS • Edit Logo/Làm Mờ • Tạo Phim AI & Mẫu Nhảy Bán Đồ",
+    version="9.3.0",
 )
+
+
+@app.middleware("http")
+async def _no_cache_static_shell(request: Request, call_next):
+    resp = await call_next(request)
+    p = request.url.path
+    if p in ("/", "/index.html") or p.endswith((".js", ".css", ".html")):
+        resp.headers["Cache-Control"] = "no-store, no-cache, must-revalidate, max-age=0"
+        resp.headers["Pragma"] = "no-cache"
+    return resp
 
 STATIC_DIR = BASE_DIR / "static"
 STATIC_DIR.mkdir(parents=True, exist_ok=True)
@@ -1363,6 +1373,17 @@ async def api_creator_get_job(job_id: str):
     return j
 
 
+@app.delete("/api/creator/jobs/{job_id}")
+async def api_creator_delete_job(job_id: str):
+    if "/" in job_id or ".." in job_id:
+        raise HTTPException(status_code=400, detail="ID không hợp lệ.")
+    AI_JOBS.pop(job_id, None)
+    pdir = AI_PROJECTS_DIR / job_id
+    if pdir.exists():
+        shutil.rmtree(pdir, ignore_errors=True)
+    return {"deleted": job_id}
+
+
 @app.post("/api/creator/story")
 async def api_creator_story(req: StoryVideoRequest):
     job_id = f"ai-{int(time.time() * 1000)}-{uuid.uuid4().hex[:4]}"
@@ -1492,6 +1513,7 @@ async def api_creator_dance(
     photo: Optional[UploadFile] = File(default=None),
     music: Optional[UploadFile] = File(default=None),
     garment: Optional[UploadFile] = File(default=None),
+    driving_video: Optional[UploadFile] = File(default=None),
 ):
     req = DanceGenerateRequest.model_validate_json(request_json)
     job_id = f"ai-{int(time.time() * 1000)}-{uuid.uuid4().hex[:4]}"
@@ -1516,6 +1538,12 @@ async def api_creator_dance(
         music_path = pdir / f"user_music{Path(music.filename).suffix.lower() or '.mp3'}"
         with music_path.open("wb") as f_out:
             shutil.copyfileobj(music.file, f_out)
+
+    driving_path: Optional[Path] = None
+    if driving_video and driving_video.filename:
+        driving_path = pdir / f"user_driving{Path(driving_video.filename).suffix.lower() or '.mp4'}"
+        with driving_path.open("wb") as f_out:
+            shutil.copyfileobj(driving_video.file, f_out)
 
     job = StudioJobStatus(
         job_id=job_id,
@@ -1542,6 +1570,7 @@ async def api_creator_dance(
                 music_path,
                 _cb,
                 uploaded_garment=garment_path,
+                uploaded_driving_video=driving_path,
             )
             saved_disk = await asyncio.to_thread(save_to_output_folder, res["output_mp4"], "ai_created", req.title)
             job.saved_disk_path = str(saved_disk)
@@ -1553,6 +1582,7 @@ async def api_creator_dance(
                 job.dressed_model_path = str((pdir / "pose_01.jpg").resolve())
             job.preview_images = [f"/api/creator/jobs/{job_id}/media/{fn}" for fn in res.get("preview_images", [])]
             job.bpm_detected = res.get("bpm")
+            job.shop_caption_pack = res.get("shop_caption_pack")
             job.status = "completed"
             job.progress = 100
             eng_tag = f" • {res['engine_used']}" if res.get("engine_used") else ""
