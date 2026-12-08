@@ -267,10 +267,11 @@ def _compute_segment_prosody(
     base_rate: int,
     emotion_style: str,
     char_pitch_offset_hz: int = 0,
+    emotion_override: Optional[str] = None,
 ) -> tuple[str, str, str, str, float]:
     """
     Computes dynamic `(rate_str, pitch_str, volume_str, acting_instruction, emotion_gain_scale)`
-    per sentence from original actor vocal energy + character F0 timbre + multilingual semantic emotion!
+    per sentence from explicit per-line character emotion override OR original actor vocal energy + F0 timbre!
     """
     rate_d = base_rate
     pitch_d = char_pitch_offset_hz
@@ -308,8 +309,40 @@ def _compute_segment_prosody(
     else:
         acting_note = "Read naturally like a real voice actor performing a character in a movie with authentic emotion and breathing."
 
-    # Mirror original actor's real vocal intensity & character emotion!
-    if is_angry or (is_exclaim and energy_ratio > 1.32):
+    # Explicit per-line character acting override takes top priority!
+    ov = (emotion_override or "auto").lower()
+    if ov == "angry":
+        rate_d += 6
+        pitch_d += 6
+        vol_d += 12
+        emo_gain = 1.18
+        acting_note += " Deliver with fierce anger, sharp confrontation, and forceful dramatic intensity!"
+    elif ov == "sad":
+        rate_d -= 8
+        pitch_d -= 5
+        vol_d -= 6
+        emo_gain = 0.83
+        acting_note += " Deliver with deep sorrow, tender vulnerability, and slow emotional weight."
+    elif ov == "excited":
+        rate_d += 5
+        pitch_d += 6
+        vol_d += 10
+        emo_gain = 1.14
+        acting_note += " Deliver with high excitement, surprise, and bright expressive energy!"
+    elif ov == "whisper":
+        rate_d -= 9
+        pitch_d -= 4
+        vol_d -= 10
+        emo_gain = 0.76
+        acting_note += " Deliver softly, intimately, and gently like a close confidential murmur."
+    elif ov == "dramatic":
+        rate_d -= 4
+        pitch_d -= 5
+        vol_d += 7
+        emo_gain = 1.10
+        acting_note += " Deliver with deep cinematic authority, suspense, and serious gravitas."
+    # Otherwise mirror original actor's real vocal intensity & character emotion!
+    elif is_angry or (is_exclaim and energy_ratio > 1.32):
         rate_d += 5
         pitch_d += 5
         vol_d += 10
@@ -532,6 +565,7 @@ async def _synthesize_one_tts(
     if not text:
         return seg.id, None
 
+    emo_ov = seg.emotion_override or "auto"
     rate_str, pitch_str, vol_str, acting_note, emo_gain = _compute_segment_prosody(
         text=text,
         seg_idx=seg_idx,
@@ -539,12 +573,13 @@ async def _synthesize_one_tts(
         base_rate=options.base_speech_rate,
         emotion_style=options.emotion_style,
         char_pitch_offset_hz=char_pitch_offset_hz,
+        emotion_override=emo_ov,
     )
 
     mp3_path = tts_dir / f"seg_{seg.id:04d}.mp3"
     wav_path = tts_dir / f"seg_{seg.id:04d}_trim.wav"
 
-    cache_sig = f"v4|{options.tts_engine}|{voice_id}|{gender}|{rate_str}|{pitch_str}|{vol_str}|{emo_gain:.2f}|{text}"
+    cache_sig = f"v5|{options.tts_engine}|{voice_id}|{gender}|{emo_ov}|{rate_str}|{pitch_str}|{vol_str}|{emo_gain:.2f}|{text}"
     cache_key = hashlib.sha1(cache_sig.encode("utf-8")).hexdigest()
     cached_wav = TTS_CACHE_DIR / f"{cache_key}.wav"
     if cached_wav.exists() and cached_wav.stat().st_size > 256:
@@ -660,6 +695,70 @@ def _time_stretch_wav(in_wav: Path, out_wav: Path, speed: float) -> np.ndarray:
     stretched = _master_voice_audio(stretched)
     sf.write(str(out_wav), stretched, SAMPLE_RATE, subtype="PCM_16")
     return stretched
+
+
+async def synthesize_single_line_preview(
+    raw_text: str,
+    target_lang: str = "vi",
+    voice_id: str = "",
+    gender: str = "female",
+    emotion_override: str = "auto",
+    base_speech_rate: int = 0,
+) -> bytes:
+    """Synthesizes a single dialogue line with v9.0 character emotion + studio mastering (<0.9s) and returns WAV bytes."""
+    import io
+    import tempfile
+
+    text = _prepare_expressive_tts_text(raw_text, target_lang, continues_next=False)
+    if not text:
+        raise ValueError("Câu thoại đang trống.")
+    resolved_voice = _resolve_voice_for_target(voice_id, target_lang, gender if gender in ("female", "male") else None)
+    rate_str, pitch_str, vol_str, _, emo_gain = _compute_segment_prosody(
+        text=text,
+        seg_idx=0,
+        energy_ratio=1.0,
+        base_rate=base_speech_rate,
+        emotion_style="auto_expressive",
+        char_pitch_offset_hz=0,
+        emotion_override=emotion_override,
+    )
+    cache_sig = f"v5|preview|{resolved_voice}|{gender}|{emotion_override}|{rate_str}|{pitch_str}|{vol_str}|{emo_gain:.2f}|{text}"
+    cache_key = hashlib.sha1(cache_sig.encode("utf-8")).hexdigest()
+    cached_wav = TTS_CACHE_DIR / f"{cache_key}.wav"
+    if cached_wav.exists() and cached_wav.stat().st_size > 256:
+        return cached_wav.read_bytes()
+
+    with tempfile.TemporaryDirectory(prefix="novacut_line_prev_") as td:
+        td_p = Path(td)
+        mp3_p = td_p / "line.mp3"
+        wav_p = td_p / "line.wav"
+        last_err: Optional[Exception] = None
+        for attempt in range(3):
+            try:
+                r_try = rate_str if attempt < 2 else "+0%"
+                p_try = pitch_str if attempt < 2 else "+0Hz"
+                v_try = vol_str if attempt < 2 else "+0%"
+                comm = edge_tts.Communicate(text=text, voice=resolved_voice, rate=r_try, pitch=p_try, volume=v_try)
+                await comm.save(str(mp3_p))
+                if mp3_p.exists() and mp3_p.stat().st_size > 100:
+                    last_err = None
+                    break
+            except Exception as exc:
+                last_err = exc
+                await asyncio.sleep(0.35 * (attempt + 1))
+        if last_err is not None or not mp3_p.exists():
+            raise RuntimeError(f"Không thể kết nối giọng đọc thử: {last_err}")
+        raw_audio = await asyncio.to_thread(_decode_mp3_to_mono_44k, mp3_p, wav_p)
+        trimmed = _trim_silence(raw_audio)
+        mastered = await asyncio.to_thread(_master_voice_audio, trimmed, emo_gain)
+        buf = io.BytesIO()
+        sf.write(buf, mastered, SAMPLE_RATE, format="WAV", subtype="PCM_16")
+        wav_bytes = buf.getvalue()
+        try:
+            cached_wav.write_bytes(wav_bytes)
+        except Exception:
+            pass
+        return wav_bytes
 
 
 async def build_dubbed_audio(

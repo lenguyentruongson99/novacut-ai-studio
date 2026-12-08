@@ -394,6 +394,9 @@ def list_vault_files(category: Optional[str] = None, media_type: Optional[str] =
     items: list[dict] = []
 
     categories = [category] if (category and category in SUBFOLDER_MAP) else list(SUBFOLDER_MAP.keys())
+    finished_orig_paths: set[str] = set()
+    finished_names: set[str] = set()
+
     for cat in categories:
         folder = root / SUBFOLDER_MAP[cat]
         if not folder.exists():
@@ -409,12 +412,21 @@ def list_vault_files(category: Optional[str] = None, media_type: Optional[str] =
                 continue
             if media_type and mtype != media_type:
                 continue
+            abs_res = str(f.resolve())
+            # When listing 'All files' (category is None), avoid duplicating finished videos already shown in 00_Video_Da_Lam_De_Chinh_Sua
+            if category is None and cat in ("translated", "edited", "ai_created") and mtype == "video":
+                if abs_res in finished_orig_paths or f.name in finished_names:
+                    continue
             st = f.stat()
             rel_from_root = f.relative_to(root).as_posix()
             rel_quoted = urllib.parse.quote(rel_from_root, safe="/")
             meta = _read_media_meta(f)
             if mtype == "video" and not meta.get("has_srt") and f.with_suffix(".srt").is_file():
                 meta["has_srt"] = True
+            if cat == "finished" and mtype == "video":
+                finished_names.add(f.name)
+                if meta.get("original_saved_path"):
+                    finished_orig_paths.add(str(meta["original_saved_path"]))
             items.append(
                 {
                     "name": f.name,

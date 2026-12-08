@@ -552,10 +552,15 @@
             </div>
             <div class="video-switch"><button type="button" class="switch-btn active" id="viewTranslatedBtn">✨ Bản Đã Dịch</button><button type="button" class="switch-btn" id="viewOriginalBtn">🎞️ Bản Gốc</button></div>
           </div>
-          <div class="video-wrapper" id="resultVideoWrap" style="position:relative;">
+          <div class="video-wrapper" id="resultVideoWrap" style="position:relative;overflow:hidden;">
             <video id="resultVideoPlayer" controls playsinline crossorigin="anonymous"></video>
-            <div id="resDraggableLogo" class="hidden" title="Kéo thả tự do Logo vào bất kỳ vị trí nào trên Video!" style="position:absolute;top:4%;left:80%;width:15%;z-index:20;cursor:grab;user-select:none;touch-action:none;border:2px dashed rgba(250,204,21,0.92);border-radius:6px;box-shadow:0 4px 16px rgba(0,0,0,0.45);">
+            <!-- XEM TRƯỚC TRỰC TIẾP CHỮ KHUNG 2 MÀU & NHÃN TRÊN VIDEO (0 GIÂY) -->
+            <div id="resLiveTopBar" class="hidden" style="position:absolute;top:0;left:0;right:0;min-height:9.5%;padding:5px 14px;display:flex;align-items:center;justify-content:center;text-align:center;font-weight:800;font-size:clamp(13px,1.8vw,21px);line-height:1.25;z-index:18;pointer-events:none;text-shadow:0 2px 6px rgba(0,0,0,0.85);"></div>
+            <div id="resLiveBadgePill" class="hidden" style="position:absolute;top:12%;left:3%;padding:3px 11px;border-radius:6px;font-weight:800;font-size:12px;z-index:19;pointer-events:none;background:rgba(15,23,42,0.86);color:#facc15;border:1px solid rgba(250,204,21,0.6);transform:skewX(-10deg);"></div>
+            <div id="resLiveBotBar" class="hidden" style="position:absolute;bottom:42px;left:0;right:0;min-height:8.5%;padding:4px 14px;display:flex;align-items:center;justify-content:center;text-align:center;font-weight:800;font-size:clamp(12px,1.55vw,19px);line-height:1.25;z-index:18;pointer-events:none;text-shadow:0 2px 6px rgba(0,0,0,0.85);"></div>
+            <div id="resDraggableLogo" class="hidden" title="Kéo thân Logo để di chuyển • Kéo góc phải dưới (↘) hoặc lăn chuột để phóng to/thu nhỏ!" style="position:absolute;top:4%;left:80%;width:15%;z-index:20;cursor:grab;user-select:none;touch-action:none;border:2px dashed rgba(250,204,21,0.92);border-radius:6px;box-shadow:0 4px 16px rgba(0,0,0,0.45);">
               <img id="resDraggableLogoImg" src="" alt="Logo Preview" draggable="false" style="width:100%;height:auto;display:block;pointer-events:none;" />
+              <div id="resLogoResizeHandle" title="Kéo góc này để phóng to / thu nhỏ Logo trực tiếp trên Video!" style="position:absolute;right:-7px;bottom:-7px;width:18px;height:18px;border-radius:50%;background:#facc15;color:#0f172a;font-size:11px;font-weight:900;display:flex;align-items:center;justify-content:center;cursor:nwse-resize;box-shadow:0 2px 8px rgba(0,0,0,0.65);">↘</div>
             </div>
           </div>
           <div class="lang-chips" id="liveSubTrackBar" style="margin-top:10px;"></div>
@@ -654,7 +659,17 @@
                 <input type="checkbox" id="resFastNoSubCheck" checked />
                 <span style="color:#6ee7b7;font-weight:600;">⚡ Siêu Tốc: Không vẽ lại Sub &amp; Copy nguyên âm thanh (Nhanh gấp 3–4x!)</span>
               </label>
-              <button type="button" class="btn-primary" id="resApplyInlineFrameBtn" style="width:auto;margin:0;padding:9px 18px;font-size:13px;background:linear-gradient(135deg,#f59e0b,#ec4899);">⚡ Thay Khung &amp; Sửa Chữ Ngay (Siêu Tốc GPU)</button>
+              <div style="display:flex;gap:8px;flex-wrap:wrap;">
+                <button type="button" class="btn-probe" id="resPreview5sBtn" style="padding:9px 13px;font-size:12.5px;border-color:#38bdf8;color:#bae6fd;" title="Xuất thật 5 giây tại đúng cảnh đang phát trên GPU chỉ mất ~1.5 giây (cực hữu ích cho phim dài 1–2 tiếng)!">👁️ Xem Thử 5 Giây Cảnh Này (1.5s)</button>
+                <button type="button" class="btn-primary" id="resApplyInlineFrameBtn" style="width:auto;margin:0;padding:9px 18px;font-size:13px;background:linear-gradient(135deg,#f59e0b,#ec4899);">⚡ Thay Khung &amp; Sửa Chữ Ngay (Siêu Tốc GPU)</button>
+              </div>
+            </div>
+            <div id="resPreview5sBox" class="hidden" style="margin-top:10px;padding:10px 12px;border-radius:10px;background:rgba(15,23,42,0.92);border:1px solid rgba(56,189,248,0.5);">
+              <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;">
+                <span id="resPreview5sTitle" style="font-size:12.5px;font-weight:700;color:#7dd3fc;">👁️ Bản Xem Thử 5 Giây Xuất Thật Từ GPU (1080p • Khung + Chữ 2 Màu + Logo)</span>
+                <button type="button" class="btn-ghost-sm" id="resClosePreview5sBtn">✖ Đóng xem thử</button>
+              </div>
+              <video id="resPreview5sPlayer" controls loop playsinline style="width:100%;max-height:340px;border-radius:8px;background:#000;"></video>
             </div>
           </div>
           <div class="multilang-downloads"><div class="srt-links-grid" id="multiSrtLinks"></div></div>
@@ -710,6 +725,17 @@
                 <button type="button" class="btn-probe" id="dubAllSubLangsBtn" style="padding:8px 12px;font-size:12.5px;">🌍 Lồng Tiếng Tất Cả Các Bản</button>
                 <button type="button" class="btn-primary" id="dubFromCurrentSubBtn" style="width:auto;margin:0;padding:9px 15px;font-size:13px;">🎙️ Lồng Tiếng Bản Này Theo Sub</button>
               </div>
+            </div>
+          </div>
+
+          <!-- THANH TÌM KIẾM, THAY THẾ HÀNG LOẠT & TỰ DỌN LỖI CHỮ SUB (HỖ TRỢ UNDO) -->
+          <div class="subpanel" id="segToolsBar" style="margin-bottom:10px;padding:9px 11px;border-color:rgba(56,189,248,0.38);background:rgba(15,23,42,0.55);">
+            <div style="display:flex;gap:7px;flex-wrap:wrap;align-items:center;">
+              <input type="text" id="segSearchInput" placeholder="🔍 Lọc nhanh câu thoại..." style="flex:1.1;min-width:140px;padding:6px 10px;font-size:12.5px;" />
+              <input type="text" id="segFindInput" placeholder="Tìm chữ cần sửa..." style="flex:1;min-width:120px;padding:6px 10px;font-size:12.5px;" />
+              <input type="text" id="segReplaceInput" placeholder="Thay bằng..." style="flex:1;min-width:120px;padding:6px 10px;font-size:12.5px;" />
+              <button type="button" class="btn-probe" id="segReplaceAllBtn" style="padding:6px 11px;font-size:12px;">🔄 Thay tất cả</button>
+              <button type="button" class="btn-ghost-sm" id="segAutoCleanBtn" style="color:#fde68a;border-color:rgba(250,204,21,0.5);padding:6px 10px;font-size:12px;" title="Tự chuẩn hoá dấu Unicode NFC, xoá ký tự rác OCR, dấu phẩy thừa và khoảng trắng kép trên toàn bộ các câu">🧹 Tự Dọn Lỗi Chữ</button>
             </div>
           </div>
 
@@ -2751,6 +2777,6 @@
     </div>
   </div>
 
-  <script src="/app.js?v=8.8"></script>
+  <script src="/app.js?v=9.0"></script>
 </body>
 </html>

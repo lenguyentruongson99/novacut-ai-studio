@@ -641,6 +641,7 @@ class JobManager:
                                 == (os.extra_translations.get(c_lg) or (os.vi_text if c_lg == prev_target else "")).strip()
                             )
                             and (ns.speaker_gender == os.speaker_gender)
+                            and ((ns.emotion_override or "auto") == (os.emotion_override or "auto"))
                             for ns, os in zip(job.segments, prev_segments)
                         )
                         if same_lines:

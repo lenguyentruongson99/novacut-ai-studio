@@ -76,6 +76,7 @@ class SegmentItem(BaseModel):
     vi_text: str = ""
     extra_translations: dict[str, str] = Field(default_factory=dict)
     speaker_gender: Optional[Literal["female", "male"]] = None
+    emotion_override: Optional[Literal["auto", "angry", "sad", "excited", "whisper", "dramatic"]] = None
     speed_factor: float = 1.0
 
 

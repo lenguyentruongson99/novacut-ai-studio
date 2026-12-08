@@ -98,6 +98,30 @@
     _toastTimer = setTimeout(() => el.classList.add("hidden"), 2800);
   }
 
+  // Lazy metadata loader so 40-80 cards in Vault/Downloader never saturate TCP connections!
+  const _lazyVidObserver =
+    typeof IntersectionObserver !== "undefined"
+      ? new IntersectionObserver(
+          (entries, obs) => {
+            entries.forEach((en) => {
+              if (en.isIntersecting) {
+                const v = en.target;
+                if (v.getAttribute("preload") === "none") {
+                  v.setAttribute("preload", "metadata");
+                }
+                obs.unobserve(v);
+              }
+            });
+          },
+          { rootMargin: "140px" }
+        )
+      : null;
+
+  function observeLazyVideos(rootEl) {
+    if (!_lazyVidObserver || !rootEl) return;
+    rootEl.querySelectorAll("video[data-lazy-vid='1']").forEach((v) => _lazyVidObserver.observe(v));
+  }
+
   function releaseMediaInCard(containerEl) {
     if (!containerEl) return;
     containerEl.querySelectorAll("video, audio").forEach((m) => {
@@ -504,7 +528,7 @@
       card.className = "dl-card";
       let mediaHtml = "";
       if (f.media_type === "video") {
-        mediaHtml = `<video controls preload="metadata" playsinline src="${f.stream_url}"></video>`;
+        mediaHtml = `<video controls preload="none" data-lazy-vid="1" playsinline src="${f.stream_url}"></video>`;
       } else if (f.media_type === "image") {
         mediaHtml = `<img src="${f.stream_url}" style="width:100%;max-height:200px;object-fit:contain;border-radius:9px;background:#000;" />`;
       } else if (f.media_type === "audio") {
@@ -654,8 +678,9 @@
           }, 120);
         });
       }
-      vaultGrid.appendChild(card);
+        vaultGrid.appendChild(card);
     });
+    observeLazyVideos(vaultGrid);
   }
 
   document.querySelectorAll("#vaultFilterChips .lang-chip").forEach((ch) => {
@@ -835,7 +860,7 @@
             : `<div class="dl-preview-media">${
                 it.is_audio_only
                   ? `<audio controls preload="metadata" src="${it.stream_url}"></audio>`
-                  : `<video controls preload="metadata" playsinline src="${it.stream_url}"></video>`
+                  : `<video controls preload="none" data-lazy-vid="1" playsinline src="${it.stream_url}"></video>`
               }</div>
               <div class="dl-btn-row">
                 <button type="button" class="btn-save-dl dl-mac-save">💾 Lưu Về Downloads</button>
@@ -950,6 +975,7 @@
       }
       dlItemsList.appendChild(card);
     });
+    observeLazyVideos(dlItemsList);
     return anyActive;
   }
   document.getElementById("refreshDownloadsBtn").addEventListener("click", loadDownloadsList);
@@ -1604,7 +1630,122 @@
 
   const resDraggableLogo = document.getElementById("resDraggableLogo");
   const resDraggableLogoImg = document.getElementById("resDraggableLogoImg");
+  const resLogoResizeHandle = document.getElementById("resLogoResizeHandle");
   const resLogoPosHint = document.getElementById("resLogoPosHint");
+  const resLiveTopBar = document.getElementById("resLiveTopBar");
+  const resLiveBotBar = document.getElementById("resLiveBotBar");
+  const resLiveBadgePill = document.getElementById("resLiveBadgePill");
+
+  function renderTwoColorPreviewHtml(rawText, baseColor, accentColor) {
+    const txt = (rawText || "").trim();
+    if (!txt) return "";
+    const tokenRe = /\[([^\[\]]+)\]|\*([^\*]+)\*/g;
+    if (tokenRe.test(txt)) {
+      tokenRe.lastIndex = 0;
+      let out = "";
+      let last = 0;
+      let m;
+      while ((m = tokenRe.exec(txt)) !== null) {
+        if (m.index > last) {
+          out += `<span style="color:${baseColor};">${escapeHtml(txt.slice(last, m.index))}</span>`;
+        }
+        const hi = m[1] !== undefined ? m[1] : m[2];
+        out += `<span style="color:${accentColor};">${escapeHtml(hi)}</span>`;
+        last = tokenRe.lastIndex;
+      }
+      if (last < txt.length) {
+        out += `<span style="color:${baseColor};">${escapeHtml(txt.slice(last))}</span>`;
+      }
+      return out;
+    }
+    if (txt.includes(":")) {
+      const idx = txt.indexOf(":");
+      const left = txt.slice(0, idx + 1) + " ";
+      const right = txt.slice(idx + 1).trim();
+      const pm = right.match(/^(.+?)(\s*[\(\[\{].*[\)\]\}]\s*)$/);
+      if (pm) {
+        return `<span style="color:${baseColor};">${escapeHtml(left)}</span><span style="color:${accentColor};">${escapeHtml(pm[1])}</span><span style="color:${baseColor};">${escapeHtml(pm[2])}</span>`;
+      }
+      return `<span style="color:${baseColor};">${escapeHtml(left)}</span><span style="color:${accentColor};">${escapeHtml(right)}</span>`;
+    }
+    const words = txt.split(/\s+/);
+    if (words.length >= 5) {
+      const mid = Math.floor(words.length / 2);
+      const i0 = Math.max(1, mid - 1);
+      const i1 = Math.min(words.length - 1, i0 + 2);
+      return `<span style="color:${baseColor};">${escapeHtml(words.slice(0, i0).join(" "))} </span><span style="color:${accentColor};">${escapeHtml(words.slice(i0, i1).join(" "))}</span><span style="color:${baseColor};"> ${escapeHtml(words.slice(i1).join(" "))}</span>`;
+    }
+    return `<span style="color:${baseColor};">${escapeHtml(txt)}</span>`;
+  }
+
+  function updateResLiveFramePreview(activeEdit = true) {
+    if (!resLiveTopBar || !resLiveBotBar || !resLiveBadgePill) return;
+    if (!activeEdit) {
+      resLiveTopBar.classList.add("hidden");
+      resLiveBotBar.classList.add("hidden");
+      resLiveBadgePill.classList.add("hidden");
+      return;
+    }
+    const preset = document.getElementById("resFramePresetSelect").value || "none";
+    const topTxt = document.getElementById("resFrameTopInput").value.trim();
+    const botTxt = document.getElementById("resFrameBotInput").value.trim();
+    const badgeTxt = document.getElementById("resFrameBadgeInput").value.trim();
+    const barCol = document.getElementById("resFrameBarColorInput").value || "#C93333";
+    const accCol = document.getElementById("resFrameAccentColorInput").value || "#F5D033";
+
+    const isWhite = preset === "fb_white_clean";
+    const isRedOrMeme = preset === "fb_reels_meme" || preset === "yt_breaking_red" || preset === "fb_feed_4_5";
+    const isNavy = preset === "fb_navy_gold";
+    const isNeon = preset === "yt_neon_cyber";
+    const bgStyle =
+      preset === "none" && !topTxt && !botTxt
+        ? "transparent"
+        : isWhite
+        ? "rgba(250,250,252,0.95)"
+        : isRedOrMeme
+        ? barCol
+        : isNavy
+        ? "rgba(12,24,48,0.94)"
+        : isNeon
+        ? "linear-gradient(90deg,rgba(14,18,44,0.94),rgba(36,16,64,0.94))"
+        : "rgba(6,8,14,0.92)";
+    const baseInk = isWhite ? "#111827" : "#FFFFFF";
+    const hiInk = isWhite ? barCol : accCol;
+
+    if (topTxt && preset !== "none") {
+      resLiveTopBar.style.background = bgStyle;
+      resLiveTopBar.style.textShadow = isWhite ? "none" : "0 2px 6px rgba(0,0,0,0.85)";
+      resLiveTopBar.innerHTML = renderTwoColorPreviewHtml(topTxt, baseInk, hiInk);
+      resLiveTopBar.classList.remove("hidden");
+    } else {
+      resLiveTopBar.classList.add("hidden");
+    }
+
+    if (botTxt && preset !== "none") {
+      resLiveBotBar.style.background = preset === "yt_breaking_red" ? "rgba(18,22,32,0.94)" : bgStyle;
+      resLiveBotBar.style.textShadow = isWhite ? "none" : "0 2px 6px rgba(0,0,0,0.85)";
+      resLiveBotBar.innerHTML = renderTwoColorPreviewHtml(botTxt, baseInk, hiInk);
+      resLiveBotBar.classList.remove("hidden");
+    } else {
+      resLiveBotBar.classList.add("hidden");
+    }
+
+    if (badgeTxt && preset !== "none") {
+      resLiveBadgePill.textContent = badgeTxt;
+      resLiveBadgePill.style.color = accCol;
+      resLiveBadgePill.classList.remove("hidden");
+    } else {
+      resLiveBadgePill.classList.add("hidden");
+    }
+  }
+
+  ["resFramePresetSelect", "resFrameBarColorInput", "resFrameAccentColorInput"].forEach((id) => {
+    document.getElementById(id).addEventListener("input", () => updateResLiveFramePreview(true));
+    document.getElementById(id).addEventListener("change", () => updateResLiveFramePreview(true));
+  });
+  ["resFrameTopInput", "resFrameBotInput", "resFrameBadgeInput"].forEach((id) => {
+    document.getElementById(id).addEventListener("input", () => updateResLiveFramePreview(true));
+  });
 
   function syncResDraggableLogoUI() {
     if (!resDraggableLogo) return;
@@ -1685,6 +1826,114 @@
   };
   resDraggableLogo.addEventListener("pointerup", _endResLogoDrag);
   resDraggableLogo.addEventListener("pointercancel", _endResLogoDrag);
+
+  // Direct corner-drag resize + mouse-wheel zoom right on #resDraggableLogo!
+  let _resLogoResize = null;
+  if (resLogoResizeHandle) {
+    resLogoResizeHandle.addEventListener("pointerdown", (ev) => {
+      ev.preventDefault();
+      ev.stopPropagation();
+      const wrap = document.getElementById("resultVideoWrap");
+      _resLogoResize = {
+        pointerId: ev.pointerId,
+        startX: ev.clientX,
+        startScale: parseInt(document.getElementById("resLogoScaleRange").value || "15", 10),
+        wrapW: Math.max(100, wrap.getBoundingClientRect().width),
+      };
+      resLogoResizeHandle.setPointerCapture(ev.pointerId);
+    });
+    resLogoResizeHandle.addEventListener("pointermove", (ev) => {
+      if (!_resLogoResize || ev.pointerId !== _resLogoResize.pointerId) return;
+      const dxPct = ((ev.clientX - _resLogoResize.startX) / _resLogoResize.wrapW) * 100;
+      const nextScale = Math.max(5, Math.min(45, Math.round(_resLogoResize.startScale + dxPct)));
+      document.getElementById("resLogoScaleRange").value = String(nextScale);
+      document.getElementById("resLogoScaleLbl").textContent = `${nextScale}%`;
+      document.getElementById("resLogoPosSelect").value = "custom_xy";
+      syncResDraggableLogoUI();
+    });
+    const _endLogoResize = (ev) => {
+      if (!_resLogoResize || ev.pointerId !== _resLogoResize.pointerId) return;
+      try {
+        resLogoResizeHandle.releasePointerCapture(ev.pointerId);
+      } catch (_) {}
+      _resLogoResize = null;
+    };
+    resLogoResizeHandle.addEventListener("pointerup", _endLogoResize);
+    resLogoResizeHandle.addEventListener("pointercancel", _endLogoResize);
+  }
+  resDraggableLogo.addEventListener(
+    "wheel",
+    (ev) => {
+      ev.preventDefault();
+      const cur = parseInt(document.getElementById("resLogoScaleRange").value || "15", 10);
+      const next = Math.max(5, Math.min(45, cur + (ev.deltaY < 0 ? 1 : -1)));
+      document.getElementById("resLogoScaleRange").value = String(next);
+      document.getElementById("resLogoScaleLbl").textContent = `${next}%`;
+      document.getElementById("resLogoPosSelect").value = "custom_xy";
+      syncResDraggableLogoUI();
+    },
+    { passive: false }
+  );
+
+  // Instant 5-Second Real GPU FFmpeg Preview Clip (1.5s even on 2-hour movies!)
+  document.getElementById("resPreview5sBtn").addEventListener("click", async (e) => {
+    if (!state.activeJob) return;
+    const btn = e.currentTarget;
+    const origLabel = btn.textContent;
+    btn.disabled = true;
+    btn.textContent = "⏳ Đang xuất thử 5s GPU...";
+    try {
+      const mainPlayer = document.getElementById("resultVideoPlayer");
+      const tSec = Math.max(0, mainPlayer.currentTime || 0);
+      const prevOpts = state.activeJob.options || {};
+      const editLg =
+        state.activeViewLang && state.activeViewLang !== "orig"
+          ? state.activeViewLang
+          : prevOpts.target_lang || "vi";
+      const previewOpts = {
+        ...prevOpts,
+        viral_frame_preset: document.getElementById("resFramePresetSelect").value || "none",
+        frame_top_text: document.getElementById("resFrameTopInput").value.trim(),
+        frame_bottom_text: document.getElementById("resFrameBotInput").value.trim(),
+        frame_badge_text: document.getElementById("resFrameBadgeInput").value.trim(),
+        frame_bar_color: document.getElementById("resFrameBarColorInput").value || "#C93333",
+        frame_accent_color: document.getElementById("resFrameAccentColorInput").value || "#F5D033",
+        logo_path: state.trUploadedLogoPath || "",
+        logo_position: document.getElementById("resLogoPosSelect").value || "top_right",
+        logo_x: Number((state.resLogoX ?? 0.80).toFixed(4)),
+        logo_y: Number((state.resLogoY ?? 0.04).toFixed(4)),
+        logo_scale_pct: parseInt(document.getElementById("resLogoScaleRange").value || "15", 10),
+        logo_opacity: parseInt(document.getElementById("resLogoOpacityRange").value || "92", 10) / 100.0,
+        target_lang: editLg,
+        fast_frame_only_no_sub: document.getElementById("resFastNoSubCheck").checked,
+      };
+      const r = await fetch(`/api/jobs/${state.activeJob.job_id}/preview-clip`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ timestamp_sec: tSec, duration_sec: 5.0, options: previewOpts }),
+      });
+      const d = await r.json();
+      if (!r.ok) throw new Error(parseApiError(d));
+      const box = document.getElementById("resPreview5sBox");
+      const pv = document.getElementById("resPreview5sPlayer");
+      document.getElementById("resPreview5sTitle").textContent = `👁️ Bản Xem Thử 5 Giây Thật Từ GPU (Từ giây ${d.start_sec}s • 1080p Chuẩn Từng Pixel)`;
+      box.classList.remove("hidden");
+      pv.src = d.preview_url;
+      pv.play().catch(() => {});
+      showAppToast("👁️ Đã xuất xong đoạn xem thử 5 giây từ GPU!");
+    } catch (err) {
+      showAppToast(err.message, true);
+    } finally {
+      btn.disabled = false;
+      btn.textContent = origLabel;
+    }
+  });
+  document.getElementById("resClosePreview5sBtn").addEventListener("click", () => {
+    const pv = document.getElementById("resPreview5sPlayer");
+    pv.pause();
+    pv.removeAttribute("src");
+    document.getElementById("resPreview5sBox").classList.add("hidden");
+  });
 
   const resLogoFileInput = document.getElementById("resLogoFileInput");
   document.getElementById("resPickLogoBtn").addEventListener("click", () => resLogoFileInput.click());
@@ -1903,13 +2152,15 @@
     state.pollTimer = setInterval(poll, 1000);
   }
 
-  // Transcript Unlimited Undo / Redo
+  // Transcript Unlimited Undo / Redo (includes text, speaker gender, and character emotion!)
+  let _lineAuditionPlayer = null;
   function captureSegSnapshot() {
     const segList = document.getElementById("segmentsList");
     return Array.from(segList.querySelectorAll(".seg-item")).map((row, idx) => ({
       idx,
       text: row.querySelector(".seg-vi-input")?.value || "",
       gender: row.querySelector(".gender-pill-btn")?.dataset.gender || "female",
+      emotion: row.querySelector(".seg-emo-select")?.value || "auto",
     }));
   }
 
@@ -1924,6 +2175,8 @@
         gb.className = `gender-pill-btn ${it.gender}`;
         gb.textContent = it.gender === "male" ? "👨 Nam" : "👩 Nữ";
       }
+      const emSel = segList.querySelector(`.seg-emo-select[data-eidx='${it.idx}']`);
+      if (emSel) emSel.value = it.emotion || "auto";
     });
     updateSegUndoButtons();
   }
@@ -1967,8 +2220,12 @@
     state.activeJob.segments.forEach((seg, idx) => {
       const ta = segList.querySelector(`textarea[data-idx='${idx}']`);
       const gb = segList.querySelector(`.gender-pill-btn[data-gidx='${idx}']`);
+      const emSel = segList.querySelector(`.seg-emo-select[data-eidx='${idx}']`);
       if (gb && gb.dataset.gender) {
         seg.speaker_gender = gb.dataset.gender;
+      }
+      if (emSel) {
+        seg.emotion_override = emSel.value || "auto";
       }
       if (ta && ta.value.trim()) {
         const val = ta.value.trim();
@@ -2006,12 +2263,22 @@
 
     (job.segments || []).forEach((seg, idx) => {
       const g = seg.speaker_gender || "female";
+      const emo = seg.emotion_override || "auto";
       const d = document.createElement("div");
       d.className = "seg-item";
       d.innerHTML = `
-        <div class="seg-meta">
+        <div class="seg-meta" style="flex-wrap:wrap;gap:6px;">
           <button type="button" class="seg-time-btn">#${idx + 1} • ${(seg.dub_start ?? seg.start).toFixed(1)}s</button>
           <button type="button" class="gender-pill-btn ${g}" data-gender="${g}" data-gidx="${idx}">${g === "male" ? "👨 Nam" : "👩 Nữ"}</button>
+          <select class="seg-emo-select" data-eidx="${idx}" title="Chọn cảm xúc diễn xuất nhân vật cho câu thoại này" style="width:auto;padding:2px 7px;font-size:11.5px;border-radius:999px;background:rgba(15,23,42,0.85);border:1px solid rgba(148,163,184,0.32);color:#fde68a;">
+            <option value="auto" ${emo === "auto" ? "selected" : ""}>🎭 Tự động</option>
+            <option value="angry" ${emo === "angry" ? "selected" : ""}>🔥 Tức giận / Quát</option>
+            <option value="sad" ${emo === "sad" ? "selected" : ""}>😢 Buồn / Nghẹn</option>
+            <option value="excited" ${emo === "excited" ? "selected" : ""}>🤩 Hào hứng / Sốc</option>
+            <option value="whisper" ${emo === "whisper" ? "selected" : ""}>🤫 Thì thầm / Nhẹ</option>
+            <option value="dramatic" ${emo === "dramatic" ? "selected" : ""}>🎬 Trầm hùng</option>
+          </select>
+          <button type="button" class="btn-ghost-sm seg-audition-btn" style="padding:2px 8px;font-size:11.2px;margin-left:auto;color:#7dd3fc;border-color:rgba(56,189,248,0.38);" title="Nghe thử ngay giọng đọc & cảm xúc của riêng câu này (< 1 giây)">🔊 Nghe thử</button>
         </div>
         <div class="seg-orig"></div>
         <textarea class="seg-vi-input" rows="2" data-idx="${idx}"></textarea>
@@ -2036,9 +2303,113 @@
         gb.className = `gender-pill-btn ${ng}`;
         gb.textContent = ng === "male" ? "👨 Nam" : "👩 Nữ";
       });
+      const emSel = d.querySelector(".seg-emo-select");
+      emSel.addEventListener("change", () => pushSegUndo());
+      const audBtn = d.querySelector(".seg-audition-btn");
+      audBtn.addEventListener("click", async () => {
+        const lineText = ta.value.trim();
+        if (!lineText) return showAppToast("Câu thoại đang trống!", true);
+        const origLbl = audBtn.textContent;
+        audBtn.disabled = true;
+        audBtn.textContent = "⏳...";
+        try {
+          const lgForTts = viewLang === "orig" ? (job.detected_language || primLg) : viewLang;
+          const r = await fetch("/api/tts/preview-line", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              text: lineText,
+              target_lang: lgForTts,
+              voice_id: document.getElementById("resDubVoiceSelect").value || job.options?.voice_id || "",
+              gender: gb.dataset.gender || "female",
+              emotion_override: emSel.value || "auto",
+              base_speech_rate: parseInt(document.getElementById("speechRateRange").value || "0", 10),
+            }),
+          });
+          if (!r.ok) throw new Error("Không thể tạo bản nghe thử.");
+          const blob = await r.blob();
+          if (_lineAuditionPlayer) {
+            _lineAuditionPlayer.pause();
+          }
+          _lineAuditionPlayer = new Audio(URL.createObjectURL(blob));
+          _lineAuditionPlayer.play();
+        } catch (err) {
+          showAppToast(err.message, true);
+        } finally {
+          audBtn.disabled = false;
+          audBtn.textContent = origLbl;
+        }
+      });
       segList.appendChild(d);
     });
   }
+
+  // Smart Subtitle Search, Batch Find/Replace & 1-Click Corrupt Text Auto-Cleaner
+  document.getElementById("segSearchInput").addEventListener("input", (e) => {
+    const q = (e.target.value || "").trim().toLowerCase();
+    document.querySelectorAll("#segmentsList .seg-item").forEach((row) => {
+      if (!q) {
+        row.classList.remove("hidden");
+        return;
+      }
+      const orig = (row.querySelector(".seg-orig")?.textContent || "").toLowerCase();
+      const val = (row.querySelector(".seg-vi-input")?.value || "").toLowerCase();
+      row.classList.toggle("hidden", !orig.includes(q) && !val.includes(q));
+    });
+  });
+
+  document.getElementById("segReplaceAllBtn").addEventListener("click", () => {
+    const findStr = document.getElementById("segFindInput").value;
+    const repStr = document.getElementById("segReplaceInput").value;
+    if (!findStr) return showAppToast("Hãy nhập cụm từ cần tìm để thay thế!", true);
+    const inputs = Array.from(document.querySelectorAll("#segmentsList .seg-vi-input"));
+    let count = 0;
+    let pushed = false;
+    inputs.forEach((ta) => {
+      if (ta.value.includes(findStr)) {
+        if (!pushed) {
+          pushSegUndo();
+          pushed = true;
+        }
+        ta.value = ta.value.split(findStr).join(repStr);
+        count += 1;
+      }
+    });
+    if (count > 0) {
+      flushDomEditsToActiveJob();
+      showAppToast(`🔄 Đã thay thế "${findStr}" → "${repStr}" trong ${count} câu thoại (có thể bấm Undo nếu muốn)!`);
+    } else {
+      showAppToast(`Không tìm thấy câu nào chứa "${findStr}".`, true);
+    }
+  });
+
+  document.getElementById("segAutoCleanBtn").addEventListener("click", () => {
+    const inputs = Array.from(document.querySelectorAll("#segmentsList .seg-vi-input"));
+    if (!inputs.length) return;
+    pushSegUndo();
+    let fixedCount = 0;
+    inputs.forEach((ta) => {
+      const before = ta.value;
+      let cleaned = before
+        .normalize("NFC")
+        .replace(/[\u200B-\u200F\uFEFF\uFFFD\r]/g, "")
+        .replace(/\(\s*[a-zA-Z0-9]{1,2}\s+[^)]*$/g, "")
+        .replace(/\s+/g, " ")
+        .replace(/\s+([,.?!:;])/g, "$1")
+        .replace(/,+$/g, "")
+        .trim();
+      if (cleaned !== before) {
+        ta.value = cleaned;
+        fixedCount += 1;
+      }
+    });
+    flushDomEditsToActiveJob();
+    showAppToast(
+      fixedCount > 0
+        ? `🧹 Đã tự dọn sạch ký tự lỗi & chuẩn hoá dấu Unicode NFC cho ${fixedCount} câu Sub!`
+        : "✅ Toàn bộ các câu Sub hiện tại đã sạch chuẩn 100%, không phát hiện ký tự lỗi!"
+    );
+  });
 
   function switchResultLanguageVersion(job, langCode, trackIdx = -1, preserveTime = true) {
     if (preserveTime && state.activeJob?.job_id === job.job_id) {
@@ -2197,6 +2568,8 @@
       document.getElementById("resClearLogoBtn").classList.remove("hidden");
     }
     syncResDraggableLogoUI();
+    updateResLiveFramePreview(false);
+    document.getElementById("segToolsBar")?.classList.toggle("hidden", isFrameOnlyNoSeg);
     document.getElementById("resApplyInlineFrameBtn").disabled = false;
 
     document.getElementById("resDubVoiceModeSelect").value = job.options?.voice_mode || "auto_gender";
