@@ -1453,6 +1453,22 @@ async def api_creator_save_gpu_tokens(req: SaveGpuTokensRequest):
     }
 
 
+@app.get("/api/creator/realistic-model-preview/{preset_id}")
+async def api_creator_realistic_model_preview(preset_id: str):
+    from .ai_creator.video_engines import get_realistic_models_cache_dir
+
+    safe_id = re.sub(r"[^a-zA-Z0-9_-]+", "", preset_id or "") or "tt_shop_hallway_camisole"
+    cdir = get_realistic_models_cache_dir()
+    for cand in (cdir / f"{safe_id}.jpg", cdir / "default_real_viet_model.jpg"):
+        if cand.exists() and cand.stat().st_size > 5000:
+            return FileResponse(
+                str(cand),
+                media_type="image/jpeg",
+                headers={"Cache-Control": "no-store, no-cache, must-revalidate, max-age=0"},
+            )
+    raise HTTPException(status_code=404, detail="Chưa có ảnh mẫu người thật cho preset này.")
+
+
 @app.post("/api/creator/tryon-preview")
 async def api_creator_tryon_preview(
     request_json: str = Form(...),
@@ -1501,7 +1517,7 @@ async def api_creator_tryon_preview(
             "model_abs_path": str(saved_disk),
             "preview_url": f"/api/creator/jobs/{preview_id}/media/{final_img.name}?v={ts_q}",
             "gallery_urls": [f"/api/creator/jobs/{preview_id}/media/{fn}?v={ts_q}" for fn in prev_files],
-            "engine_used": vton_used or "FLUX Photorealistic Fashion Model 9:16",
+            "engine_used": vton_used or "Z-Image Realism • Người Thật Quay iPhone 9:16",
         }
     except Exception as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc

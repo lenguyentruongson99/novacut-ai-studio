@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>NovaCut AI Studio — Tải 4K • Dịch Đa Ngữ • Giọng Đọc TTS • Edit Logo & Làm Mờ • Tạo Phim AI</title>
-  <link rel="stylesheet" href="/style.css?v=9.3" />
+  <link rel="stylesheet" href="/style.css?v=9.4" />
 </head>
 <body>
   <div class="bg-glow bg-glow-pink"></div>
@@ -2374,6 +2374,21 @@
             <button type="button" class="btn-ghost-sm tt-ref-dance-btn" data-ttpreset="tt_dorm_black_bodycon" data-ttstyle="tiktok_bedroom_hand_bounce" data-tturl="https://vt.tiktok.com/ZSsK3bjxq/" style="border-color:#cbd5e1;color:#f8fafc;">🖤 Mẫu #7 Hanaa 142K Tim (Phòng ngủ • Đầm đen Bodycon)</button>
             <button type="button" class="btn-ghost-sm tt-ref-dance-btn" data-ttpreset="tt_male_streetwear_shop" data-ttstyle="tiktok_fashion_fit_check" data-tturl="" style="border-color:#34d399;color:#a7f3d0;">👕 Mẫu Nam Bán Đồ Nam</button>
           </div>
+
+          <!-- KHUNG XEM TRƯỚC NHÂN VẬT NGƯỜI THẬT 100% (Z-IMAGE REALISM • QUAY IPHONE KHÔNG DA NHỰA AI) -->
+          <div id="realHumanPresetPreviewCard" style="margin-top:10px;padding:10px 12px;border-radius:11px;background:rgba(15,23,42,0.88);border:1px solid rgba(52,211,153,0.48);display:flex;gap:14px;align-items:center;flex-wrap:wrap;">
+            <img id="realHumanPresetImg" src="/api/creator/realistic-model-preview/tt_shop_hallway_camisole" alt="Người mẫu người thật 100%" style="width:124px;height:220px;object-fit:cover;border-radius:10px;border:2px solid #34d399;box-shadow:0 6px 18px rgba(0,0,0,0.45);background:#0f172a;" />
+            <div style="flex:1;min-width:220px;">
+              <div id="realHumanPresetBadge" style="font-size:13px;font-weight:800;color:#6ee7b7;margin-bottom:4px;">📷 Người Mẫu Người Thật 100% (Chuẩn Quay Điện Thoại • Không Da Nhựa AI • Không Xoá Phông Ảo)</div>
+              <p class="small-note" style="color:#cbd5e1;line-height:1.45;margin:0 0 8px 0;">Nhân vật có kết cấu da thật, tóc tơ tự nhiên và căn phòng sắc nét như quay bằng iPhone đời thực. Bạn có thể mặc ảnh quần áo của shop lên người mẫu này, đổi gương mặt người thật mới hoặc tải ảnh người thật có sẵn của bạn!</p>
+              <div style="display:flex;gap:7px;flex-wrap:wrap;align-items:center;">
+                <button type="button" class="btn-probe" id="randomizeRealFaceBtn" style="padding:6px 11px;font-size:12px;border-color:#38bdf8;color:#bae6fd;">🎲 Tạo Gương Mặt Người Thật Mới</button>
+                <button type="button" class="btn-ghost-sm" id="quickPickRealPhotoBtn" style="border-color:#facc15;color:#fef08a;">📂 Hoặc Chọn Ảnh Người Thật Từ Máy</button>
+                <button type="button" class="btn-ghost-sm hidden" id="resetPresetFaceBtn" style="color:#a7f3d0;">🔄 Về Mặt Mẫu Gốc</button>
+                <span id="realHumanSeedLabel" class="small-note" style="color:#94a3b8;">Mã khuôn mặt: Mặc định</span>
+              </div>
+            </div>
+          </div>
         </div>
 
         <!-- BƯỚC 1: MẶC QUẦN ÁO THẬT CỦA SHOP BẠN LÊN NGƯỜI MẪU (VIRTUAL TRY-ON BÁN HÀNG) -->
@@ -3211,6 +3226,6 @@
     </div>
   </div>
 
-  <script src="/app.js?v=9.3"></script>
+  <script src="/app.js?v=9.4"></script>
 </body>
 </html>

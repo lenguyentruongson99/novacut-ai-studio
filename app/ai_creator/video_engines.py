@@ -95,8 +95,12 @@ def _fallback_cinematic_artwork(out_path: Path, width: int, height: int, seed: i
     return out_path
 
 
-def _compact_flux_prompt(prompt: str) -> str:
-    """Condense verbose multi-clause Veo3 continuity prompt into a crisp <290-char Flux prompt so CDN URLs never time out."""
+def _prepare_real_human_prompt(prompt: str) -> tuple[str, bool]:
+    """
+    Preserves the FULL person + outfit + lived-in room prompt (zero 285-char truncation!)
+    and replaces synthetic CGI/DSLR bokeh trigger words with authentic unretouched iPhone camera optics.
+    Returns (full_prompt, is_human_subject).
+    """
     import re as _re
 
     t = _re.sub(r"\[IMMUTABLE CHARACTER DNA:\s*", "", prompt)
@@ -107,7 +111,68 @@ def _compact_flux_prompt(prompt: str) -> str:
     t = t.replace("ACTION:", "")
     t = _re.sub(r"seed:\d+", "", t)
     t = " ".join(t.split())
-    return (t[:285].rsplit(" ", 1)[0] if len(t) > 285 else t) + ", 8k RAW photorealistic DSLR"
+
+    low = t.lower()
+    is_human = any(
+        w in low
+        for w in ("woman", "girl", "man", "person", "model", "female", "male", "presenter", "dancer", "teacher", "creator", "streamer")
+    )
+    if is_human:
+        # Remove DSLR bokeh / glossy CGI stock-photo triggers that cause plastic AI skin
+        for bad, good in (
+            ("8k RAW photorealistic DSLR", "unedited candid iPhone 15 camera frame"),
+            ("8k DSLR photorealistic", "unedited candid smartphone camera frame"),
+            ("8k ultra-realistic human photography", "unedited candid smartphone camera frame"),
+            ("8k realistic photo", "unedited candid smartphone camera frame"),
+            ("50mm f/1.8 DSLR lens", "26mm smartphone camera lens, sharp unblurred room background"),
+            ("50mm f/1.8 DSLR", "26mm smartphone camera lens, sharp unblurred room background"),
+            ("85mm f/1.8", "26mm smartphone camera lens, natural indoor room depth"),
+            ("glossy long", "natural long"),
+            ("glossy wavy", "natural wavy"),
+        ):
+            t = _re.sub(_re.escape(bad), good, t, flags=_re.IGNORECASE)
+        if "zero airbrushing" not in t.lower():
+            t += (
+                ", real human person, natural skin micro-texture and real pores with zero airbrushing and zero plastic sheen, "
+                "natural wispy stray baby hairs, authentic lived-in environment, no CGI, no 3D doll look"
+            )
+    return t[:1450], is_human
+
+
+def _compact_pollinations_prompt(full_prompt: str, is_human: bool) -> str:
+    """Compact <245-char summary ONLY for URL-path GET fallback (Pollinations), keeping room & candid iPhone look."""
+    t = " ".join(full_prompt.split())
+    suffix = ", unedited candid iPhone photo, real human skin pores, sharp unblurred room" if is_human else ", candid real photo"
+    budget = max(120, 240 - len(suffix))
+    head = t[:budget].rsplit(" ", 1)[0] if len(t) > budget else t
+    return head.rstrip(",. ") + suffix
+
+
+def _apply_real_smartphone_optics(img: Image.Image, seed: int = 42, is_human: bool = True) -> Image.Image:
+    """
+    Applies ultra-subtle monochromatic CMOS luminance sensor micro-grain and natural tonal roll-off
+    so generated human portraits match real indoor iPhone TikTok video frames (zero waxy plastic flatness).
+    """
+    from PIL import ImageEnhance
+
+    rgb = img.convert("RGB")
+    if not is_human:
+        return rgb
+    # Slightly tame synthetic oversaturation common in diffusion outputs
+    rgb = ImageEnhance.Color(rgb).enhance(0.96)
+    arr = np.asarray(rgb, dtype=np.float32)
+    rng = np.random.default_rng(max(1, int(seed) % 2147483647))
+    # Monochromatic luminance sensor micro-grain (1.25 sigma — invisible as noise, breaks synthetic wax sheen)
+    luma_grain = rng.normal(0.0, 1.25, size=(arr.shape[0], arr.shape[1], 1)).astype(np.float32)
+    out = np.clip(arr + luma_grain, 0.0, 255.0).astype(np.uint8)
+    return Image.fromarray(out, mode="RGB")
+
+
+def _is_rejected_safety_placeholder(img: Image.Image, req_w: int, req_h: int) -> bool:
+    """Detects square 1024x1024 chalkboard placeholder images returned when non-square 9:16/16:9 was requested."""
+    if req_w != req_h and img.width == img.height:
+        return True
+    return False
 
 
 _PROVIDER_COUNTER = 0
@@ -115,6 +180,226 @@ _PROVIDER_LOCK = threading.Lock()
 _SCHNELL_LOCK = threading.Lock()
 _HYPER_LOCK = threading.Lock()
 _POLLINATIONS_LOCK = threading.Lock()
+
+
+def _try_gradio_zimage_standard(
+    base_url: str,
+    full_prompt: str,
+    req_w: int,
+    req_h: int,
+    seed: int,
+    steps: int,
+    headers: dict,
+) -> Optional[Image.Image]:
+    """Alibaba Tongyi Z-Image-Turbo / Z-Image-Turbo-Realism Spaces (East-Asian/Viet true-to-life human realism)."""
+    safe_seed = max(0, int(seed) % 2147483647)
+    with httpx.Client(timeout=48.0, follow_redirects=True, headers=headers) as c:
+        r = c.post(
+            f"{base_url}/gradio_api/call/generate_image",
+            json={"data": [full_prompt, req_h, req_w, steps, safe_seed, False]},
+        )
+        if r.status_code != 200:
+            return None
+        ev_id = r.json().get("event_id")
+        if not ev_id:
+            return None
+        img_url = ""
+        with c.stream("GET", f"{base_url}/gradio_api/call/generate_image/{ev_id}") as s:
+            last_ev = ""
+            for line in s.iter_lines():
+                if line.startswith("event:"):
+                    last_ev = line.split(":", 1)[1].strip()
+                elif line.startswith("data:") and last_ev == "complete":
+                    arr = json.loads(line[5:].strip())
+                    if arr:
+                        img_url = _extract_gradio_media_url(base_url, "/gradio_api", arr[0])
+                    break
+                elif last_ev == "error":
+                    return None
+        if img_url:
+            ir = c.get(img_url)
+            if ir.status_code == 200 and len(ir.content) > 6000:
+                im = Image.open(io.BytesIO(ir.content)).convert("RGB")
+                if not _is_rejected_safety_placeholder(im, req_w, req_h):
+                    return im
+    return None
+
+
+def _try_gradio_zimage_tongyi(
+    base_url: str,
+    full_prompt: str,
+    req_w: int,
+    req_h: int,
+    seed: int,
+    headers: dict,
+) -> Optional[Image.Image]:
+    """Official Tongyi-MAI Z-Image-Turbo Space (with square chalkboard placeholder guard)."""
+    res_str = "1536x864 ( 16:9 )" if req_w >= req_h else "864x1536 ( 9:16 )"
+    safe_seed = max(0, int(seed) % 2147483647)
+    with httpx.Client(timeout=48.0, follow_redirects=True, headers=headers) as c:
+        r = c.post(
+            f"{base_url}/gradio_api/call/generate",
+            json={"data": [full_prompt, res_str, safe_seed, 8, 3.0, False, []]},
+        )
+        if r.status_code != 200:
+            return None
+        ev_id = r.json().get("event_id")
+        if not ev_id:
+            return None
+        img_url = ""
+        with c.stream("GET", f"{base_url}/gradio_api/call/generate/{ev_id}") as s:
+            last_ev = ""
+            for line in s.iter_lines():
+                if line.startswith("event:"):
+                    last_ev = line.split(":", 1)[1].strip()
+                elif line.startswith("data:") and last_ev == "complete":
+                    arr = json.loads(line[5:].strip())
+                    if arr:
+                        first = arr[0]
+                        if isinstance(first, list) and first:
+                            first = first[0]
+                        if isinstance(first, dict) and isinstance(first.get("image"), dict):
+                            first = first["image"]
+                        img_url = _extract_gradio_media_url(base_url, "/gradio_api", first)
+                    break
+                elif last_ev == "error":
+                    return None
+        if img_url:
+            ir = c.get(img_url)
+            if ir.status_code == 200 and len(ir.content) > 6000:
+                im = Image.open(io.BytesIO(ir.content)).convert("RGB")
+                if not _is_rejected_safety_placeholder(im, req_w, req_h):
+                    return im
+    return None
+
+
+def _try_gradio_qwen_image(
+    full_prompt: str,
+    req_w: int,
+    req_h: int,
+    seed: int,
+    headers: dict,
+) -> Optional[Image.Image]:
+    """Official Qwen/Qwen-Image Space (native 9:16 & 16:9 East-Asian photorealism)."""
+    base = "https://qwen-qwen-image.hf.space"
+    ar = "16:9" if req_w >= req_h else "9:16"
+    safe_seed = max(0, int(seed) % 2147483647)
+    with httpx.Client(timeout=55.0, follow_redirects=True, headers=headers) as c:
+        r = c.post(
+            f"{base}/gradio_api/call/infer",
+            json={"data": [full_prompt, safe_seed, False, ar, 3.8, 34, False]},
+        )
+        if r.status_code != 200:
+            return None
+        ev_id = r.json().get("event_id")
+        if not ev_id:
+            return None
+        img_url = ""
+        with c.stream("GET", f"{base}/gradio_api/call/infer/{ev_id}") as s:
+            last_ev = ""
+            for line in s.iter_lines():
+                if line.startswith("event:"):
+                    last_ev = line.split(":", 1)[1].strip()
+                elif line.startswith("data:") and last_ev == "complete":
+                    arr = json.loads(line[5:].strip())
+                    if arr:
+                        img_url = _extract_gradio_media_url(base, "/gradio_api", arr[0])
+                    break
+                elif last_ev == "error":
+                    return None
+        if img_url:
+            ir = c.get(img_url)
+            if ir.status_code == 200 and len(ir.content) > 6000:
+                im = Image.open(io.BytesIO(ir.content)).convert("RGB")
+                if not _is_rejected_safety_placeholder(im, req_w, req_h):
+                    return im
+    return None
+
+
+def _try_gradio_flux_realism_lora(
+    full_prompt: str,
+    req_w: int,
+    req_h: int,
+    seed: int,
+    headers: dict,
+) -> Optional[Image.Image]:
+    """FLUX.1-dev + RealismLoRA Space (eliminates plastic skin sheen)."""
+    base = "https://damarjati-flux-1-realismlora.hf.space"
+    safe_seed = max(0, int(seed) % 2147483647)
+    with httpx.Client(timeout=55.0, follow_redirects=True, headers=headers) as c:
+        r = c.post(
+            f"{base}/gradio_api/call/run_lora",
+            json={"data": [full_prompt, 3.2, 28, False, safe_seed, req_w, req_h, 0.90]},
+        )
+        if r.status_code != 200:
+            return None
+        ev_id = r.json().get("event_id")
+        if not ev_id:
+            return None
+        img_url = ""
+        with c.stream("GET", f"{base}/gradio_api/call/run_lora/{ev_id}") as s:
+            last_ev = ""
+            for line in s.iter_lines():
+                if line.startswith("event:"):
+                    last_ev = line.split(":", 1)[1].strip()
+                elif line.startswith("data:") and last_ev == "complete":
+                    arr = json.loads(line[5:].strip())
+                    if arr:
+                        first = arr[0]
+                        if isinstance(first, list) and first:
+                            first = first[0]
+                        if isinstance(first, dict) and isinstance(first.get("image"), dict):
+                            first = first["image"]
+                        img_url = _extract_gradio_media_url(base, "/gradio_api", first)
+                    break
+                elif last_ev == "error":
+                    return None
+        if img_url:
+            ir = c.get(img_url)
+            if ir.status_code == 200 and len(ir.content) > 6000:
+                return Image.open(io.BytesIO(ir.content)).convert("RGB")
+    return None
+
+
+def _try_gradio_flux_krea_or_dev(
+    base_url: str,
+    full_prompt: str,
+    req_w: int,
+    req_h: int,
+    seed: int,
+    guidance: float,
+    headers: dict,
+) -> Optional[Image.Image]:
+    """FLUX.1-Krea-dev (anti-AI-plastic human photography) or 28-step FLUX.1-dev."""
+    safe_seed = max(0, int(seed) % 2147483647)
+    with httpx.Client(timeout=55.0, follow_redirects=True, headers=headers) as c:
+        r = c.post(
+            f"{base_url}/gradio_api/call/infer",
+            json={"data": [full_prompt, safe_seed, False, req_w, req_h, guidance, 28]},
+        )
+        if r.status_code != 200:
+            return None
+        ev_id = r.json().get("event_id")
+        if not ev_id:
+            return None
+        img_url = ""
+        with c.stream("GET", f"{base_url}/gradio_api/call/infer/{ev_id}") as s:
+            last_ev = ""
+            for line in s.iter_lines():
+                if line.startswith("event:"):
+                    last_ev = line.split(":", 1)[1].strip()
+                elif line.startswith("data:") and last_ev == "complete":
+                    arr = json.loads(line[5:].strip())
+                    if arr:
+                        img_url = _extract_gradio_media_url(base, "/gradio_api", arr[0]) if False else _extract_gradio_media_url(base_url, "/gradio_api", arr[0])
+                    break
+                elif last_ev == "error":
+                    return None
+        if img_url:
+            ir = c.get(img_url)
+            if ir.status_code == 200 and len(ir.content) > 6000:
+                return Image.open(io.BytesIO(ir.content)).convert("RGB")
+    return None
 
 
 def _try_gradio_flux_schnell(clean_prompt: str, req_w: int, req_h: int, seed: int, headers: dict) -> Optional[Image.Image]:
@@ -199,28 +484,36 @@ def _try_gradio_hyper_flux(clean_prompt: str, req_w: int, req_h: int, seed: int,
         _HYPER_LOCK.release()
 
 
-def _try_pollinations_flux(clean_prompt: str, req_w: int, req_h: int, seed: int, headers: dict) -> Optional[Image.Image]:
+def _try_pollinations_flux(short_prompt: str, req_w: int, req_h: int, seed: int, headers: dict) -> Optional[Image.Image]:
     import re as _re
 
     with _POLLINATIONS_LOCK:
-        encoded = urllib.parse.quote(clean_prompt, safe="")
-        with httpx.Client(timeout=22.0, follow_redirects=True, headers=headers) as client:
-            for model_name in ("flux", "turbo"):
+        encoded = urllib.parse.quote(short_prompt, safe="")
+        with httpx.Client(timeout=28.0, follow_redirects=True, headers=headers) as client:
+            for model_name in ("sana", "flux"):
                 url = (
                     f"https://image.pollinations.ai/prompt/{encoded}"
                     f"?width={req_w}&height={req_h}&seed={seed}&model={model_name}&nologo=true"
                 )
                 resp = client.get(url)
-                if resp.status_code == 200 and len(resp.content) > 4000:
+                if resp.status_code == 200 and len(resp.content) > 5000:
                     return Image.open(io.BytesIO(resp.content)).convert("RGB")
-                if resp.status_code == 402 and model_name == "turbo":
+                if resp.status_code == 402:
                     m = _re.search(r"Retry after (\d+)s", resp.text)
-                    wait_s = min(35, int(m.group(1)) + 1) if m else 12
+                    wait_s = min(46, int(m.group(1)) + 1) if m else 18
                     time.sleep(wait_s)
                     resp2 = client.get(url)
-                    if resp2.status_code == 200 and len(resp2.content) > 4000:
+                    if resp2.status_code == 200 and len(resp2.content) > 5000:
                         return Image.open(io.BytesIO(resp2.content)).convert("RGB")
     return None
+
+
+def get_realistic_models_cache_dir() -> Path:
+    from .config import BASE_DIR
+
+    d = BASE_DIR / "static" / "realistic_models"
+    d.mkdir(parents=True, exist_ok=True)
+    return d
 
 
 def fetch_photorealistic_image(
@@ -230,10 +523,17 @@ def fetch_photorealistic_image(
     height: int,
     seed: int = 42,
     hf_token: Optional[str] = None,
+    preset_cache_key: str = "",
+    allow_preset_cache: bool = True,
 ) -> Path:
-    """Multi-provider 100% free photorealistic FLUX engine (FLUX.1-schnell, Hyper-FLUX & Pollinations Flux/Turbo)."""
+    """
+    100% Real-Human Smartphone Photography Engine:
+    Prioritizes Alibaba Tongyi Z-Image-Turbo / Z-Image-Turbo-Realism, Qwen-Image, FLUX-RealismLoRA,
+    and FLUX.1-Krea-dev with untruncated candid iPhone room prompts + subtle CMOS sensor micro-grain.
+    """
     global _PROVIDER_COUNTER
-    clean_prompt = _compact_flux_prompt(prompt)
+    full_prompt, is_human = _prepare_real_human_prompt(prompt)
+    short_pollinations_prompt = _compact_pollinations_prompt(full_prompt, is_human)
     req_w = 1024 if width >= height else 768
     req_h = 576 if width >= height else 1344
 
@@ -243,21 +543,79 @@ def fetch_photorealistic_image(
         idx = _PROVIDER_COUNTER
         _PROVIDER_COUNTER += 1
 
-    providers = (
-        [_try_gradio_flux_schnell, _try_gradio_hyper_flux, _try_pollinations_flux]
-        if idx % 2 == 0
-        else [_try_gradio_hyper_flux, _try_gradio_flux_schnell, _try_pollinations_flux]
-    )
+    # Rotate starting Z-Image-Turbo mirror so parallel requests spread cleanly
+    zimage_mirrors = [
+        ("Z-Image-Turbo (MrFake)", lambda: _try_gradio_zimage_standard("https://mrfakename-z-image-turbo.hf.space", full_prompt, req_w, req_h, seed, 9, headers)),
+        ("Z-Image-Turbo-Realism LoRA", lambda: _try_gradio_zimage_standard("https://linoyts-z-image-turbo-realism.hf.space", full_prompt, req_w, req_h, seed, 10, headers)),
+        ("Z-Image-Turbo (AnyCoder)", lambda: _try_gradio_zimage_standard("https://anycoderapps-z-image-turbo.hf.space", full_prompt, req_w, req_h, seed, 9, headers)),
+        ("Z-Image-Turbo (Laruss)", lambda: _try_gradio_zimage_standard("https://laruss5-z-image-turbo.hf.space", full_prompt, req_w, req_h, seed, 9, headers)),
+        ("Z-Image-Turbo (Tongyi-MAI)", lambda: _try_gradio_zimage_tongyi("https://tongyi-mai-z-image-turbo.hf.space", full_prompt, req_w, req_h, seed, headers)),
+        ("Z-Image-Turbo (MCP)", lambda: _try_gradio_zimage_tongyi("https://mcp-tools-z-image-turbo.hf.space", full_prompt, req_w, req_h, seed, headers)),
+    ]
+    rot = idx % len(zimage_mirrors)
+    ordered_zimage = zimage_mirrors[rot:] + zimage_mirrors[:rot]
 
-    for prov in providers:
+    # Try max 2 Z-Image mirrors first (since ZeroGPU spaces share IP quota if anonymous), then Realism/Qwen, then non-ZeroGPU Pollinations
+    candidate_calls = [
+        ordered_zimage[0],
+        ordered_zimage[1],
+        ("Qwen-Image Photorealistic", lambda: _try_gradio_qwen_image(full_prompt, req_w, req_h, seed, headers)),
+        ("FLUX.1-RealismLoRA", lambda: _try_gradio_flux_realism_lora(full_prompt, req_w, req_h, seed, headers)),
+        ("FLUX.1-Krea-dev", lambda: _try_gradio_flux_krea_or_dev("https://black-forest-labs-flux-1-krea-dev.hf.space", full_prompt, req_w, req_h, seed, 4.0, headers)),
+        ("FLUX.1-dev 28-Step", lambda: _try_gradio_flux_krea_or_dev("https://black-forest-labs-flux-1-dev.hf.space", full_prompt, req_w, req_h, seed, 3.5, headers)),
+        ("Hyper-FLUX", lambda: _try_gradio_hyper_flux(full_prompt, req_w, req_h, seed, headers)),
+        ("FLUX.1-schnell", lambda: _try_gradio_flux_schnell(full_prompt, req_w, req_h, seed, headers)),
+    ]
+
+    cache_dir = get_realistic_models_cache_dir()
+
+    # Instant 0-ZeroGPU-cost path: if allow_preset_cache is True and we already have a verified 100% real-human
+    # portrait for this exact preset on disk, use it immediately so 100% of free ZeroGPU quota is saved for VTON & Wan 2.2 dance!
+    if is_human and allow_preset_cache and preset_cache_key and width < height:
+        exact_cached = cache_dir / f"{preset_cache_key}.jpg"
+        if exact_cached.exists() and exact_cached.stat().st_size > 15_000:
+            _fit_cover(Image.open(exact_cached), width, height).save(out_path, format="JPEG", quality=94)
+            return out_path
+
+    has_hf_tok = bool(_resolve_hf_token(hf_token))
+    zerogpu_failures = 0
+    for tier_idx, (_label, fn) in enumerate(candidate_calls):
+        # When anonymous (no HF token), all ZeroGPU spaces share one IP bucket: if 2 ZeroGPU spaces fail in a row, fast-skip remaining ZeroGPU spaces
+        if not has_hf_tok and zerogpu_failures >= 2:
+            break
         try:
-            img = prov(clean_prompt, req_w, req_h, seed, headers)
+            img = fn()
             if img is not None:
-                fitted = _fit_cover(img, width, height)
-                fitted.save(out_path, format="JPEG", quality=93)
+                finished = _apply_real_smartphone_optics(_fit_cover(img, width, height), seed=seed, is_human=is_human)
+                finished.save(out_path, format="JPEG", quality=94)
+                if is_human and allow_preset_cache and preset_cache_key and tier_idx <= 5 and width < height:
+                    try:
+                        finished.save(cache_dir / f"{preset_cache_key}.jpg", format="JPEG", quality=94)
+                    except Exception:
+                        pass
                 return out_path
+            zerogpu_failures += 1
         except Exception:
+            zerogpu_failures += 1
             continue
+
+    # Non-ZeroGPU Pollinations fallback
+    try:
+        p_img = _try_pollinations_flux(short_pollinations_prompt, req_w, req_h, seed, headers)
+        if p_img is not None:
+            finished = _apply_real_smartphone_optics(_fit_cover(p_img, width, height), seed=seed, is_human=is_human)
+            finished.save(out_path, format="JPEG", quality=94)
+            return out_path
+    except Exception:
+        pass
+
+    # Final safety net for human portraits: NEVER return abstract colored bokeh circles!
+    if is_human and width < height:
+        for cand_key in ([preset_cache_key] if preset_cache_key else []) + ["default_real_viet_model"]:
+            cached_p = cache_dir / f"{cand_key}.jpg"
+            if cached_p.exists() and cached_p.stat().st_size > 15_000:
+                _fit_cover(Image.open(cached_p), width, height).save(out_path, format="JPEG", quality=94)
+                return out_path
 
     return _fallback_cinematic_artwork(out_path, width, height, seed)
 
@@ -994,6 +1352,7 @@ def generate_wan_realistic_dance_clip(
     hair, smile, and clothing fabric folds on a 100% locked static camera) via free ZeroGPU Wan 2.2 / Wan 2.1 / LTX-Video!
     """
     headers = _gradio_headers(hf_token)
+    has_hf_tok = bool(_resolve_hf_token(hf_token))
     providers = [
         ("Wan 2.2 14B AOTI Faster", lambda: _try_wan22_faster_space("https://zerogpu-aoti-wan2-2-fp8da-aoti-faster.hf.space", init_image_path, prompt, duration_sec, seed, headers, False)),
         ("Wan 2.2 14B Preview", lambda: _try_wan22_faster_space("https://r3gm-wan2-2-fp8da-aoti-preview.hf.space", init_image_path, prompt, duration_sec, seed, headers, True)),
@@ -1001,13 +1360,18 @@ def generate_wan_realistic_dance_clip(
         ("Wan 2.1 Fast I2V", lambda: _try_wan21_fast_space(init_image_path, prompt, duration_sec, seed, headers)),
         ("LTX-Video Distilled I2V", lambda: _try_ltx_distilled_space(init_image_path, prompt, duration_sec, seed, headers)),
     ]
+    failures = 0
     for name, fn in providers:
+        if not has_hf_tok and failures >= 2:
+            break
         try:
             vbytes = fn()
             if vbytes:
                 out_mp4.write_bytes(vbytes)
                 return out_mp4, name
+            failures += 1
         except Exception:
+            failures += 1
             continue
     raise RuntimeError("ZeroGPU_Dance_Quota_Reached")
 

@@ -808,7 +808,7 @@ async def prepare_fashion_model_portrait(
         _fit_cover(Image.open(uploaded_photo), width, height).save(base_model_path, format="JPEG", quality=94)
     else:
         if progress_cb:
-            progress_cb(16, "AI đang chụp ảnh người mẫu giống thật 100% theo đúng bối cảnh TikTok Shop...")
+            progress_cb(16, "📷 AI đang chụp người mẫu người thật 100% (Z-Image Realism • không da nhựa, không xoá phông ảo)...")
         identity_p = await asyncio.to_thread(
             _compose_preset_identity_prompt,
             preset,
@@ -816,14 +816,22 @@ async def prepare_fashion_model_portrait(
             req.outfit_prompt,
             req.framing_mode,
         )
+        has_garment_file = bool(uploaded_garment and uploaded_garment.exists())
+        has_custom_override = bool(
+            req.custom_character_prompt.strip()
+            or (req.outfit_prompt.strip() and not has_garment_file)
+            or int(req.seed) != 2026
+        )
         await asyncio.to_thread(
             fetch_photorealistic_image,
-            f"{identity_p}, {poses_list[0]}",
+            f"{identity_p}, standing naturally facing the smartphone camera with relaxed arms and soft natural human expression, full outfit clearly visible",
             base_model_path,
             width,
             height,
             req.seed,
             req.hf_token,
+            preset["id"],
+            not has_custom_override,
         )
     preview_files.append(base_model_path.name)
 
@@ -1067,7 +1075,14 @@ async def create_female_dance_video(
             if progress_cb:
                 progress_cb(18, "Đang tạo ảnh mẫu nhân vật nữ giống thật cho Veo 3...")
             await asyncio.to_thread(
-                fetch_photorealistic_image, f"{identity}, {poses_list[0]}", ref_img, width, height, req.seed
+                fetch_photorealistic_image,
+                f"{identity}, standing naturally facing camera with relaxed arms and soft natural expression",
+                ref_img,
+                width,
+                height,
+                req.seed,
+                req.hf_token,
+                preset["id"],
             )
         preview_files.append(ref_img.name)
 
@@ -1114,7 +1129,14 @@ async def create_female_dance_video(
         ref_img = uploaded_photo if (uploaded_photo and uploaded_photo.exists()) else (proj_dir / "pose_01.jpg")
         if not ref_img.exists():
             await asyncio.to_thread(
-                fetch_photorealistic_image, f"{identity}, {poses_list[0]}", ref_img, width, height, req.seed
+                fetch_photorealistic_image,
+                f"{identity}, standing naturally facing camera with relaxed arms and soft natural expression",
+                ref_img,
+                width,
+                height,
+                req.seed,
+                req.hf_token,
+                preset["id"],
             )
         preview_files.append(ref_img.name)
         raw_muse = proj_dir / "muse_raw.mp4"
@@ -1157,7 +1179,14 @@ async def create_female_dance_video(
                 progress_cb(25, "AI đang chụp ảnh chân dung toàn thân nhân vật nữ siêu thực...")
             p1 = proj_dir / "pose_01.jpg"
             await asyncio.to_thread(
-                fetch_photorealistic_image, f"{identity}, {poses_list[0]}", p1, width, height, req.seed
+                fetch_photorealistic_image,
+                f"{identity}, standing naturally facing camera with relaxed arms and soft natural expression",
+                p1,
+                width,
+                height,
+                req.seed,
+                req.hf_token,
+                preset["id"],
             )
             pose_paths.append(p1)
             preview_files.append(p1.name)
@@ -1168,18 +1197,21 @@ async def create_female_dance_video(
 
         def _gen_two_poses() -> list[Path]:
             p_a = fetch_photorealistic_image(
-                f"{identity}, {selected_poses[0]}, consistent face and identical outfit",
+                f"{identity}, {selected_poses[0]}, consistent real human face and identical outfit",
                 proj_dir / "pose_01.jpg",
                 width,
                 height,
                 req.seed,
+                req.hf_token,
+                preset["id"],
             )
             p_b = fetch_photorealistic_image(
-                f"{identity}, {selected_poses[1]}, consistent face and identical outfit",
+                f"{identity}, {selected_poses[1]}, consistent real human face and identical outfit",
                 proj_dir / "pose_02.jpg",
                 width,
                 height,
                 req.seed + 1,
+                req.hf_token,
             )
             # Create multi-cam MV framing poses (Close-up beauty zoom & stage waist-up cut) from the real portraits!
             img_a = Image.open(p_a).convert("RGB")

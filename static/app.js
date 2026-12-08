@@ -69,6 +69,7 @@
     activeProfileId: null,
     lastBatchClips: [],
     precomputedTryOnModelPath: "",
+    danceFaceSeed: 2026,
   };
 
   const uid = (p = "id") => `${p}_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`;
@@ -6292,7 +6293,7 @@
       const caps = (pack.captions || []).map((c, idx) => `[Mẫu ${idx + 1}] ${c}`).join("\n\n");
       const tags = pack.hashtags || "";
       document.getElementById("aiShopCaptionText").value = `${caps}\n\n${tags}`.trim();
-      document.getElementById("aiShopCartTip").textContent = pack.shop_cart_audio_tip || "";
+      document.getElementById("aiShopCartTip").textContent = pack.cart_audio_tip || pack.shop_cart_audio_tip || "";
       capBox.classList.remove("hidden");
     } else {
       capBox.classList.add("hidden");
@@ -6469,6 +6470,20 @@
   // ===========================================================================
   // TIKTOK SHOP REALISTIC FASHION MODEL TRY-ON & DANCE-TO-MUSIC STUDIO
   // ===========================================================================
+  function updateRealHumanPresetPreview(presetId) {
+    const pid = presetId || document.getElementById("dancerPresetSelect").value || "tt_shop_hallway_camisole";
+    const imgEl = document.getElementById("realHumanPresetImg");
+    const pf = document.getElementById("dancerPhotoInput")?.files?.[0];
+    if (pf) {
+      imgEl.src = URL.createObjectURL(pf);
+      document.getElementById("realHumanPresetBadge").textContent = `📷 Đang dùng Ảnh Người Thật từ máy của bạn: ${pf.name}`;
+      return;
+    }
+    imgEl.src = `/api/creator/realistic-model-preview/${encodeURIComponent(pid)}?v=${Date.now()}`;
+    document.getElementById("realHumanPresetBadge").textContent =
+      "📷 Người Mẫu Người Thật 100% (Chuẩn Quay Điện Thoại • Không Da Nhựa AI • Không Xoá Phông Ảo)";
+  }
+
   function invalidateLockedTryOnModel() {
     if (!state.precomputedTryOnModelPath) return;
     state.precomputedTryOnModelPath = "";
@@ -6483,6 +6498,9 @@
       const presetId = btn.dataset.ttpreset || "tt_shop_hallway_camisole";
       const styleId = btn.dataset.ttstyle || "tiktok_shop_cute_sway";
       const refUrl = btn.dataset.tturl || "";
+      state.danceFaceSeed = 2026;
+      document.getElementById("realHumanSeedLabel").textContent = "Mã khuôn mặt: Mặc định";
+      document.getElementById("resetPresetFaceBtn").classList.add("hidden");
       document.getElementById("dancerPresetSelect").value = presetId;
       document.getElementById("danceStyleSelect").value = styleId;
       document.getElementById("danceFramingSelect").value = "auto_preset";
@@ -6494,7 +6512,8 @@
         document.getElementById("danceMusicUrlInput").value = refUrl;
       }
       invalidateLockedTryOnModel();
-      showAppToast("🛍️ Đã nạp đúng phong cách Người mẫu + Bối cảnh phòng + Điệu nhảy TikTok mẫu! Bạn có thể tải ảnh quần áo của shop lên để mặc cho mẫu.");
+      updateRealHumanPresetPreview(presetId);
+      showAppToast("📷 Đã nạp Người mẫu người thật 100% + Bối cảnh phòng + Điệu nhảy TikTok mẫu!");
     });
   });
 
@@ -6522,7 +6541,57 @@
   });
 
   ["dancerPresetSelect", "danceFramingSelect", "dancerPhotoInput", "garmentCategorySelect"].forEach((id) => {
-    document.getElementById(id)?.addEventListener("change", invalidateLockedTryOnModel);
+    document.getElementById(id)?.addEventListener("change", () => {
+      invalidateLockedTryOnModel();
+      if (id === "dancerPresetSelect" || id === "dancerPhotoInput") {
+        updateRealHumanPresetPreview();
+      }
+    });
+  });
+
+  document.getElementById("quickPickRealPhotoBtn").addEventListener("click", () => {
+    document.getElementById("dancerPhotoInput").click();
+  });
+
+  document.getElementById("resetPresetFaceBtn").addEventListener("click", () => {
+    state.danceFaceSeed = 2026;
+    document.getElementById("realHumanSeedLabel").textContent = "Mã khuôn mặt: Mặc định";
+    document.getElementById("resetPresetFaceBtn").classList.add("hidden");
+    invalidateLockedTryOnModel();
+    updateRealHumanPresetPreview();
+    showAppToast("📷 Đã quay về gương mặt người thật mặc định của mẫu này!");
+  });
+
+  document.getElementById("randomizeRealFaceBtn").addEventListener("click", async (e) => {
+    const btn = e.currentTarget;
+    state.danceFaceSeed = Math.floor(3000 + Math.random() * 900000);
+    document.getElementById("realHumanSeedLabel").textContent = `Mã khuôn mặt: #${state.danceFaceSeed}`;
+    document.getElementById("resetPresetFaceBtn").classList.remove("hidden");
+    invalidateLockedTryOnModel();
+    const orig = btn.textContent;
+    btn.disabled = true;
+    btn.textContent = "⏳ Đang chụp gương mặt người thật mới...";
+    try {
+      const fd = new FormData();
+      fd.append("request_json", JSON.stringify({ ...buildDanceRequestPayload(), precomputed_model_path: "" }));
+      const gf = garmentPhotoInput.files?.[0];
+      if (gf) fd.append("garment", gf);
+      const r = await fetch("/api/creator/tryon-preview", { method: "POST", body: fd });
+      const d = await r.json();
+      if (!r.ok) throw new Error(parseApiError(d, "Không thể tạo gương mặt mới."));
+      state.precomputedTryOnModelPath = d.model_abs_path || "";
+      document.getElementById("realHumanPresetImg").src = d.preview_url;
+      document.getElementById("tryOnPreviewImg").src = d.preview_url;
+      document.getElementById("tryOnPreviewBadge").textContent = `✅ Đã khóa gương mặt người thật mới (#${state.danceFaceSeed} • ${d.engine_used})`;
+      document.getElementById("tryOnPreviewBox").classList.remove("hidden");
+      document.getElementById("clearPrecomputedModelBtn").classList.remove("hidden");
+      showAppToast("📷 Đã tạo & khóa gương mặt người thật mới!");
+    } catch (err) {
+      showAppToast(err.message, true);
+    } finally {
+      btn.disabled = false;
+      btn.textContent = orig;
+    }
   });
   ["customDancerInput", "danceOutfitPromptInput"].forEach((id) => {
     document.getElementById(id)?.addEventListener("input", invalidateLockedTryOnModel);
@@ -6565,6 +6634,7 @@
       duration_seconds: parseFloat(document.getElementById("danceDurRange").value || "10"),
       beat_effects: stagePart !== "none",
       aspect_ratio: "9:16",
+      seed: state.danceFaceSeed || 2026,
       hf_token: hfTok || null,
       gemini_api_key: gemKey || null,
       muse_api_key: falKey || null,
@@ -6588,6 +6658,7 @@
       const d = await r.json();
       if (!r.ok) throw new Error(parseApiError(d, "Không thể tạo ảnh mặc thử đồ."));
       state.precomputedTryOnModelPath = d.model_abs_path || "";
+      document.getElementById("realHumanPresetImg").src = d.preview_url;
       document.getElementById("tryOnPreviewImg").src = d.preview_url;
       document.getElementById("tryOnPreviewBadge").textContent = `✅ Đã mặc đồ chuẩn 100% (${d.engine_used}) — Đã khóa mẫu sẵn sàng nhảy!`;
       document.getElementById("tryOnPreviewBox").classList.remove("hidden");
@@ -8626,6 +8697,7 @@
     fillOpts(document.getElementById("mcVoiceSelect"), cfg.narration_voices);
     fillOpts(document.getElementById("storyColorGradeSelect"), cfg.color_grades);
     fillOpts(document.getElementById("dancerPresetSelect"), cfg.dancer_presets);
+    updateRealHumanPresetPreview();
     fillOpts(document.getElementById("mcPresetSelect"), cfg.mc_presets);
     fillOpts(document.getElementById("danceStyleSelect"), cfg.dance_styles);
     fillOpts(document.getElementById("builtinBeatSelect"), cfg.builtin_beats);

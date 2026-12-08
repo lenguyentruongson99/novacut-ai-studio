@@ -90,210 +90,255 @@ STORY_PRESETS = [
 DANCER_PRESETS = [
     {
         "id": "tt_shop_hallway_camisole",
-        "name": "🛍️ Mẫu #1 Em Xinh Shop: Nữ Việt Trẻ Hành Lang Căn Hộ Đèn Ấm — Áo Hai Dây Vàng Kem & Short Trắng (Khung 3/4 Giống Thật 100%)",
+        "name": "🛍️ Mẫu #1 Em Xinh Shop: Nữ Việt Trẻ Hành Lang Căn Hộ Đèn Ấm — Áo Hai Dây Vàng Kem & Short Trắng (Người Thật 100%)",
         "framing": "three_quarter_thigh",
         "ref_tiktok_url": "https://vt.tiktok.com/ZSsK3sArp/",
         "base_person_prompt": (
-            "RAW candid smartphone vertical 9:16 3/4 thigh-up photograph of a gorgeous 21-year-old Vietnamese young woman, "
-            "natural fair porcelain skin texture with subtle pores, soft rosy Douyin makeup, glossy long dark brown wavy hair, "
-            "warm charming smile looking straight at camera"
+            "Unedited candid vertical 9:16 iPhone 15 camera video still of a real 21-year-old Vietnamese young woman "
+            "filming a TikTok outfit check at home, 3/4 thigh-up framing, natural pale fair East Asian skin with real skin "
+            "micro-texture and collarbone, zero airbrushing, relaxed soft closed-lip sweet smile and gentle natural gaze, "
+            "natural long dark brown slightly wavy hair with wispy stray flyaway baby hairs"
         ),
-        "default_outfit_prompt": "wearing a cute pale butter-yellow bubble-hem camisole top and crisp white high-waist shorts",
+        "default_outfit_prompt": "wearing a pale butter-yellow bubble-hem camisole top and crisp white high-waist shorts",
         "room_prompt": (
-            "standing in a lived-in warm beige Vietnamese apartment hallway with recessed ceiling downlights, dark baseboard, "
-            "wooden door and clean tiled floor, natural warm indoor lighting, iPhone 15 Pro main camera, ultra-photorealistic"
+            "standing in an ordinary lived-in warm beige Vietnamese apartment hallway with recessed ceiling downlights, "
+            "dark baseboard, wooden door and tiled floor, sharp deep depth of field with unblurred room background (no DSLR bokeh), "
+            "natural ambient indoor lighting, subtle smartphone CMOS sensor grain, completely real human"
         ),
         "identity_prompt": (
-            "RAW candid smartphone vertical 9:16 3/4 thigh-up photograph of a gorgeous 21-year-old Vietnamese young woman, "
-            "natural fair porcelain skin texture with subtle pores, soft rosy Douyin makeup, glossy long dark brown wavy hair, "
-            "warm charming smile looking straight at camera, wearing a cute pale butter-yellow bubble-hem camisole top and crisp white high-waist shorts, "
-            "standing in a lived-in warm beige Vietnamese apartment hallway with recessed ceiling downlights, dark baseboard, "
-            "wooden door and clean tiled floor, natural warm indoor lighting, iPhone 15 Pro main camera, ultra-photorealistic"
+            "Unedited candid vertical 9:16 iPhone 15 camera video still of a real 21-year-old Vietnamese young woman "
+            "filming a TikTok outfit check at home, 3/4 thigh-up framing, natural pale fair East Asian skin with real skin "
+            "micro-texture and collarbone, zero airbrushing, relaxed soft closed-lip sweet smile and gentle natural gaze, "
+            "natural long dark brown slightly wavy hair with wispy stray flyaway baby hairs, "
+            "wearing a pale butter-yellow bubble-hem camisole top and crisp white high-waist shorts, "
+            "standing in an ordinary lived-in warm beige Vietnamese apartment hallway with recessed ceiling downlights, "
+            "dark baseboard, wooden door and tiled floor, sharp deep depth of field with unblurred room background (no DSLR bokeh), "
+            "natural ambient indoor lighting, subtle smartphone CMOS sensor grain, completely real human"
         ),
     },
     {
         "id": "tt_cardigan_bedroom",
-        "name": "🎀 Mẫu #2 Thuỳ 60K Tim: Nàng Thơ Áo Trễ Vai Cardigan Kem & Chân Váy Ngắn — Phòng Căn Hộ Tủ Gỗ Ấm (Khung 3/4)",
+        "name": "🎀 Mẫu #2 Thuỳ 60K Tim: Nữ Việt Áo Trễ Vai Cardigan Kem & Chân Váy Ngắn — Phòng Căn Hộ Tủ Gỗ Ấm (Người Thật 100%)",
         "framing": "three_quarter_thigh",
         "ref_tiktok_url": "https://vt.tiktok.com/ZSsK3quc8/",
         "base_person_prompt": (
-            "RAW candid smartphone vertical 9:16 3/4 thigh-up photograph of a beautiful 22-year-old Vietnamese young woman, "
-            "long dark wavy hair flowing over shoulders, soft gentle smiling gaze, natural fair skin texture"
+            "Unedited candid vertical 9:16 iPhone 15 camera video still of a real 22-year-old Vietnamese young woman "
+            "filming a TikTok outfit video at home, 3/4 thigh-up framing, natural fair East Asian skin with real pores "
+            "and zero airbrushing, long dark natural hair resting over shoulders with wispy stray baby hairs, "
+            "soft relaxed closed-lip gentle expression looking into the phone camera"
         ),
         "default_outfit_prompt": (
             "wearing a white spaghetti-strap crop top, matching white mini skirt, and a soft cream knit cardigan worn draped off-shoulder"
         ),
         "room_prompt": (
-            "inside a cozy domestic Vietnamese apartment room with warm wood cabinets and soft natural indoor lighting, "
-            "iPhone 15 Pro camera, ultra-photorealistic UGC fashion look"
+            "inside an ordinary lived-in Vietnamese apartment room with warm laminate wood cabinets and natural soft indoor ceiling lighting, "
+            "sharp deep depth of field with unblurred background (no bokeh), subtle smartphone sensor grain, completely real human"
         ),
         "identity_prompt": (
-            "RAW candid smartphone vertical 9:16 3/4 thigh-up photograph of a beautiful 22-year-old Vietnamese young woman, "
-            "long dark wavy hair flowing over shoulders, soft gentle smiling gaze, natural fair skin texture, "
+            "Unedited candid vertical 9:16 iPhone 15 camera video still of a real 22-year-old Vietnamese young woman "
+            "filming a TikTok outfit video at home, 3/4 thigh-up framing, natural fair East Asian skin with real pores "
+            "and zero airbrushing, long dark natural hair resting over shoulders with wispy stray baby hairs, "
+            "soft relaxed closed-lip gentle expression looking into the phone camera, "
             "wearing a white spaghetti-strap crop top, matching white mini skirt, and a soft cream knit cardigan worn draped off-shoulder, "
-            "inside a cozy domestic Vietnamese apartment room with warm wood cabinets and soft natural indoor lighting, "
-            "iPhone 15 Pro camera, ultra-photorealistic UGC fashion look"
+            "inside an ordinary lived-in Vietnamese apartment room with warm laminate wood cabinets and natural soft indoor ceiling lighting, "
+            "sharp deep depth of field with unblurred background (no bokeh), subtle smartphone sensor grain, completely real human"
         ),
     },
     {
         "id": "tt_boutique_mirror_set",
-        "name": "🪞 Mẫu #3 Thu Hoài Shop: Nữ Chủ Shop Xinh Xắn Phòng Thử Đồ Gương & Kệ Treo Đồ — Set Bộ Tiểu Thư (Khung 3/4)",
+        "name": "🪞 Mẫu #3 Thu Hoài Shop: Nữ Chủ Shop Phòng Thử Đồ & Kệ Treo Quần Áo — Set Bộ Tiểu Thư (Người Thật 100%)",
         "framing": "three_quarter_thigh",
         "ref_tiktok_url": "https://vt.tiktok.com/ZSsK3Vg3y/",
         "base_person_prompt": (
-            "RAW candid smartphone vertical 9:16 3/4 thigh-up photograph of a sweet 22-year-old Vietnamese female clothing shop owner, "
-            "radiant friendly smile, silky dark hair, natural realistic skin texture and light glossy lips"
+            "Unedited candid vertical 9:16 iPhone 15 camera video still of a real 22-year-old Vietnamese female clothing shop owner "
+            "filming a TikTok Shop outfit showcase, 3/4 thigh-up framing, natural fair skin with real micro-texture and zero plastic sheen, "
+            "natural straight dark hair with wispy bangs, soft friendly closed-lip smile"
         ),
-        "default_outfit_prompt": "wearing a chic pastel pink tweed cropped vest top and matching high-waist pleated mini skort set",
+        "default_outfit_prompt": "wearing a pastel pink tweed cropped vest top and matching high-waist pleated mini skort set",
         "room_prompt": (
-            "standing in a tidy home fashion boutique room with a clothing rack of pastel dresses and warm soft ceiling light, "
-            "iPhone 15 Pro vertical video look, ultra-photorealistic"
+            "standing in an ordinary home clothing shop room with a metal garment rack of pastel dresses and everyday indoor ceiling light, "
+            "sharp unblurred background (no DSLR bokeh), authentic iPhone video look, completely real human"
         ),
         "identity_prompt": (
-            "RAW candid smartphone vertical 9:16 3/4 thigh-up photograph of a sweet 22-year-old Vietnamese female clothing shop owner, "
-            "radiant friendly smile, silky dark hair, natural realistic skin texture and light glossy lips, "
-            "wearing a chic pastel pink tweed cropped vest top and matching high-waist pleated mini skort set, "
-            "standing in a tidy home fashion boutique room with a clothing rack of pastel dresses and warm soft ceiling light, "
-            "iPhone 15 Pro vertical video look, ultra-photorealistic"
+            "Unedited candid vertical 9:16 iPhone 15 camera video still of a real 22-year-old Vietnamese female clothing shop owner "
+            "filming a TikTok Shop outfit showcase, 3/4 thigh-up framing, natural fair skin with real micro-texture and zero plastic sheen, "
+            "natural straight dark hair with wispy bangs, soft friendly closed-lip smile, "
+            "wearing a pastel pink tweed cropped vest top and matching high-waist pleated mini skort set, "
+            "standing in an ordinary home clothing shop room with a metal garment rack of pastel dresses and everyday indoor ceiling light, "
+            "sharp unblurred background (no DSLR bokeh), authentic iPhone video look, completely real human"
         ),
     },
     {
         "id": "tt_glasses_polkadot",
-        "name": "👓 Mẫu #4 Linh Phối Đồ: Nữ Cute Đeo Kính Tròn Tóc Buộc Nơ — Áo Cúp Ngực Nơ Trắng & Váy Chấm Bi Đen (Khung 3/4)",
+        "name": "👓 Mẫu #4 Linh Phối Đồ: Nữ Đeo Kính Tròn Tóc Buộc Nơ — Áo Cúp Ngực Nơ Trắng & Váy Chấm Bi (Người Thật 100%)",
         "framing": "three_quarter_thigh",
         "ref_tiktok_url": "https://vt.tiktok.com/ZSsK3ufM2/",
         "base_person_prompt": (
-            "RAW candid smartphone vertical 9:16 3/4 thigh-up photograph of an adorable 21-year-old Vietnamese young woman "
-            "wearing thin round eyeglasses and a cute side scrunchie ponytail, playful cheerful smile, natural skin pores"
+            "Unedited candid vertical 9:16 iPhone 15 camera video still of a real 21-year-old Vietnamese young woman "
+            "wearing thin metal round eyeglasses and a casual side scrunchie ponytail with wispy stray baby hairs, 3/4 thigh-up framing, "
+            "natural pale East Asian skin with real skin texture and zero airbrushing, gentle cute closed-lip smile"
         ),
-        "default_outfit_prompt": "wearing a crisp white strapless bow-front lace-trim top paired with a black white-polka-dot flared mini skirt",
+        "default_outfit_prompt": "wearing a crisp white strapless bow-front top paired with a black white-polka-dot flared mini skirt",
         "room_prompt": (
-            "standing in a clean minimalist bedroom with a modern white wardrobe closet and crisp natural indoor lighting, "
-            "iPhone 15 Pro vertical photo, ultra-photorealistic"
+            "standing in an ordinary clean bedroom with a white laminate wardrobe closet and natural indoor daylight, "
+            "sharp deep depth of field with unblurred room background (no bokeh), authentic smartphone camera grain, completely real human"
         ),
         "identity_prompt": (
-            "RAW candid smartphone vertical 9:16 3/4 thigh-up photograph of an adorable 21-year-old Vietnamese young woman "
-            "wearing thin round eyeglasses and a cute side scrunchie ponytail, playful cheerful smile, natural skin pores, "
-            "wearing a crisp white strapless bow-front lace-trim top paired with a black white-polka-dot flared mini skirt, "
-            "standing in a clean minimalist bedroom with a modern white wardrobe closet and crisp natural indoor lighting, "
-            "iPhone 15 Pro vertical photo, ultra-photorealistic"
+            "Unedited candid vertical 9:16 iPhone 15 camera video still of a real 21-year-old Vietnamese young woman "
+            "wearing thin metal round eyeglasses and a casual side scrunchie ponytail with wispy stray baby hairs, 3/4 thigh-up framing, "
+            "natural pale East Asian skin with real skin texture and zero airbrushing, gentle cute closed-lip smile, "
+            "wearing a crisp white strapless bow-front top paired with a black white-polka-dot flared mini skirt, "
+            "standing in an ordinary clean bedroom with a white laminate wardrobe closet and natural indoor daylight, "
+            "sharp deep depth of field with unblurred room background (no bokeh), authentic smartphone camera grain, completely real human"
         ),
     },
     {
         "id": "tt_studio_slit_gown",
-        "name": "✨ Mẫu #5 Lala Lan 164K Tim: Toàn Thân Đầm Dạ Hội Xẻ Tà & Giày Cao Gót — Studio Tối Đèn Neon Sang Chảnh (Full-Body)",
+        "name": "✨ Mẫu #5 Lala Lan 164K Tim: Toàn Thân Đầm Dạ Hội Xẻ Tà & Giày Cao Gót — Studio Tối Đèn Neon (Người Thật 100%)",
         "framing": "full_body_shoes",
         "ref_tiktok_url": "https://vt.tiktok.com/ZSsK3GxrK/",
         "base_person_prompt": (
-            "RAW full-body head-to-toe vertical 9:16 photograph of a glamorous 23-year-old Vietnamese female model, "
-            "long dark wavy hair, fair luminous realistic skin, captivating graceful expression, entire body from head to high heels visible"
+            "Unedited candid full-body head-to-toe vertical 9:16 iPhone 15 Pro video still of a real 23-year-old Vietnamese female fashion model, "
+            "natural long dark wavy hair with stray flyaway strands, natural fair skin with real collarbone and skin micro-texture, "
+            "poised soft relaxed expression, entire body from head to high heels visible"
         ),
         "default_outfit_prompt": (
-            "wearing an ivory cream form-fitting spaghetti-strap maxi evening gown with a high front-thigh slit and beige pointed-toe stiletto heels"
+            "wearing an ivory cream form-fitting spaghetti-strap maxi evening dress with a front-thigh slit and beige pointed-toe heels"
         ),
         "room_prompt": (
-            "standing on a clean dark studio floor in front of a dark grey-brown mottled photography studio backdrop "
-            "with a soft warm glowing cursive LED neon sign on the upper-left wall, studio softbox key light and warm rim light, 8k DSLR photorealistic"
+            "standing on a dark studio floor in front of a dark grey-brown matte backdrop wall with a warm cursive LED neon sign on the upper-left wall, "
+            "natural soft studio lighting without CGI glow, sharp focus across body and room, completely real human"
         ),
         "identity_prompt": (
-            "RAW full-body head-to-toe vertical 9:16 photograph of a glamorous 23-year-old Vietnamese female model, "
-            "long dark wavy hair, fair luminous realistic skin, captivating graceful expression, entire body from head to high heels visible, "
-            "wearing an ivory cream form-fitting spaghetti-strap maxi evening gown with a high front-thigh slit and beige pointed-toe stiletto heels, "
-            "standing on a clean dark studio floor in front of a dark grey-brown mottled photography studio backdrop "
-            "with a soft warm glowing cursive LED neon sign on the upper-left wall, studio softbox key light and warm rim light, 8k DSLR photorealistic"
+            "Unedited candid full-body head-to-toe vertical 9:16 iPhone 15 Pro video still of a real 23-year-old Vietnamese female fashion model, "
+            "natural long dark wavy hair with stray flyaway strands, natural fair skin with real collarbone and skin micro-texture, "
+            "poised soft relaxed expression, entire body from head to high heels visible, "
+            "wearing an ivory cream form-fitting spaghetti-strap maxi evening dress with a front-thigh slit and beige pointed-toe heels, "
+            "standing on a dark studio floor in front of a dark grey-brown matte backdrop wall with a warm cursive LED neon sign on the upper-left wall, "
+            "natural soft studio lighting without CGI glow, sharp focus across body and room, completely real human"
         ),
     },
     {
         "id": "tt_peplum_set_corridor",
-        "name": "🌸 Mẫu #6 Mẫn Nhi Shop: Tiểu Thư Tóc Búi Dây Chuyền Cỏ 4 Lá — Set Áo Tay Bồng Chấm Bi Vàng Kem (Khung 3/4)",
+        "name": "🌸 Mẫu #6 Mẫn Nhi Shop: Nữ Tóc Búi Tự Nhiên Dây Chuyền Cỏ 4 Lá — Set Tay Bồng Chấm Bi Vàng Kem (Người Thật 100%)",
         "framing": "three_quarter_thigh",
         "ref_tiktok_url": "https://vt.tiktok.com/ZSsK3U3TY/",
         "base_person_prompt": (
-            "RAW candid smartphone vertical 9:16 3/4 thigh-up photograph of a pretty 21-year-old Vietnamese young woman "
-            "with a soft messy updo hairstyle and face-framing strands, delicate clover pendant necklace, rosy-cheek Douyin makeup, cheerful smile"
+            "Unedited candid vertical 9:16 iPhone 15 camera video still of a real 21-year-old Vietnamese young woman "
+            "with a casual messy updo hairstyle and wispy face-framing strands, thin clover pendant necklace, 3/4 thigh-up framing, "
+            "natural pale East Asian skin with subtle blush and real skin pores, zero airbrushing, soft gentle smile"
         ),
         "default_outfit_prompt": (
-            "wearing a cream butter-yellow mini-polka-dot two-piece set consisting of a puff-sleeve lace-trimmed peplum blouse with front ribbon tie and matching scalloped-hem mini skirt"
+            "wearing a cream butter-yellow mini-polka-dot two-piece set with a puff-sleeve lace-trimmed peplum blouse and matching mini skirt"
         ),
         "room_prompt": (
-            "standing in a warm beige apartment hallway with recessed ceiling downlights, dark baseboard, tiled floor and brown wooden door, "
-            "iPhone 15 Pro natural indoor lighting, ultra-photorealistic"
+            "standing in an ordinary lived-in warm beige apartment hallway with recessed ceiling downlights, dark baseboard, tiled floor and wooden door, "
+            "sharp unblurred background (no DSLR bokeh), natural indoor smartphone lighting, completely real human"
         ),
         "identity_prompt": (
-            "RAW candid smartphone vertical 9:16 3/4 thigh-up photograph of a pretty 21-year-old Vietnamese young woman "
-            "with a soft messy updo hairstyle and face-framing strands, delicate clover pendant necklace, rosy-cheek Douyin makeup, cheerful smile, "
-            "wearing a cream butter-yellow mini-polka-dot two-piece set consisting of a puff-sleeve lace-trimmed peplum blouse with front ribbon tie and matching scalloped-hem mini skirt, "
-            "standing in a warm beige apartment hallway with recessed ceiling downlights, dark baseboard, tiled floor and brown wooden door, "
-            "iPhone 15 Pro natural indoor lighting, ultra-photorealistic"
+            "Unedited candid vertical 9:16 iPhone 15 camera video still of a real 21-year-old Vietnamese young woman "
+            "with a casual messy updo hairstyle and wispy face-framing strands, thin clover pendant necklace, 3/4 thigh-up framing, "
+            "natural pale East Asian skin with subtle blush and real skin pores, zero airbrushing, soft gentle smile, "
+            "wearing a cream butter-yellow mini-polka-dot two-piece set with a puff-sleeve lace-trimmed peplum blouse and matching mini skirt, "
+            "standing in an ordinary lived-in warm beige apartment hallway with recessed ceiling downlights, dark baseboard, tiled floor and wooden door, "
+            "sharp unblurred background (no DSLR bokeh), natural indoor smartphone lighting, completely real human"
         ),
     },
     {
         "id": "tt_dorm_black_bodycon",
-        "name": "🖤 Mẫu #7 Hanaa 142K Tim: Nữ Da Trắng Đầm Bodycon Đen Hai Dây — Phòng Ngủ Tủ Đồ Đời Thường (Khung 3/4)",
+        "name": "🖤 Mẫu #7 Hanaa 142K Tim: Nữ Da Trắng Đầm Đen Hai Dây — Phòng Ngủ Tủ Gỗ & Kệ Quần Áo Đời Thường (Người Thật 100%)",
         "framing": "three_quarter_thigh",
         "ref_tiktok_url": "https://vt.tiktok.com/ZSsK3bjxq/",
         "base_person_prompt": (
-            "RAW candid smartphone vertical 9:16 3/4 upper-thigh-up photograph of a stunning 21-year-old East Asian Vietnamese young woman, "
-            "pale porcelain realistic skin, low ponytail hairstyle with soft parted front bangs, glossy lips and subtle blush, gentle dreamy expression"
+            "Unedited candid vertical 9:16 iPhone 15 front-camera video still of a real 21-year-old Vietnamese young woman "
+            "filming a TikTok outfit check at home, 3/4 upper-thigh-up framing, natural pale fair East Asian skin with real skin "
+            "micro-texture and subtle collarbone, relaxed soft closed-lip expression with gentle gaze, natural dark hair tied in a "
+            "casual low bun/ponytail with soft parted front bangs and wispy stray baby hairs"
         ),
-        "default_outfit_prompt": "wearing a sleek fitted black double-spaghetti-strap bodycon mini dress",
+        "default_outfit_prompt": "wearing a fitted black double-spaghetti-strap bodycon mini dress",
         "room_prompt": (
-            "inside a cozy dimly lit bedroom with a tall beige wardrobe cabinet on the left and a black metal garment rack with folded clothes on the right, "
-            "soft ambient indoor smartphone lighting, iPhone 15 Pro candid look, ultra-photorealistic"
+            "standing inside an ordinary lived-in Vietnamese bedroom with a beige laminate wardrobe closet on the left "
+            "and a black metal garment rack with hanging clothes on the right, off-white painted wall, sharp deep depth of field "
+            "(unblurred background, no bokeh), soft natural indoor room lighting, subtle smartphone CMOS sensor grain, completely real human"
         ),
         "identity_prompt": (
-            "RAW candid smartphone vertical 9:16 3/4 upper-thigh-up photograph of a stunning 21-year-old East Asian Vietnamese young woman, "
-            "pale porcelain realistic skin, low ponytail hairstyle with soft parted front bangs, glossy lips and subtle blush, gentle dreamy expression, "
-            "wearing a sleek fitted black double-spaghetti-strap bodycon mini dress, "
-            "inside a cozy dimly lit bedroom with a tall beige wardrobe cabinet on the left and a black metal garment rack with folded clothes on the right, "
-            "soft ambient indoor smartphone lighting, iPhone 15 Pro candid look, ultra-photorealistic"
+            "Unedited candid vertical 9:16 iPhone 15 front-camera video still of a real 21-year-old Vietnamese young woman "
+            "filming a TikTok outfit check at home, 3/4 upper-thigh-up framing, natural pale fair East Asian skin with real skin "
+            "micro-texture and subtle collarbone, relaxed soft closed-lip expression with gentle gaze, natural dark hair tied in a "
+            "casual low bun/ponytail with soft parted front bangs and wispy stray baby hairs, "
+            "wearing a fitted black double-spaghetti-strap bodycon mini dress, "
+            "standing inside an ordinary lived-in Vietnamese bedroom with a beige laminate wardrobe closet on the left "
+            "and a black metal garment rack with hanging clothes on the right, off-white painted wall, sharp deep depth of field "
+            "(unblurred background, no bokeh), soft natural indoor room lighting, subtle smartphone CMOS sensor grain, completely real human"
         ),
     },
     {
         "id": "tt_male_streetwear_shop",
-        "name": "👕 Mẫu Nam Trẻ Bán Đồ Nam (Áo Polo / Sơ Mi / Streetwear) — Phòng Căn Hộ Hiện Đại (Khung 3/4)",
+        "name": "👕 Mẫu Nam Trẻ Việt Nam Bán Đồ Nam (Áo Polo / Sơ Mi / Streetwear) — Phòng Căn Hộ Đời Thường (Người Thật 100%)",
         "framing": "three_quarter_thigh",
         "ref_tiktok_url": "",
         "base_person_prompt": (
-            "RAW candid smartphone vertical 9:16 3/4 thigh-up photograph of a handsome 23-year-old Vietnamese young man, "
-            "clean trendy Korean-Viet hairstyle, friendly confident smile, natural realistic skin texture"
+            "Unedited candid vertical 9:16 iPhone 15 camera video still of a real 23-year-old Vietnamese young man "
+            "filming a TikTok outfit check at home, 3/4 thigh-up framing, natural neat dark hair, natural Asian skin texture with real pores "
+            "and zero airbrushing, relaxed friendly closed-lip expression"
         ),
         "default_outfit_prompt": "wearing a crisp cream oversized knit polo shirt and tailored black casual trousers",
         "room_prompt": (
-            "standing in a clean modern minimalist apartment room with warm wood wardrobe and natural daylight, "
-            "iPhone 15 Pro camera, ultra-photorealistic"
+            "standing in an ordinary lived-in modern Vietnamese apartment bedroom with a wood wardrobe closet and natural window daylight, "
+            "sharp deep depth of field with unblurred room background (no bokeh), subtle smartphone sensor grain, completely real human"
         ),
         "identity_prompt": (
-            "RAW candid smartphone vertical 9:16 3/4 thigh-up photograph of a handsome 23-year-old Vietnamese young man, "
-            "clean trendy Korean-Viet hairstyle, friendly confident smile, natural realistic skin texture, "
+            "Unedited candid vertical 9:16 iPhone 15 camera video still of a real 23-year-old Vietnamese young man "
+            "filming a TikTok outfit check at home, 3/4 thigh-up framing, natural neat dark hair, natural Asian skin texture with real pores "
+            "and zero airbrushing, relaxed friendly closed-lip expression, "
             "wearing a crisp cream oversized knit polo shirt and tailored black casual trousers, "
-            "standing in a clean modern minimalist apartment room with warm wood wardrobe and natural daylight, "
-            "iPhone 15 Pro camera, ultra-photorealistic"
+            "standing in an ordinary lived-in modern Vietnamese apartment bedroom with a wood wardrobe closet and natural window daylight, "
+            "sharp deep depth of field with unblurred room background (no bokeh), subtle smartphone sensor grain, completely real human"
         ),
     },
     {
         "id": "kpop_street",
-        "name": "💃 Nữ Idol K-Pop Streetwear (Studio Đèn Neon)",
+        "name": "💃 Nữ Dancer Trẻ Streetwear — Phòng Tập Nhảy Gương Đời Thực (Người Thật 100%)",
         "framing": "full_body_shoes",
         "ref_tiktok_url": "",
+        "base_person_prompt": (
+            "Unedited candid full-body vertical 9:16 iPhone 15 video still of a real 21-year-old Vietnamese female dancer, "
+            "natural fair East Asian skin with real skin texture and zero plastic sheen, natural long dark hair with stray wisps, "
+            "relaxed confident natural expression"
+        ),
+        "default_outfit_prompt": "wearing a white fitted baby-tee crop top, loose black street dance cargo pants and white sneakers",
+        "room_prompt": (
+            "inside a real everyday wooden-floor dance practice studio with wall mirrors and natural ceiling fluorescent lights, "
+            "sharp deep depth of field with unblurred background, authentic smartphone video frame, completely real human"
+        ),
         "identity_prompt": (
-            "Photorealistic RAW full-body photograph of a gorgeous 22-year-old East Asian female K-pop dancer, "
-            "natural realistic skin texture, expressive almond eyes, glossy long dark brown wavy hair, "
-            "wearing trendy white cropped jacket, sleek black high-waist cargo pants and white sneakers, "
-            "inside a modern dark dance studio with glowing cyan and pink neon tube lights on the wall, "
-            "sharp focus, 50mm f/1.8 DSLR lens, 8k ultra-realistic human photography"
+            "Unedited candid full-body vertical 9:16 iPhone 15 video still of a real 21-year-old Vietnamese female dancer, "
+            "natural fair East Asian skin with real skin texture and zero plastic sheen, natural long dark hair with stray wisps, "
+            "relaxed confident natural expression, wearing a white fitted baby-tee crop top, loose black street dance cargo pants and white sneakers, "
+            "inside a real everyday wooden-floor dance practice studio with wall mirrors and natural ceiling fluorescent lights, "
+            "sharp deep depth of field with unblurred background, authentic smartphone video frame, completely real human"
         ),
     },
     {
         "id": "viet_aodai_modern",
-        "name": "🌸 Thiếu nữ Việt Áo Dài Cách Tân Hiện Đại (Duyên dáng & Tươi trẻ)",
-        "framing": "full_body_shoes",
+        "name": "🌸 Nữ Việt Mặc Áo Dài Cách Tân — Hiên Nhà / Phố Việt Tự Nhiên (Người Thật 100%)",
+        "framing": "three_quarter_thigh",
         "ref_tiktok_url": "",
+        "base_person_prompt": (
+            "Unedited candid vertical 9:16 iPhone 15 video still of a real 22-year-old Vietnamese young woman, 3/4 thigh-up framing, "
+            "natural fair skin with real pores and zero airbrushing, natural straight black hair with wispy strands, gentle soft closed-lip smile"
+        ),
+        "default_outfit_prompt": "wearing a pastel lotus-pink silk modern Ao Dai cach tan with ivory silk trousers",
+        "room_prompt": (
+            "standing in a sunlit Vietnamese courtyard corridor with wooden doors and potted green plants, "
+            "sharp natural smartphone depth of field without fake CGI bokeh, completely real human"
+        ),
         "identity_prompt": (
-            "Photorealistic RAW full-body photograph of a graceful 22-year-old Vietnamese young woman, "
-            "sweet radiant smile, silky long black hair, natural porcelain skin texture, "
-            "wearing a stylish pastel lotus-pink modern silk Ao Dai cach tan with flowing white silk pants, "
-            "in an artistic lantern-lit garden pavilion with warm golden bokeh, 50mm f/1.8 DSLR, 8k realistic photo"
+            "Unedited candid vertical 9:16 iPhone 15 video still of a real 22-year-old Vietnamese young woman, 3/4 thigh-up framing, "
+            "natural fair skin with real pores and zero airbrushing, natural straight black hair with wispy strands, gentle soft closed-lip smile, "
+            "wearing a pastel lotus-pink silk modern Ao Dai cach tan with ivory silk trousers, "
+            "standing in a sunlit Vietnamese courtyard corridor with wooden doors and potted green plants, "
+            "sharp natural smartphone depth of field without fake CGI bokeh, completely real human"
         ),
     },
 ]
@@ -301,37 +346,38 @@ DANCER_PRESETS = [
 MC_AVATAR_PRESETS = [
     {
         "id": "mc_news_studio",
-        "name": "🎙️ Nữ MC Truyền Hình / Tin Tức Thanh Lịch (Chuyên nghiệp)",
+        "name": "🎙️ Nữ MC Truyền Hình / Tin Tức Thanh Lịch (Người Thật 100%)",
         "prompt": (
-            "Photorealistic medium close-up DSLR portrait from waist up of a poised 24-year-old Vietnamese female TV presenter, "
-            "looking directly into camera with a warm trustworthy smile, silky shoulder-length dark hair, natural skin texture, "
-            "wearing a tailored pearl-white blazer over silk blouse, modern broadcast studio background with soft blue bokeh, 85mm f/1.8"
+            "Unedited candid waist-up vertical 9:16 camera frame of a real 24-year-old Vietnamese female TV news presenter, "
+            "looking directly into lens with a calm natural expression, shoulder-length natural dark hair with wispy strands, "
+            "real skin pores and zero airbrushing, wearing a tailored pearl-white blazer over a silk blouse in a clean modern newsroom, completely real human"
         ),
     },
     {
         "id": "mc_beauty_creator",
-        "name": "💄 Nữ KOL / Chuyên Gia Review & Bán Hàng Duyên Dáng",
+        "name": "💄 Nữ KOL Review & Bán Hàng Đời Thường Trên Điện Thoại (Người Thật 100%)",
         "prompt": (
-            "Photorealistic waist-up DSLR portrait of a charming 22-year-old Asian female lifestyle creator, "
-            "looking directly at camera with friendly expressive eyes and natural smile, glossy wavy brown hair, "
-            "wearing stylish pastel beige off-shoulder knit top, cozy aesthetic studio room with warm fairy lights bokeh, 85mm f/1.8"
+            "Unedited candid waist-up vertical 9:16 iPhone 15 video frame of a real 22-year-old Vietnamese female creator at home, "
+            "looking at camera with natural friendly eyes and soft smile, natural dark brown hair with stray baby hairs, real skin texture, "
+            "wearing a beige off-shoulder knit top in an ordinary cozy apartment room with sharp unblurred background, completely real human"
         ),
     },
     {
         "id": "mc_teacher",
-        "name": "📚 Cô Giáo Ngoại Ngữ / Diễn Giả Thân Thiện",
+        "name": "📚 Cô Giáo Ngoại Ngữ / Diễn Giả Thân Thiện (Người Thật 100%)",
         "prompt": (
-            "Photorealistic waist-up DSLR portrait of an intelligent attractive 25-year-old Asian female teacher, "
-            "warm encouraging smile looking at camera, neat stylish glasses optional, long straight dark hair, "
-            "wearing smart-casual cream blouse, sunlit modern library bookshelf soft bokeh background, 85mm f/1.8"
+            "Unedited candid waist-up vertical 9:16 camera frame of a real 25-year-old Vietnamese female language teacher, "
+            "gentle natural smile looking at camera, thin eyeglasses, long straight dark hair, real skin pores and zero plastic sheen, "
+            "wearing a smart-casual cream blouse in a bright study room with bookshelf behind her, completely real human"
         ),
     },
     {
         "id": "mc_tech_streamer",
-        "name": "🎧 Nữ Streamer / Reviewer Công Nghệ & Game Cá Tính",
+        "name": "🎧 Nữ Reviewer Công Nghệ Trẻ Trung (Người Thật 100%)",
         "prompt": (
-            "Photorealistic waist-up DSLR portrait of a cute 21-year-old Asian female streamer wearing sleek wireless headphones around neck, "
-            "bright lively smile looking straight at camera, modern RGB gaming creator room bokeh background, 85mm f/1.8"
+            "Unedited candid waist-up vertical 9:16 iPhone 15 video frame of a real 21-year-old Vietnamese female tech reviewer "
+            "with wireless headphones around her neck, relaxed friendly smile looking at camera, real skin pores and natural hair wisps, "
+            "sitting in a real home desk setup room, completely real human"
         ),
     },
 ]
