@@ -19,11 +19,13 @@ from .schemas import DanceGenerateRequest
 from .thumbnail_gen import generate_viral_thumbnail
 from .video_engines import (
     _fit_cover,
+    apply_virtual_tryon_garment,
     extract_last_frame,
     fetch_photorealistic_image,
     ffmpeg_has_videotoolbox,
     generate_muse_cloud_clip,
     generate_veo3_clip,
+    generate_wan_realistic_dance_clip,
     target_dimensions,
 )
 
@@ -296,8 +298,10 @@ def _draw_stage_beat_fx(
     kick_val: float,
     rms_val: float,
     f_idx: int,
-    particles_mode: str = "sparkles",
+    particles_mode: str = "none",
 ) -> Image.Image:
+    if particles_mode == "none":
+        return frame
     w, h = frame.size
     if kick_val > 0.35:
         frame = ImageEnhance.Brightness(frame).enhance(1.0 + 0.11 * (kick_val - 0.35))
@@ -415,9 +419,32 @@ def render_beat_choreography_video(
         rms_v = float(rms_env[f_idx])
 
         bar_idx = int(beat_pos // 4.0)
-        cam_shot = shot_pattern[bar_idx % len(shot_pattern)] if camera_cut_mode == "multicam_mv" else "wide"
+        if camera_cut_mode == "locked_tiktok_static":
+            cam_shot = "static_tiktok"
+        elif camera_cut_mode == "multicam_mv":
+            cam_shot = shot_pattern[bar_idx % len(shot_pattern)]
+        else:
+            cam_shot = "wide"
 
-        if single_photo_only or n_poses == 1:
+        if cam_shot == "static_tiktok":
+            # 100% locked static room frame (no tilting walls/doors!)
+            bw, bh = loaded_poses[0].size
+            x0, y0 = max(0, (bw - width) // 2), max(0, (bh - height) // 2)
+            if single_photo_only or n_poses == 1:
+                frame = loaded_poses[0].crop((x0, y0, x0 + width, y0 + height))
+            else:
+                pose_slot = beat_pos / beats_per_pose
+                idx_a = int(math.floor(pose_slot)) % n_poses
+                idx_b = (idx_a + 1) % n_poses
+                frac = pose_slot - math.floor(pose_slot)
+                fa = loaded_poses[idx_a].crop((x0, y0, x0 + width, y0 + height))
+                if frac < 0.78:
+                    frame = fa
+                else:
+                    alpha = 0.5 - 0.5 * math.cos(math.pi * ((frac - 0.78) / 0.22))
+                    fb = loaded_poses[idx_b].crop((x0, y0, x0 + width, y0 + height))
+                    frame = Image.blend(fa, fb, alpha)
+        elif single_photo_only or n_poses == 1:
             frame = _articulate_groove_warp(loaded_poses[0], width, height, beat_pos, kick_v, cam_shot)
         else:
             pose_slot = beat_pos / beats_per_pose
@@ -434,7 +461,7 @@ def render_beat_choreography_video(
                 fb = _articulate_groove_warp(loaded_poses[idx_b], width, height, beat_pos, kick_v, cam_shot)
                 frame = Image.blend(fa, fb, alpha)
 
-        if beat_effects:
+        if beat_effects and stage_particles != "none":
             frame = _draw_stage_beat_fx(frame, beat_pos, kick_v, rms_v, f_idx, stage_particles)
 
         proc.stdin.write(frame.tobytes())
@@ -479,12 +506,293 @@ def render_beat_choreography_video(
     return bpm
 
 
+def _compose_preset_identity_prompt(
+    preset: dict,
+    custom_character_vi: str,
+    outfit_vi: str,
+    framing_mode: str,
+) -> str:
+    eff_framing = preset.get("framing", "three_quarter_thigh") if framing_mode == "auto_preset" else framing_mode
+    framing_en = (
+        "RAW full-body head-to-toe vertical 9:16 photograph including shoes"
+        if eff_framing == "full_body_shoes"
+        else "RAW candid smartphone vertical 9:16 3/4 thigh-up photograph"
+    )
+    outfit_en = ""
+    if outfit_vi.strip():
+        tr_out = _translate_to_en(outfit_vi.strip())
+        outfit_en = tr_out if tr_out.lower().startswith("wearing") else f"wearing {tr_out}"
+
+    if custom_character_vi.strip():
+        char_en = _translate_to_en(custom_character_vi.strip())
+        room_en = preset.get("room_prompt", "standing in a cozy warm Vietnamese apartment room, iPhone 15 Pro natural indoor lighting")
+        parts = [f"{framing_en} of {char_en}", "natural realistic human skin pores, expressive eyes"]
+        if outfit_en:
+            parts.append(outfit_en)
+        parts.append(room_en)
+        return ", ".join(parts)
+
+    if outfit_en and preset.get("base_person_prompt") and preset.get("room_prompt"):
+        base_p = preset["base_person_prompt"]
+        if eff_framing == "full_body_shoes":
+            base_p = base_p.replace("3/4 thigh-up", "full-body head-to-toe").replace("3/4 upper-thigh-up", "full-body head-to-toe")
+        elif eff_framing == "three_quarter_thigh":
+            base_p = base_p.replace("full-body head-to-toe", "3/4 thigh-up")
+        return f"{base_p}, {outfit_en}, {preset['room_prompt']}"
+
+    ident = preset["identity_prompt"]
+    if eff_framing == "full_body_shoes":
+        ident = ident.replace("3/4 thigh-up", "full-body head-to-toe").replace("3/4 upper-thigh-up", "full-body head-to-toe")
+    elif eff_framing == "three_quarter_thigh":
+        ident = ident.replace("full-body head-to-toe", "3/4 thigh-up")
+    return ident
+
+
+def _make_shop_tag_overlay_png(width: int, height: int, shop_tag_text: str, out_png: Path) -> Optional[Path]:
+    txt = (shop_tag_text or "").strip()
+    if not txt:
+        return None
+    from PIL import ImageFont
+
+    ov = Image.new("RGBA", (width, height), (0, 0, 0, 0))
+    dr = ImageDraw.Draw(ov)
+    fnt: ImageFont.FreeTypeFont | ImageFont.ImageFont
+    try:
+        fnt = ImageFont.truetype("/System/Library/Fonts/SFNSRounded.ttf", max(24, int(width * 0.028)))
+        fnt.set_variation_by_axes([400, 760])
+    except Exception:
+        try:
+            fnt = ImageFont.truetype("/System/Library/Fonts/Supplemental/Arial Bold.ttf", max(24, int(width * 0.028)))
+        except Exception:
+            fnt = ImageFont.load_default()
+    bb = dr.textbbox((0, 0), txt, font=fnt)
+    tw, th = bb[2] - bb[0], bb[3] - bb[1]
+    px, py = 22, 12
+    x0 = 32
+    y0 = int(height * 0.055)
+    x1 = x0 + tw + px * 2
+    y1 = y0 + th + py * 2
+    dr.rounded_rectangle((x0, y0, x1, y1), radius=(y1 - y0) // 2, fill=(15, 23, 42, 172), outline=(255, 255, 255, 110), width=2)
+    dr.text((x0 + px, y0 + py - bb[1]), txt, font=fnt, fill=(255, 255, 255, 248))
+    ov.save(out_png)
+    return out_png
+
+
+def assemble_realistic_tiktok_dance_mp4(
+    raw_clips: list[Path],
+    music_wav: Path,
+    out_mp4: Path,
+    width: int,
+    height: int,
+    target_dur: float,
+    bpm: float,
+    shop_tag_text: str = "",
+) -> Path:
+    """
+    Assembles 1 or more real Wan 2.2 / Kling AI dance clips into a crisp Full-HD 1080x1920 30fps
+    TikTok fashion video locked to the music track with seamless forward-reverse phrase looping (0 jump cuts!).
+    """
+    ffmpeg, ffprobe = ensure_ffmpeg()
+    proj_dir = out_mp4.parent
+
+    # 1. Concatenate chained raw clips if > 1
+    if len(raw_clips) == 1:
+        joined_raw = raw_clips[0]
+    else:
+        joined_raw = proj_dir / "wan_joined_raw.mp4"
+        concat_list = proj_dir / "wan_concat.txt"
+        concat_list.write_text("\n".join(f"file '{c.name}'" for c in raw_clips), encoding="utf-8")
+        subprocess.run(
+            [
+                ffmpeg, "-y", "-f", "concat", "-safe", "0", "-i", str(concat_list),
+                "-c:v", "libx264", "-preset", "veryfast", "-crf", "17", "-pix_fmt", "yuv420p",
+                str(joined_raw),
+            ],
+            cwd=str(proj_dir),
+            check=True,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+        )
+
+    # Probe raw dance phrase duration
+    pr = subprocess.run(
+        [ffprobe, "-v", "error", "-show_entries", "format=duration", "-of", "default=noprint_wrappers=1:nokey=1", str(joined_raw)],
+        capture_output=True,
+        text=True,
+    )
+    try:
+        phrase_dur = max(1.5, float((pr.stdout or "").strip()))
+    except Exception:
+        phrase_dur = 3.6
+
+    # Gentle BPM rhythmic tempo alignment (0.92x .. 1.08x) so dance groove matches song BPM naturally!
+    ideal_speed = max(0.92, min(1.08, (bpm / 120.0) if bpm > 0 else 1.0))
+    pts_mul = 1.0 / ideal_speed
+
+    # Build seamless forward + reverse boomerang unit so looping for 10s-30s songs has ZERO jump cut!
+    need_boomerang = target_dur > (phrase_dur / ideal_speed + 0.35)
+    overlay_png = _make_shop_tag_overlay_png(width, height, shop_tag_text, proj_dir / "shop_tag_ov.png")
+
+    enc = "h264_videotoolbox" if ffmpeg_has_videotoolbox() else "libx264"
+    enc_args = ["-c:v", enc, "-b:v", "9M", "-pix_fmt", "yuv420p", "-tag:v", "avc1"] if enc == "h264_videotoolbox" else ["-c:v", "libx264", "-preset", "fast", "-crf", "18", "-pix_fmt", "yuv420p", "-tag:v", "avc1"]
+
+    unit_mp4 = proj_dir / "wan_boomerang_unit.mp4"
+    if need_boomerang:
+        # Trim 1 frame at turnaround so motion never pauses at peak
+        fc_unit = (
+            f"[0:v]setpts={pts_mul:.4f}*PTS,fps=30,scale={width}:{height}:force_original_aspect_ratio=increase,"
+            f"crop={width}:{height},unsharp=5:5:0.45:3:3:0.0,split=2[vf][vr0];"
+            f"[vr0]trim=start_frame=1,reverse,setpts=PTS-STARTPTS[vr];"
+            f"[vf][vr]concat=n=2:v=1:a=0,format=yuv420p[vunit]"
+        )
+        subprocess.run(
+            [
+                ffmpeg, "-y", "-i", str(joined_raw),
+                "-filter_complex", fc_unit, "-map", "[vunit]",
+                "-c:v", "libx264", "-preset", "veryfast", "-crf", "16", "-pix_fmt", "yuv420p",
+                str(unit_mp4),
+            ],
+            check=True,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+        )
+        loop_input = ["-stream_loop", "-1", "-t", f"{target_dur:.3f}", "-i", str(unit_mp4)]
+        base_v_chain = "[0:v]fps=30"
+    else:
+        loop_input = ["-t", f"{target_dur:.3f}", "-i", str(joined_raw)]
+        base_v_chain = (
+            f"[0:v]setpts={pts_mul:.4f}*PTS,fps=30,scale={width}:{height}:force_original_aspect_ratio=increase,"
+            f"crop={width}:{height},unsharp=5:5:0.45:3:3:0.0"
+        )
+
+    if overlay_png and overlay_png.exists():
+        fc_final = f"{base_v_chain}[vb];[vb][2:v]overlay=0:0,format=yuv420p[vout]"
+        cmd = [
+            ffmpeg, "-y",
+            *loop_input,
+            "-t", f"{target_dur:.3f}", "-i", str(music_wav),
+            "-i", str(overlay_png),
+            "-filter_complex", fc_final,
+            "-map", "[vout]", "-map", "1:a:0",
+            *enc_args,
+            "-c:a", "aac", "-b:a", "192k",
+            "-shortest", "-movflags", "+faststart",
+            str(out_mp4),
+        ]
+    else:
+        fc_final = f"{base_v_chain},format=yuv420p[vout]"
+        cmd = [
+            ffmpeg, "-y",
+            *loop_input,
+            "-t", f"{target_dur:.3f}", "-i", str(music_wav),
+            "-filter_complex", fc_final,
+            "-map", "[vout]", "-map", "1:a:0",
+            *enc_args,
+            "-c:a", "aac", "-b:a", "192k",
+            "-shortest", "-movflags", "+faststart",
+            str(out_mp4),
+        ]
+
+    subprocess.run(cmd, check=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+    unit_mp4.unlink(missing_ok=True)
+    return out_mp4
+
+
+async def prepare_fashion_model_portrait(
+    req: DanceGenerateRequest,
+    proj_dir: Path,
+    width: int,
+    height: int,
+    uploaded_photo: Optional[Path] = None,
+    uploaded_garment: Optional[Path] = None,
+    progress_cb: Optional[Callable[[int, str], None]] = None,
+) -> tuple[Path, list[str], str]:
+    """
+    Step 1 of the TikTok Fashion Dance Pipeline:
+    1) Reuses precomputed dressed model if provided, OR uses uploaded model photo, OR generates a photorealistic
+       9:16 model in one of the 7 TikTok Shop rooms/studios.
+    2) If `uploaded_garment` (a photo of the real shirt/dress/set the user wants to sell) is provided, runs
+       AI Virtual Try-On to dress the photorealistic model in that EXACT clothing product!
+    Returns `(final_model_jpg, preview_filenames, vton_engine_used)`.
+    """
+    preview_files: list[str] = []
+    preset = next((p for p in DANCER_PRESETS if p["id"] == req.preset_id), DANCER_PRESETS[0])
+    style_meta = next((s for s in DANCE_STYLES if s["id"] == req.dance_style_id), DANCE_STYLES[0])
+    poses_list: list[str] = style_meta["poses"]
+
+    # Case A: Reuse already-approved Virtual Try-On portrait across multiple songs!
+    if req.precomputed_model_path.strip():
+        pre_p = Path(req.precomputed_model_path.strip()).expanduser().resolve()
+        if pre_p.exists():
+            dest = proj_dir / "pose_01.jpg"
+            _fit_cover(Image.open(pre_p), width, height).save(dest, format="JPEG", quality=94)
+            preview_files.append(dest.name)
+            return dest, preview_files, "Ảnh mẫu đã mặc đồ sẵn"
+
+    # Case B: Base model image (uploaded model photo OR photorealistic Flux generation)
+    base_model_path = proj_dir / ("model_base.jpg" if (uploaded_garment and uploaded_garment.exists()) else "pose_01.jpg")
+    if uploaded_photo and uploaded_photo.exists():
+        _fit_cover(Image.open(uploaded_photo), width, height).save(base_model_path, format="JPEG", quality=94)
+    else:
+        if progress_cb:
+            progress_cb(16, "AI đang chụp ảnh người mẫu giống thật 100% theo đúng bối cảnh TikTok Shop...")
+        identity_p = await asyncio.to_thread(
+            _compose_preset_identity_prompt,
+            preset,
+            req.custom_character_prompt,
+            req.outfit_prompt,
+            req.framing_mode,
+        )
+        await asyncio.to_thread(
+            fetch_photorealistic_image,
+            f"{identity_p}, {poses_list[0]}",
+            base_model_path,
+            width,
+            height,
+            req.seed,
+            req.hf_token,
+        )
+    preview_files.append(base_model_path.name)
+
+    # Case C: Apply Real AI Virtual Try-On if shop owner uploaded a clothing product photo!
+    vton_used = ""
+    if uploaded_garment and uploaded_garment.exists():
+        garm_copy = proj_dir / "shop_garment.jpg"
+        _fit_cover(Image.open(uploaded_garment), 768, 1024).save(garm_copy, format="JPEG", quality=94)
+        preview_files.append(garm_copy.name)
+        if progress_cb:
+            progress_cb(28, "👗 AI đang mặc bộ quần áo sản phẩm thật của bạn lên người mẫu (Virtual Try-On)...")
+        garment_desc_en = ""
+        if req.outfit_prompt.strip():
+            garment_desc_en = await asyncio.to_thread(_translate_to_en, req.outfit_prompt.strip())
+        dressed_path = proj_dir / "pose_01.jpg"
+        _, vton_used = await asyncio.to_thread(
+            apply_virtual_tryon_garment,
+            base_model_path,
+            garm_copy,
+            dressed_path,
+            width,
+            height,
+            req.garment_category,
+            garment_desc_en or "fashionable outfit",
+            req.seed,
+            req.hf_token,
+            req.muse_api_key,
+        )
+        # Put final dressed model FIRST in gallery so thumbnail & preview highlight the dressed result
+        preview_files.insert(0, dressed_path.name)
+        return dressed_path, preview_files, vton_used
+
+    return base_model_path, preview_files, vton_used
+
+
 async def create_female_dance_video(
     req: DanceGenerateRequest,
     proj_dir: Path,
     uploaded_photo: Optional[Path] = None,
     uploaded_music: Optional[Path] = None,
     progress_cb: Optional[Callable[[int, str], None]] = None,
+    uploaded_garment: Optional[Path] = None,
 ) -> dict:
     width, height = target_dimensions(req.aspect_ratio)
 
@@ -497,13 +805,13 @@ async def create_female_dance_video(
         )
     elif req.music_url.strip():
         if progress_cb:
-            progress_cb(8, "Đang rút nhạc trực tiếp từ đường dẫn Bilibili / YouTube / TikTok...")
+            progress_cb(8, "Đang rút nhạc gốc trực tiếp từ đường dẫn TikTok / YouTube / Bilibili...")
         _, actual_dur = await asyncio.to_thread(
             download_music_from_url, req.music_url.strip(), proj_dir, req.duration_seconds
         )
     else:
         if progress_cb:
-            progress_cb(8, "Đang hoà âm bản nhạc nhảy sôi động & phân tích nhịp Bass...")
+            progress_cb(8, "Đang hoà âm bản nhạc nhảy bắt trend & phân tích nhịp Bass...")
         beat_meta = next((b for b in BUILTIN_BEATS if b["id"] == req.builtin_beat_id), BUILTIN_BEATS[0])
         await asyncio.to_thread(
             synthesize_dance_music,
@@ -514,20 +822,135 @@ async def create_female_dance_video(
         )
         actual_dur = req.duration_seconds
 
+    beat_info = await asyncio.to_thread(analyze_music_beats, music_wav, 24)
+    bpm = float(beat_info["bpm"])
+
     preset = next((p for p in DANCER_PRESETS if p["id"] == req.preset_id), DANCER_PRESETS[0])
-    if req.custom_character_prompt.strip():
-        custom_en = await asyncio.to_thread(_translate_to_en, req.custom_character_prompt.strip())
-        identity = (
-            f"Photorealistic RAW full-body DSLR photograph of {custom_en}, "
-            f"ultra-realistic human skin texture, expressive eyes, natural hair, 50mm f/1.8 lens, 8k photo"
-        )
-    else:
-        identity = preset["identity_prompt"]
+    identity = await asyncio.to_thread(
+        _compose_preset_identity_prompt,
+        preset,
+        req.custom_character_prompt,
+        req.outfit_prompt,
+        req.framing_mode,
+    )
 
     style_meta = next((s for s in DANCE_STYLES if s["id"] == req.dance_style_id), DANCE_STYLES[0])
     poses_list: list[str] = style_meta["poses"]
+    wan_p1 = style_meta.get(
+        "wan_prompt_1",
+        "The model performs an upbeat rhythmic TikTok fashion dance in place, gentle hip sway and graceful hand gestures, natural smile, realistic fabric movement, static locked-off camera.",
+    )
+    wan_p2 = style_meta.get("wan_prompt_2", wan_p1)
 
-    preview_files: list[str] = []
+    # =========================================================================
+    # MODE 1 (NEW DEFAULT): REALISTIC WAN 2.2 / WAN 2.1 / LTX HUMAN DANCE VIDEO
+    # =========================================================================
+    if req.motion_mode in ("wan22_realistic_dance", "kling_fal_cloud"):
+        ref_img, preview_files, vton_used = await prepare_fashion_model_portrait(
+            req=req,
+            proj_dir=proj_dir,
+            width=width,
+            height=height,
+            uploaded_photo=uploaded_photo,
+            uploaded_garment=uploaded_garment,
+            progress_cb=progress_cb,
+        )
+
+        raw_clips: list[Path] = []
+        engine_used = ""
+
+        if req.motion_mode == "kling_fal_cloud":
+            if progress_cb:
+                progress_cb(45, "🔥 Kling AI / Wan Cloud đang dựng chuyển động nhảy thật của người mẫu...")
+            c1 = proj_dir / "kling_clip_01.mp4"
+            await generate_muse_cloud_clip(
+                prompt=wan_p1,
+                out_mp4=c1,
+                provider="fal",
+                api_key=req.muse_api_key or "",
+                endpoint="fal-ai/kling-video/v1.6/standard/image-to-video",
+                ref_image_path=ref_img,
+                driving_video_url=req.muse_driving_video_url,
+            )
+            raw_clips.append(c1)
+            engine_used = "Kling 1.6 Cloud"
+        else:
+            if progress_cb:
+                progress_cb(40, "💃 Wan 2.2 AI đang tạo chuyển động người mẫu thật nhảy theo nhạc (tay, hông, tóc & độ rũ vải quần áo)...")
+            try:
+                clip1_dur = min(5.0, max(3.5, actual_dur))
+                c1 = proj_dir / "wan_dance_01.mp4"
+                _, engine_used = await asyncio.to_thread(
+                    generate_wan_realistic_dance_clip,
+                    ref_img,
+                    wan_p1,
+                    c1,
+                    clip1_dur,
+                    req.seed,
+                    req.hf_token,
+                )
+                raw_clips.append(c1)
+
+                # If song >= 7.0s, chain a 2nd seamless dance phrase from the exact last frame of Clip 1!
+                if actual_dur >= 7.0:
+                    if progress_cb:
+                        progress_cb(68, f"💃 Đã xong tổ hợp nhảy #1 ({engine_used})! Đang nối liền mạch tổ hợp động tác #2...")
+                    try:
+                        last_f = await asyncio.to_thread(extract_last_frame, c1, proj_dir / "wan_last_01.jpg")
+                        c2 = proj_dir / "wan_dance_02.mp4"
+                        await asyncio.to_thread(
+                            generate_wan_realistic_dance_clip,
+                            last_f,
+                            wan_p2,
+                            c2,
+                            4.0,
+                            req.seed + 7,
+                            req.hf_token,
+                        )
+                        raw_clips.append(c2)
+                    except Exception:
+                        # Clip 1 succeeded; graceful boomerang loop on Clip 1 if anonymous quota hit on Clip 2!
+                        pass
+            except Exception:
+                # Graceful fallback ONLY if all 5 free ZeroGPU video spaces hit anonymous IP cooldown simultaneously
+                if progress_cb:
+                    progress_cb(55, "⚡ GPU đám mây miễn phí đang bận lượt ẩn danh — chuyển sang dựng đa tư thế khóa nền tĩnh mượt (dán HF Token miễn phí để mở x10 lượt Wan 2.2)...")
+
+        if raw_clips:
+            if progress_cb:
+                progress_cb(86, f"🎵 Đang khớp nhịp nhạc {bpm} BPM, nâng nét Full HD 1080×1920 30fps & xuất MP4...")
+            out_mp4 = proj_dir / "output.mp4"
+            await asyncio.to_thread(
+                assemble_realistic_tiktok_dance_mp4,
+                raw_clips,
+                music_wav,
+                out_mp4,
+                width,
+                height,
+                actual_dur,
+                bpm,
+                req.shop_tag_text,
+            )
+            thumb = await asyncio.to_thread(
+                generate_viral_thumbnail,
+                ref_img,
+                proj_dir / "thumbnail.jpg",
+                req.song_banner_text.strip() or req.title,
+                f"SHOP AI • {bpm} BPM",
+                width,
+                height,
+            )
+            return {
+                "output_mp4": out_mp4,
+                "thumbnail": thumb.name,
+                "preview_images": preview_files,
+                "bpm": bpm,
+                "engine_used": f"{engine_used}{' + ' + vton_used if vton_used else ''}",
+            }
+        # If raw_clips remained empty due to ZeroGPU anonymous cooldown, fall through smoothly to static-locked multi-pose using ref_img!
+        uploaded_photo = ref_img
+
+    preview_files = []
     pose_paths: list[Path] = []
 
     if req.motion_mode == "veo3_dance":

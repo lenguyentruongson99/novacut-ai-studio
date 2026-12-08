@@ -21,7 +21,7 @@ from .schemas import AspectRatioType
 
 
 def target_dimensions(aspect_ratio: AspectRatioType) -> tuple[int, int]:
-    return (1280, 720) if aspect_ratio == "16:9" else (720, 1280)
+    return (1920, 1080) if aspect_ratio == "16:9" else (1080, 1920)
 
 
 def ffmpeg_has_videotoolbox() -> bool:
@@ -229,6 +229,7 @@ def fetch_photorealistic_image(
     width: int,
     height: int,
     seed: int = 42,
+    hf_token: Optional[str] = None,
 ) -> Path:
     """Multi-provider 100% free photorealistic FLUX engine (FLUX.1-schnell, Hyper-FLUX & Pollinations Flux/Turbo)."""
     global _PROVIDER_COUNTER
@@ -236,12 +237,7 @@ def fetch_photorealistic_image(
     req_w = 1024 if width >= height else 768
     req_h = 576 if width >= height else 1344
 
-    headers = {
-        "User-Agent": (
-            "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) "
-            "AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36"
-        )
-    }
+    headers = _gradio_headers(hf_token)
 
     with _PROVIDER_LOCK:
         idx = _PROVIDER_COUNTER
@@ -515,3 +511,502 @@ async def generate_muse_cloud_clip(
                     raise RuntimeError(f"Replicate Muse thất bại: {sdata.get('error')}")
 
     raise TimeoutError("Quá thời gian chờ Muse Cloud tạo video.")
+
+
+def _resolve_hf_token(explicit_token: Optional[str] = None) -> str:
+    import os
+
+    if explicit_token and explicit_token.strip():
+        return explicit_token.strip()
+    try:
+        from ..ai_hub import load_ai_connections
+
+        cfg = load_ai_connections()
+        if getattr(cfg, "hf_token", "").strip():
+            return cfg.hf_token.strip()
+    except Exception:
+        pass
+    env_tok = (os.environ.get("HF_TOKEN") or os.environ.get("HUGGINGFACE_HUB_TOKEN") or "").strip()
+    if env_tok:
+        return env_tok
+    cache_tok = Path.home() / ".cache" / "huggingface" / "token"
+    if cache_tok.exists():
+        try:
+            return cache_tok.read_text(encoding="utf-8").strip()
+        except Exception:
+            pass
+    return ""
+
+
+def _resolve_fal_key(explicit_key: Optional[str] = None) -> str:
+    if explicit_key and explicit_key.strip():
+        return explicit_key.strip()
+    try:
+        from ..ai_hub import load_ai_connections
+
+        cfg = load_ai_connections()
+        if getattr(cfg, "fal_api_key", "").strip():
+            return cfg.fal_api_key.strip()
+    except Exception:
+        pass
+    return ""
+
+
+def _gradio_headers(hf_token: Optional[str] = None) -> dict[str, str]:
+    hdrs = {
+        "User-Agent": (
+            "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) "
+            "AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36"
+        )
+    }
+    tok = _resolve_hf_token(hf_token)
+    if tok:
+        hdrs["Authorization"] = f"Bearer {tok}"
+    return hdrs
+
+
+def _extract_gradio_media_url(base_url: str, api_prefix: str, item: object) -> str:
+    if isinstance(item, str):
+        return item if item.startswith("http") else f"{base_url}{api_prefix}/file={item}"
+    if isinstance(item, dict):
+        inner = item.get("video") if isinstance(item.get("video"), dict) else item
+        if isinstance(inner, dict):
+            u = inner.get("url")
+            if isinstance(u, str) and u.startswith("http"):
+                return u
+            p = inner.get("path")
+            if isinstance(p, str) and p:
+                return f"{base_url}{api_prefix}/file={p}"
+        v_str = item.get("video")
+        if isinstance(v_str, str) and v_str:
+            return v_str if v_str.startswith("http") else f"{base_url}{api_prefix}/file={v_str}"
+    return ""
+
+
+def _try_idm_vton_space(
+    base_url: str,
+    model_img_path: Path,
+    garment_img_path: Path,
+    garment_desc: str,
+    seed: int,
+    headers: dict[str, str],
+) -> Optional[Image.Image]:
+    with httpx.Client(timeout=110.0, follow_redirects=True, headers=headers) as c:
+        api_pre = "/gradio_api" if c.get(f"{base_url}/gradio_api/info", timeout=8.0).status_code == 200 else ""
+        with model_img_path.open("rb") as f1, garment_img_path.open("rb") as f2:
+            r1 = c.post(f"{base_url}{api_pre}/upload", files={"files": ("model.jpg", f1, "image/jpeg")})
+            r2 = c.post(f"{base_url}{api_pre}/upload", files={"files": ("garment.jpg", f2, "image/jpeg")})
+        if r1.status_code != 200 or r2.status_code != 200:
+            return None
+        u1, u2 = r1.json()[0], r2.json()[0]
+        fd1 = {"path": u1, "orig_name": "model.jpg", "mime_type": "image/jpeg", "meta": {"_type": "gradio.FileData"}}
+        fd2 = {"path": u2, "orig_name": "garment.jpg", "mime_type": "image/jpeg", "meta": {"_type": "gradio.FileData"}}
+        editor_val = {"background": fd1, "layers": [], "composite": None}
+        cr = c.post(
+            f"{base_url}{api_pre}/call/tryon",
+            json={"data": [editor_val, fd2, garment_desc or "fashion clothing item", True, False, 30, int(seed) % 2147483647]},
+        )
+        if cr.status_code != 200:
+            return None
+        ev_id = cr.json().get("event_id")
+        if not ev_id:
+            return None
+        out_url = ""
+        with c.stream("GET", f"{base_url}{api_pre}/call/tryon/{ev_id}") as s:
+            last_ev = ""
+            for line in s.iter_lines():
+                if line.startswith("event:"):
+                    last_ev = line.split(":", 1)[1].strip()
+                elif line.startswith("data:") and last_ev == "complete":
+                    arr = json.loads(line[5:].strip())
+                    if arr:
+                        out_url = _extract_gradio_media_url(base_url, api_pre, arr[0])
+                    break
+                elif last_ev == "error":
+                    return None
+        if out_url:
+            ir = c.get(out_url)
+            if ir.status_code == 200 and len(ir.content) > 4000:
+                return Image.open(io.BytesIO(ir.content)).convert("RGB")
+    return None
+
+
+def _try_qwen_outfit_swap_space(
+    model_img_path: Path,
+    garment_img_path: Path,
+    garment_desc: str,
+    garment_category: str,
+    seed: int,
+    headers: dict[str, str],
+) -> Optional[Image.Image]:
+    base = "https://hugging-apps-qwen-image-outfit-swap.hf.space"
+    extra_rule = (
+        "Replace only the upper top garment, keep exact face, hair, lower bottoms, pose and background unchanged."
+        if garment_category == "upper_body"
+        else "Replace only the lower skirt/pants garment, keep exact face, hair, upper top, pose and background unchanged."
+        if garment_category == "lower_body"
+        else "Dress the person in this exact full outfit/dress while keeping exact face, hair, skin, pose and room background unchanged."
+    )
+    with httpx.Client(timeout=110.0, follow_redirects=True, headers=headers) as c:
+        with model_img_path.open("rb") as f1, garment_img_path.open("rb") as f2:
+            r1 = c.post(f"{base}/gradio_api/upload", files={"files": ("model.jpg", f1, "image/jpeg")})
+            r2 = c.post(f"{base}/gradio_api/upload", files={"files": ("garment.jpg", f2, "image/jpeg")})
+        if r1.status_code != 200 or r2.status_code != 200:
+            return None
+        u1, u2 = r1.json()[0], r2.json()[0]
+        fd1 = {"path": u1, "orig_name": "model.jpg", "mime_type": "image/jpeg", "meta": {"_type": "gradio.FileData"}}
+        fd2 = {"path": u2, "orig_name": "garment.jpg", "mime_type": "image/jpeg", "meta": {"_type": "gradio.FileData"}}
+        cr = c.post(
+            f"{base}/gradio_api/call/swap",
+            json={"data": [fd1, fd2, garment_desc or "trendy fashion outfit", "the person", extra_rule, 1.2, 20, int(seed) % 2147483647, False]},
+        )
+        if cr.status_code != 200:
+            return None
+        ev_id = cr.json().get("event_id")
+        if not ev_id:
+            return None
+        out_url = ""
+        with c.stream("GET", f"{base}/gradio_api/call/swap/{ev_id}") as s:
+            last_ev = ""
+            for line in s.iter_lines():
+                if line.startswith("event:"):
+                    last_ev = line.split(":", 1)[1].strip()
+                elif line.startswith("data:") and last_ev == "complete":
+                    arr = json.loads(line[5:].strip())
+                    if arr:
+                        out_url = _extract_gradio_media_url(base, "/gradio_api", arr[0])
+                    break
+                elif last_ev == "error":
+                    return None
+        if out_url:
+            ir = c.get(out_url)
+            if ir.status_code == 200 and len(ir.content) > 4000:
+                return Image.open(io.BytesIO(ir.content)).convert("RGB")
+    return None
+
+
+def _try_leffa_vton_space(
+    model_img_path: Path,
+    garment_img_path: Path,
+    garment_category: str,
+    seed: int,
+    headers: dict[str, str],
+) -> Optional[Image.Image]:
+    base = "https://franciszzj-leffa.hf.space"
+    vt_cat = garment_category if garment_category in ("upper_body", "lower_body", "dresses") else "upper_body"
+    vt_model = "viton_hd" if vt_cat == "upper_body" else "dress_code"
+    with httpx.Client(timeout=110.0, follow_redirects=True, headers=headers) as c:
+        with model_img_path.open("rb") as f1, garment_img_path.open("rb") as f2:
+            r1 = c.post(f"{base}/gradio_api/upload", files={"files": ("model.jpg", f1, "image/jpeg")})
+            r2 = c.post(f"{base}/gradio_api/upload", files={"files": ("garment.jpg", f2, "image/jpeg")})
+        if r1.status_code != 200 or r2.status_code != 200:
+            return None
+        u1, u2 = r1.json()[0], r2.json()[0]
+        fd1 = {"path": u1, "orig_name": "model.jpg", "mime_type": "image/jpeg", "meta": {"_type": "gradio.FileData"}}
+        fd2 = {"path": u2, "orig_name": "garment.jpg", "mime_type": "image/jpeg", "meta": {"_type": "gradio.FileData"}}
+        cr = c.post(
+            f"{base}/gradio_api/call/leffa_predict_vt",
+            json={"data": [fd1, fd2, "False", 24, 2.5, int(seed) % 2147483647, vt_model, vt_cat, "False"]},
+        )
+        if cr.status_code != 200:
+            return None
+        ev_id = cr.json().get("event_id")
+        if not ev_id:
+            return None
+        out_url = ""
+        with c.stream("GET", f"{base}/gradio_api/call/leffa_predict_vt/{ev_id}") as s:
+            last_ev = ""
+            for line in s.iter_lines():
+                if line.startswith("event:"):
+                    last_ev = line.split(":", 1)[1].strip()
+                elif line.startswith("data:") and last_ev == "complete":
+                    arr = json.loads(line[5:].strip())
+                    if arr:
+                        out_url = _extract_gradio_media_url(base, "/gradio_api", arr[0])
+                    break
+                elif last_ev == "error":
+                    return None
+        if out_url:
+            ir = c.get(out_url)
+            if ir.status_code == 200 and len(ir.content) > 4000:
+                return Image.open(io.BytesIO(ir.content)).convert("RGB")
+    return None
+
+
+def apply_virtual_tryon_garment(
+    model_img_path: Path,
+    garment_img_path: Path,
+    out_path: Path,
+    width: int,
+    height: int,
+    garment_category: str = "dresses",
+    garment_desc: str = "",
+    seed: int = 2026,
+    hf_token: Optional[str] = None,
+    fal_api_key: Optional[str] = None,
+) -> tuple[Path, str]:
+    """
+    Dresses a photorealistic 9:16 human model in the shop's REAL uploaded clothing image!
+    Cascades automatically across Fal Kling/Kolors VTON (if key present), IDM-VTON (Nymbo/Yisol),
+    Qwen-Outfit-Swap, and Leffa VTON.
+    """
+    headers = _gradio_headers(hf_token)
+    fal_key = _resolve_fal_key(fal_api_key)
+
+    # 1. Optional Fal.ai Kling/Kolors Cloud VTON if seller configured a Fal key
+    if fal_key:
+        try:
+            m_b64 = base64.b64encode(model_img_path.read_bytes()).decode("ascii")
+            g_b64 = base64.b64encode(garment_img_path.read_bytes()).decode("ascii")
+            with httpx.Client(timeout=120.0, follow_redirects=True) as fc:
+                sub = fc.post(
+                    "https://queue.fal.run/fal-ai/kling/v1-5/kolors-virtual-try-on",
+                    headers={"Authorization": f"Key {fal_key}", "Content-Type": "application/json"},
+                    json={
+                        "human_image_url": f"data:image/jpeg;base64,{m_b64}",
+                        "garment_image_url": f"data:image/jpeg;base64,{g_b64}",
+                    },
+                )
+                if sub.status_code in (200, 201, 202):
+                    sj = sub.json()
+                    st_u, res_u = sj.get("status_url"), sj.get("response_url")
+                    for _ in range(45):
+                        time.sleep(3.0)
+                        st = fc.get(st_u, headers={"Authorization": f"Key {fal_key}"}).json()
+                        if st.get("status") == "COMPLETED":
+                            rj = fc.get(res_u, headers={"Authorization": f"Key {fal_key}"}).json()
+                            iu = (rj.get("image") or {}).get("url")
+                            if iu:
+                                im = Image.open(io.BytesIO(fc.get(iu).content)).convert("RGB")
+                                _fit_cover(im, width, height).save(out_path, format="JPEG", quality=94)
+                                return out_path, "Kling Kolors Virtual Try-On (Fal Cloud)"
+                        elif st.get("status") in ("FAILED", "CANCELLED"):
+                            break
+        except Exception:
+            pass
+
+    # 2. Free ZeroGPU Multi-Space Virtual Try-On Cascade
+    if garment_category == "upper_body":
+        attempts = [
+            ("IDM-VTON (Nymbo ZeroGPU)", lambda: _try_idm_vton_space("https://nymbo-virtual-try-on.hf.space", model_img_path, garment_img_path, garment_desc, seed, headers)),
+            ("IDM-VTON (Yisol ZeroGPU)", lambda: _try_idm_vton_space("https://yisol-idm-vton.hf.space", model_img_path, garment_img_path, garment_desc, seed, headers)),
+            ("Qwen Outfit Swap ZeroGPU", lambda: _try_qwen_outfit_swap_space(model_img_path, garment_img_path, garment_desc, garment_category, seed, headers)),
+            ("Leffa Virtual Try-On ZeroGPU", lambda: _try_leffa_vton_space(model_img_path, garment_img_path, garment_category, seed, headers)),
+        ]
+    else:
+        attempts = [
+            ("Qwen Outfit Swap ZeroGPU", lambda: _try_qwen_outfit_swap_space(model_img_path, garment_img_path, garment_desc, garment_category, seed, headers)),
+            ("IDM-VTON (Nymbo ZeroGPU)", lambda: _try_idm_vton_space("https://nymbo-virtual-try-on.hf.space", model_img_path, garment_img_path, garment_desc, seed, headers)),
+            ("Leffa DressCode ZeroGPU", lambda: _try_leffa_vton_space(model_img_path, garment_img_path, garment_category, seed, headers)),
+            ("IDM-VTON (Yisol ZeroGPU)", lambda: _try_idm_vton_space("https://yisol-idm-vton.hf.space", model_img_path, garment_img_path, garment_desc, seed, headers)),
+        ]
+
+    for label, fn in attempts:
+        try:
+            im = fn()
+            if im is not None:
+                _fit_cover(im, width, height).save(out_path, format="JPEG", quality=94)
+                return out_path, label
+        except Exception:
+            continue
+
+    raise RuntimeError(
+        "Các máy chủ GPU Mặc Thử Đồ miễn phí đang quá tải lượt ẩn danh trong phút này. "
+        "Bạn có thể dán miễn phí HuggingFace Token (hf_...) vào ô Token GPU bên dưới để mở x10 hạn mức miễn phí ngay lập tức!"
+    )
+
+
+def _try_wan22_faster_space(
+    base_url: str,
+    image_path: Path,
+    prompt: str,
+    duration_sec: float,
+    seed: int,
+    headers: dict[str, str],
+    preview_schema: bool = False,
+) -> Optional[bytes]:
+    neg_zh = (
+        "色调艳丽, 过曝, 静态, 细节模糊不清, 字幕, 风格, 作品, 画作, 画面, 静止, 整体发灰, 最差质量, 低质量, "
+        "JPEG压缩残留, 丑陋的, 残缺的, 多余的手指, 画得不好的手部, 画得不好的脸部, 畸形的, 毁容的, 形态畸形的肢体, "
+        "手指融合, 静止不动的画面, 杂乱的背景, 三条腿, 背景人很多, 倒着走"
+    )
+    safe_dur = max(2.5, min(5.0, round(float(duration_sec), 1)))
+    safe_seed = max(0, int(seed) % 2147483647)
+    with httpx.Client(timeout=150.0, follow_redirects=True, headers=headers) as c:
+        with image_path.open("rb") as f:
+            up = c.post(f"{base_url}/gradio_api/upload", files={"files": ("model.jpg", f, "image/jpeg")})
+        if up.status_code != 200:
+            return None
+        u_path = up.json()[0]
+        fd = {"path": u_path, "orig_name": "model.jpg", "mime_type": "image/jpeg", "meta": {"_type": "gradio.FileData"}}
+        if preview_schema:
+            payload_data = [
+                fd, None, prompt, 6, neg_zh, safe_dur, 1.0, 1.0, safe_seed, False,
+                85, "UniPCMultistep", 5.0, "16", True, False, False,
+            ]
+        else:
+            payload_data = [fd, prompt, 6, neg_zh, safe_dur, 1.0, 1.0, safe_seed, False]
+        cr = c.post(f"{base_url}/gradio_api/call/generate_video", json={"data": payload_data})
+        if cr.status_code != 200:
+            return None
+        ev_id = cr.json().get("event_id")
+        if not ev_id:
+            return None
+        vid_url = ""
+        with c.stream("GET", f"{base_url}/gradio_api/call/generate_video/{ev_id}") as s:
+            last_ev = ""
+            for line in s.iter_lines():
+                if line.startswith("event:"):
+                    last_ev = line.split(":", 1)[1].strip()
+                elif line.startswith("data:") and last_ev == "complete":
+                    arr = json.loads(line[5:].strip())
+                    if arr:
+                        vid_url = _extract_gradio_media_url(base_url, "/gradio_api", arr[0])
+                    break
+                elif last_ev == "error":
+                    return None
+        if vid_url:
+            vr = c.get(vid_url)
+            if vr.status_code == 200 and len(vr.content) > 15000:
+                return vr.content
+    return None
+
+
+def _try_wan21_fast_space(
+    image_path: Path,
+    prompt: str,
+    duration_sec: float,
+    seed: int,
+    headers: dict[str, str],
+) -> Optional[bytes]:
+    base = "https://multimodalart-wan2-1-fast.hf.space"
+    neg_en = (
+        "overexposed, static, blurred details, subtitles, watermark, text, worst quality, low quality, "
+        "extra fingers, deformed hands, distorted face, misshapen limbs, camera shake, messy background"
+    )
+    safe_dur = max(2.0, min(4.0, round(float(duration_sec), 1)))
+    with httpx.Client(timeout=150.0, follow_redirects=True, headers=headers) as c:
+        with image_path.open("rb") as f:
+            up = c.post(f"{base}/gradio_api/upload", files={"files": ("model.jpg", f, "image/jpeg")})
+        if up.status_code != 200:
+            return None
+        u_path = up.json()[0]
+        fd = {"path": u_path, "orig_name": "model.jpg", "mime_type": "image/jpeg", "meta": {"_type": "gradio.FileData"}}
+        cr = c.post(
+            f"{base}/gradio_api/call/generate_video",
+            json={"data": [fd, prompt, 832, 480, neg_en, safe_dur, 1.0, 4, int(seed) % 2147483647, False]},
+        )
+        if cr.status_code != 200:
+            return None
+        ev_id = cr.json().get("event_id")
+        if not ev_id:
+            return None
+        vid_url = ""
+        with c.stream("GET", f"{base}/gradio_api/call/generate_video/{ev_id}") as s:
+            last_ev = ""
+            for line in s.iter_lines():
+                if line.startswith("event:"):
+                    last_ev = line.split(":", 1)[1].strip()
+                elif line.startswith("data:") and last_ev == "complete":
+                    arr = json.loads(line[5:].strip())
+                    if arr:
+                        vid_url = _extract_gradio_media_url(base, "/gradio_api", arr[0])
+                    break
+                elif last_ev == "error":
+                    return None
+        if vid_url:
+            vr = c.get(vid_url)
+            if vr.status_code == 200 and len(vr.content) > 15000:
+                return vr.content
+    return None
+
+
+def _try_ltx_distilled_space(
+    image_path: Path,
+    prompt: str,
+    duration_sec: float,
+    seed: int,
+    headers: dict[str, str],
+) -> Optional[bytes]:
+    base = "https://lightricks-ltx-video-distilled.hf.space"
+    with httpx.Client(timeout=140.0, follow_redirects=True, headers=headers) as c:
+        with image_path.open("rb") as f:
+            up = c.post(f"{base}/gradio_api/upload", files={"files": ("model.jpg", f, "image/jpeg")})
+        if up.status_code != 200:
+            return None
+        u_path = up.json()[0]
+        fd = {"path": u_path, "orig_name": "model.jpg", "mime_type": "image/jpeg", "meta": {"_type": "gradio.FileData"}}
+        cr = c.post(
+            f"{base}/gradio_api/call/image_to_video",
+            json={
+                "data": [
+                    prompt,
+                    "worst quality, inconsistent motion, blurry, jittery, distorted hands, camera pan",
+                    fd,
+                    None,
+                    704,
+                    416,
+                    "image-to-video",
+                    max(2.0, min(4.5, round(float(duration_sec), 1))),
+                    9,
+                    int(seed) % 2147483647,
+                    False,
+                    1.0,
+                    True,
+                ]
+            },
+        )
+        if cr.status_code != 200:
+            return None
+        ev_id = cr.json().get("event_id")
+        if not ev_id:
+            return None
+        vid_url = ""
+        with c.stream("GET", f"{base}/gradio_api/call/image_to_video/{ev_id}") as s:
+            last_ev = ""
+            for line in s.iter_lines():
+                if line.startswith("event:"):
+                    last_ev = line.split(":", 1)[1].strip()
+                elif line.startswith("data:") and last_ev == "complete":
+                    arr = json.loads(line[5:].strip())
+                    if arr:
+                        vid_url = _extract_gradio_media_url(base, "/gradio_api", arr[0])
+                    break
+                elif last_ev == "error":
+                    return None
+        if vid_url:
+            vr = c.get(vid_url)
+            if vr.status_code == 200 and len(vr.content) > 15000:
+                return vr.content
+    return None
+
+
+def generate_wan_realistic_dance_clip(
+    init_image_path: Path,
+    prompt: str,
+    out_mp4: Path,
+    duration_sec: float = 4.0,
+    seed: int = 2026,
+    hf_token: Optional[str] = None,
+) -> tuple[Path, str]:
+    """
+    Generates a REAL photorealistic 3D-consistent human dance video clip (moving arms, hands, hips,
+    hair, smile, and clothing fabric folds on a 100% locked static camera) via free ZeroGPU Wan 2.2 / Wan 2.1 / LTX-Video!
+    """
+    headers = _gradio_headers(hf_token)
+    providers = [
+        ("Wan 2.2 14B AOTI Faster", lambda: _try_wan22_faster_space("https://zerogpu-aoti-wan2-2-fp8da-aoti-faster.hf.space", init_image_path, prompt, duration_sec, seed, headers, False)),
+        ("Wan 2.2 14B Preview", lambda: _try_wan22_faster_space("https://r3gm-wan2-2-fp8da-aoti-preview.hf.space", init_image_path, prompt, duration_sec, seed, headers, True)),
+        ("Wan 2.2 14B Preview-2", lambda: _try_wan22_faster_space("https://r3gm-wan2-2-fp8da-aoti-preview2.hf.space", init_image_path, prompt, duration_sec, seed, headers, True)),
+        ("Wan 2.1 Fast I2V", lambda: _try_wan21_fast_space(init_image_path, prompt, duration_sec, seed, headers)),
+        ("LTX-Video Distilled I2V", lambda: _try_ltx_distilled_space(init_image_path, prompt, duration_sec, seed, headers)),
+    ]
+    for name, fn in providers:
+        try:
+            vbytes = fn()
+            if vbytes:
+                out_mp4.write_bytes(vbytes)
+                return out_mp4, name
+        except Exception:
+            continue
+    raise RuntimeError("ZeroGPU_Dance_Quota_Reached")

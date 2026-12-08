@@ -2233,7 +2233,7 @@
     <div id="ws-creator" class="ws-pane">
       <div class="input-tabs" style="margin-bottom:14px;">
         <button type="button" class="tab-btn active" data-ctab="c-story">🎬 Tạo Phim Liền Mạch (Veo 3 / Muse / Kling)</button>
-        <button type="button" class="tab-btn" data-ctab="c-dance">💃 Nhân Vật Nữ Giống Thật Nhảy Theo Nhạc</button>
+        <button type="button" class="tab-btn" data-ctab="c-dance" style="border-color:rgba(244,63,94,0.55);color:#fecdd3;font-weight:700;">🛍️💃 Người Mẫu Giống Thật Nhảy Bán Quần Áo Theo Nhạc</button>
         <button type="button" class="tab-btn" data-ctab="c-mc">🎤 Nữ MC / KOL Thuyết Minh</button>
         <button type="button" class="tab-btn" data-ctab="c-form">🪄 Biểu Mẫu Tạo Prompt Đa Công Cụ</button>
         <button type="button" class="tab-btn" data-ctab="c-stitch">🔗 Nối Các Clip Có Sẵn</button>
@@ -2346,33 +2346,185 @@
         </div>
       </div>
 
-      <!-- 5B: Nhân Vật Nữ Nhảy Theo Nhạc -->
+      <!-- 5B: Người Mẫu Giống Thật Mặc Quần Áo Shop & Nhảy Theo Nhạc Chuẩn 7 Link TikTok -->
       <div class="ctab-pane card hidden" id="c-dance">
-        <h3>💃 Phòng Tạo Nhân Vật Nữ Giống Thật Nhảy Theo Nhạc (8 Mẫu Nữ • Nhạc Vinahouse / Link Nhạc • Đa Góc Máy)</h3>
-        <div class="grid-2-gap" style="margin-top:12px;">
-          <div class="form-group"><label class="field-label">1. Chọn mẫu Nhân vật nữ giống thật</label><select id="dancerPresetSelect"></select></div>
-          <div class="form-group"><label class="field-label">2. Động tác nhảy</label><select id="danceStyleSelect"></select></div>
-          <div class="form-group" style="grid-column:1/-1;"><label class="field-label">Hoặc tự mô tả ngoại hình nhân vật nữ bằng tiếng Việt</label><input type="text" id="customDancerInput" placeholder="VD: Cô gái 22 tuổi mặc đầm dạ hội lấp lánh nhảy sân khấu..." /></div>
-          <div class="form-group"><label class="field-label">3. Kho nhạc nhảy có sẵn (Vinahouse 136 BPM, EDM, K-Pop...)</label><select id="builtinBeatSelect"></select></div>
-          <div class="form-group"><label class="field-label">🔗 Hoặc dán Link Nhạc từ YouTube / TikTok / Bilibili</label><input type="text" id="danceMusicUrlInput" placeholder="https://..." /></div>
-          <div class="form-group"><label class="field-label">📂 Tải Ảnh Nhân Vật từ tệp máy (tuỳ chọn)</label><input type="file" id="dancerPhotoInput" accept="image/*" /></div>
-          <div class="form-group"><label class="field-label">🎵 Tải Tệp Nhạc MP3/WAV từ máy (tuỳ chọn)</label><input type="file" id="danceMusicInput" accept="audio/*" /></div>
-          <div class="form-group">
-            <label class="field-label">Chế độ AI & Góc máy MV</label>
-            <div class="clip-range-pair">
-              <select id="danceMotionModeSelect"><option value="multi_pose_ai" selected>Đa tư thế AI nhảy (Miễn phí)</option><option value="single_photo_groove">Giữ 1 ảnh gốc nhún nhảy</option><option value="veo3_dance">Veo 3 Dance API</option><option value="musepose_cloud">MusePose Cloud API</option></select>
-              <select id="danceCamCutSelect"><option value="multicam_mv" selected>Đảo Đa Góc Máy MV</option><option value="steady_full">Toàn thân cố định</option></select>
+        <div class="dl-hero-head">
+          <div>
+            <h3>🛍️💃 Phòng Tạo Người Mẫu AI Giống Thật 100% Mặc Quần Áo Shop &amp; Nhảy Theo Nhạc (Chuẩn 7 Phong Cách TikTok Bán Hàng)</h3>
+            <p class="field-hint">Tải ảnh bộ quần áo bạn đang bán (hoặc mô tả trang phục), AI sẽ <strong>mặc bộ đồ thật đó lên người mẫu Việt/Á Đông giống thật 100%</strong> trong phòng căn hộ / hành lang / studio và <strong>nhảy cử động tay, hông, tóc, độ rũ vải tự nhiên trên camera tĩnh 9:16</strong> theo bất kỳ bài nhạc TikTok nào!</p>
+          </div>
+        </div>
+
+        <!-- BƯỚC 0: 7 NÚT SAO CHÉP Y HỆT 7 VIDEO TIKTOK MẪU 1 CHẠM -->
+        <div class="subpanel" style="margin-top:10px;border-color:rgba(245,158,11,0.52);background:linear-gradient(135deg,rgba(245,158,11,0.12),rgba(244,63,94,0.10));">
+          <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:7px;">
+            <strong style="font-size:13px;color:#fde68a;">⚡ 1 Chạm Chọn Đúng 7 Mẫu Người Mẫu + Phòng + Điệu Nhảy Giống Y 7 Link TikTok Bạn Gửi:</strong>
+            <label class="check-item" style="font-size:12px;">
+              <input type="checkbox" id="useRefTiktokAudioCheck" checked />
+              <span style="color:#6ee7b7;font-weight:600;">🎵 Lấy luôn bài nhạc gốc từ link TikTok mẫu khi bấm chọn</span>
+            </label>
+          </div>
+          <div style="display:flex;gap:6px;flex-wrap:wrap;">
+            <button type="button" class="btn-ghost-sm tt-ref-dance-btn active" data-ttpreset="tt_shop_hallway_camisole" data-ttstyle="tiktok_shop_cute_sway" data-tturl="https://vt.tiktok.com/ZSsK3sArp/" style="border-color:#facc15;color:#fef08a;">🛍️ Mẫu #1 Em Xinh Shop (Hành lang ấm • Áo 2 dây)</button>
+            <button type="button" class="btn-ghost-sm tt-ref-dance-btn" data-ttpreset="tt_cardigan_bedroom" data-ttstyle="tiktok_bedroom_hand_bounce" data-tturl="https://vt.tiktok.com/ZSsK3quc8/" style="border-color:#f9a8d4;color:#fce7f3;">🎀 Mẫu #2 Thuỳ 60K Tim (Phòng gỗ • Áo trễ vai Cardigan)</button>
+            <button type="button" class="btn-ghost-sm tt-ref-dance-btn" data-ttpreset="tt_boutique_mirror_set" data-ttstyle="tiktok_shop_cute_sway" data-tturl="https://vt.tiktok.com/ZSsK3Vg3y/" style="border-color:#fdba74;color:#ffedd5;">🪞 Mẫu #3 Thu Hoài Shop (Phòng thử đồ • Set tiểu thư)</button>
+            <button type="button" class="btn-ghost-sm tt-ref-dance-btn" data-ttpreset="tt_glasses_polkadot" data-ttstyle="tiktok_shop_cute_sway" data-tturl="https://vt.tiktok.com/ZSsK3ufM2/" style="border-color:#93c5fd;color:#dbeafe;">👓 Mẫu #4 Linh Phối Đồ (Kính tròn nơ • Váy chấm bi)</button>
+            <button type="button" class="btn-ghost-sm tt-ref-dance-btn" data-ttpreset="tt_studio_slit_gown" data-ttstyle="tiktok_sensual_remix_full" data-tturl="https://vt.tiktok.com/ZSsK3GxrK/" style="border-color:#c4b5fd;color:#ede9fe;">✨ Mẫu #5 Lala Lan 164K Tim (Toàn thân Đầm xẻ tà Studio Neon)</button>
+            <button type="button" class="btn-ghost-sm tt-ref-dance-btn" data-ttpreset="tt_peplum_set_corridor" data-ttstyle="tiktok_shop_cute_sway" data-tturl="https://vt.tiktok.com/ZSsK3U3TY/" style="border-color:#fde047;color:#fef9c3;">🌸 Mẫu #6 Mẫn Nhi Shop (Tóc búi • Set tay bồng chấm bi)</button>
+            <button type="button" class="btn-ghost-sm tt-ref-dance-btn" data-ttpreset="tt_dorm_black_bodycon" data-ttstyle="tiktok_bedroom_hand_bounce" data-tturl="https://vt.tiktok.com/ZSsK3bjxq/" style="border-color:#cbd5e1;color:#f8fafc;">🖤 Mẫu #7 Hanaa 142K Tim (Phòng ngủ • Đầm đen Bodycon)</button>
+            <button type="button" class="btn-ghost-sm tt-ref-dance-btn" data-ttpreset="tt_male_streetwear_shop" data-ttstyle="tiktok_fashion_fit_check" data-tturl="" style="border-color:#34d399;color:#a7f3d0;">👕 Mẫu Nam Bán Đồ Nam</button>
+          </div>
+        </div>
+
+        <!-- BƯỚC 1: MẶC QUẦN ÁO THẬT CỦA SHOP BẠN LÊN NGƯỜI MẪU (VIRTUAL TRY-ON BÁN HÀNG) -->
+        <div class="subpanel" style="margin-top:10px;border-color:rgba(244,63,94,0.50);background:linear-gradient(180deg,rgba(244,63,94,0.10),rgba(15,23,42,0.68));">
+          <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:8px;">
+            <strong style="font-size:13.5px;color:#fda4af;">👗 Bước 1 — Quần Áo Cần Bán: Tải Ảnh Sản Phẩm Thật Của Shop Lên Mặc Cho Mẫu (Hoặc Mô Tả Bộ Đồ)</strong>
+            <span style="font-size:11.5px;color:#cbd5e1;">💡 Chụp áo/váy treo móc, trải sàn hoặc ảnh sản phẩm Shopee/TikTok Shop đều mặc lên người mẫu chuẩn 100%!</span>
+          </div>
+          <div class="quick-row-3" style="gap:10px;">
+            <div class="form-group">
+              <label class="field-label">🛍️ Tải Ảnh Quần Áo Cần Bán (Áo / Váy / Đầm / Set bộ)</label>
+              <div style="display:flex;gap:6px;align-items:center;">
+                <input type="file" id="garmentPhotoInput" accept="image/*" style="flex:1;" />
+                <button type="button" class="btn-ghost-sm hidden" id="clearGarmentBtn" title="Bỏ ảnh quần áo">✖</button>
+              </div>
+              <div id="garmentThumbRow" class="hidden" style="display:flex;align-items:center;gap:8px;margin-top:5px;">
+                <img id="garmentThumbImg" src="" alt="Garment" style="width:40px;height:48px;object-fit:cover;border-radius:6px;border:1px solid rgba(250,204,21,0.6);" />
+                <span id="garmentThumbLbl" class="small-note" style="color:#6ee7b7;font-weight:600;"></span>
+              </div>
+            </div>
+            <div class="form-group">
+              <label class="field-label">👚 Phân loại Trang phục để AI mặc chuẩn form</label>
+              <select id="garmentCategorySelect">
+                <option value="upper_body">👚 Áo lẻ (Áo 2 dây / Croptop / Cardigan / Sơ mi / Áo thun)</option>
+                <option value="dresses" selected>👗 Váy đầm liền / Đầm Bodycon / Set bộ 2 món nguyên cây</option>
+                <option value="lower_body">👖 Quần / Chân váy lẻ (Chân váy ngắn / Quần short / Quần suông)</option>
+              </select>
+            </div>
+            <div class="form-group">
+              <label class="field-label">✍️ Mô tả thêm về Bộ Quần Áo (hoặc gõ vào đây nếu không tải ảnh)</label>
+              <input type="text" id="danceOutfitPromptInput" placeholder="VD: Áo trễ vai len kem + chân váy trắng (hoặc Đầm đen 2 dây ôm body)..." />
             </div>
           </div>
-          <div class="form-group">
-            <label class="field-label">Hiệu ứng sân khấu & Thời lượng (<span id="danceDurLabel">14s</span>)</label>
-            <div class="clip-range-pair">
-              <select id="stageParticlesSelect"><option value="sparkles">Hạt lấp lánh</option><option value="sakura">Hoa anh đào</option><option value="lasers">Tia Laser</option></select>
-              <input type="range" id="danceDurRange" min="8" max="35" value="14" />
+
+          <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-top:8px;">
+            <span class="small-note" style="color:#fde68a;">✨ Mẹo sản xuất hàng loạt: Bấm <b>Xem Thử Mẫu Mặc Đồ Trước</b> 1 lần để khóa cứng người mẫu mặc bộ đồ này, sau đó đổi 5–10 bài nhạc khác nhau xuất hàng loạt cực nhanh!</span>
+            <div style="display:flex;gap:8px;flex-wrap:wrap;">
+              <button type="button" class="btn-probe" id="previewTryOnBtn" style="border-color:#fb7185;color:#fecdd3;padding:7px 13px;font-size:12.5px;">👗 Mặc Thử Đồ Lên Mẫu &amp; Xem Ảnh Trước (~15s)</button>
+              <button type="button" class="btn-ghost-sm hidden" id="clearPrecomputedModelBtn" style="color:#fca5a5;">🔄 Bỏ khóa ảnh mẫu này (Tạo mẫu mới)</button>
+            </div>
+          </div>
+
+          <div id="tryOnPreviewBox" class="hidden" style="margin-top:10px;padding:10px 12px;border-radius:10px;background:rgba(15,23,42,0.90);border:1px solid rgba(52,211,153,0.55);display:flex;gap:14px;align-items:center;flex-wrap:wrap;">
+            <img id="tryOnPreviewImg" src="" alt="Dressed Model Preview" style="width:128px;height:224px;object-fit:cover;border-radius:9px;border:2px solid #34d399;box-shadow:0 6px 18px rgba(0,0,0,0.5);" />
+            <div style="flex:1;min-width:220px;">
+              <div id="tryOnPreviewBadge" style="font-size:13px;font-weight:800;color:#6ee7b7;margin-bottom:5px;">✅ Người mẫu đã mặc chuẩn bộ đồ của bạn!</div>
+              <p class="small-note" style="color:#e2e8f0;line-height:1.5;margin:0;">Ảnh người mẫu này đã được lưu vào Kho Tệp &amp; khóa sẵn làm khung gốc. Bây giờ bạn chọn bất kỳ bài nhạc nào ở Bước 3 rồi bấm <strong>💃 Tạo Video Người Mẫu Nhảy Bán Hàng</strong> bên dưới là người mẫu này sẽ nhảy ngay!</p>
             </div>
           </div>
         </div>
-        <button type="button" class="btn-primary" id="createDanceBtn">💃 Tạo MV Nhân Vật Nữ Nhảy Bắt Nhịp Nhạc & Lưu Tệp</button>
+
+        <!-- BƯỚC 2 & 3: NGƯỜI MẪU, BỐI CẢNH PHÒNG, ĐỘNG TÁC NHẢY & BÀI NHẠC BẤT KỲ -->
+        <div class="grid-2-gap" style="margin-top:12px;">
+          <div class="form-group">
+            <label class="field-label">2. Chọn Mẫu Người Mẫu &amp; Bối Cảnh Phòng / Studio</label>
+            <select id="dancerPresetSelect"></select>
+          </div>
+          <div class="form-group">
+            <label class="field-label">3. Kiểu Vũ Đạo Nhảy Bán Quần Áo (Giữ Rõ Form Đồ)</label>
+            <select id="danceStyleSelect"></select>
+          </div>
+          <div class="form-group">
+            <label class="field-label">📐 Khung Quay Người Mẫu (Chuẩn TikTok Bán Quần Áo)</label>
+            <select id="danceFramingSelect">
+              <option value="auto_preset" selected>✨ Tự động theo Mẫu đã chọn (3/4 từ đùi lên hoặc Toàn thân)</option>
+              <option value="three_quarter_thigh">📱 Khung 3/4 Từ Đùi Lên — Chuẩn 6/7 Video Mẫu (Khoe rõ áo/váy, 0% lỗi chân)</option>
+              <option value="full_body_shoes">👠 Toàn Thân Từ Đầu Đến Giày Cao Gót — Chuẩn Đầm Dài / Quần Dài (Link #5)</option>
+            </select>
+          </div>
+          <div class="form-group">
+            <label class="field-label">📂 Hoặc tải Ảnh Khuôn Mặt / Người Mẫu Có Sẵn Của Shop (tuỳ chọn)</label>
+            <input type="file" id="dancerPhotoInput" accept="image/*" />
+          </div>
+          <div class="form-group" style="grid-column:1/-1;">
+            <label class="field-label">✍️ Tuỳ biến thêm ngoại hình người mẫu hoặc bối cảnh phòng bằng Tiếng Việt (bỏ trống để giữ chuẩn theo Mẫu trên)</label>
+            <input type="text" id="customDancerInput" placeholder="VD: Cô gái Việt 21 tuổi da trắng tóc dài uốn sóng đứng trong phòng ngủ ấm cúng có tủ quần áo..." />
+          </div>
+
+          <!-- CHỌN BÀI NHẠC NHẢY BẤT KỲ -->
+          <div class="form-group">
+            <label class="field-label">🔗 4. Dán Link TikTok / YouTube Bất Kỳ Để Nhảy Theo Đúng Bài Nhạc Đó!</label>
+            <input type="text" id="danceMusicUrlInput" value="https://vt.tiktok.com/ZSsK3sArp/" placeholder="Dán link TikTok (https://vt.tiktok.com/...) hoặc YouTube bất kỳ vào đây..." />
+          </div>
+          <div class="form-group">
+            <label class="field-label">🎵 Hoặc tải File Nhạc MP3/WAV từ máy (ưu tiên cao nhất nếu chọn file)</label>
+            <input type="file" id="danceMusicInput" accept="audio/*" />
+          </div>
+          <div class="form-group">
+            <label class="field-label">🎹 Kho Nhạc Nhảy Không Bản Quyền (Dùng khi bỏ trống ô Link Nhạc — An toàn gắn Giỏ hàng TikTok Shop!)</label>
+            <select id="builtinBeatSelect"></select>
+          </div>
+          <div class="form-group">
+            <label class="field-label">🏷️ Nhãn Mã Sản Phẩm / Tên Shop góc nhỏ (Bỏ trống = Khung sạch 100% như 7 video mẫu)</label>
+            <input type="text" id="shopTagTextInput" placeholder="Bỏ trống để gắn giỏ hàng sạch đẹp, hoặc gõ VD: Mã V02 • Sẵn trong giỏ hàng" />
+          </div>
+
+          <div class="form-group">
+            <label class="field-label">🧠 Động Cơ AI Tạo Chuyển Động Nhảy &amp; Góc Camera</label>
+            <div class="clip-range-pair">
+              <select id="danceMotionModeSelect">
+                <option value="wan22_realistic_dance" selected>🔥 Wan 2.2 AI Người Thật Nhảy Cử Động Tay • Hông • Tóc &amp; Vải (Miễn phí — Giống Y Mẫu!)</option>
+                <option value="kling_fal_cloud">💎 Kling AI 1.6 Pro Cloud (Fal.ai Key — Sản xuất hàng loạt)</option>
+                <option value="veo3_dance">🎬 Google Veo 3 Dance API (Gemini Key)</option>
+                <option value="musepose_cloud">🎭 MusePose / Wan Cloud (Theo Video Vũ Đạo Mẫu)</option>
+                <option value="multi_pose_ai">⚡ Đa Tư Thế Nhanh Khóa Nền Tĩnh</option>
+                <option value="single_photo_groove">🖼️ Nhún Nhịp Nhẹ Từ 1 Ảnh</option>
+              </select>
+              <select id="danceCamCutSelect">
+                <option value="locked_tiktok_static" selected>📱 Camera Tĩnh Khóa Cứng 1 Góc (Chuẩn 7 Link Mẫu)</option>
+                <option value="steady_full">🎥 Toàn thân cố định</option>
+                <option value="multicam_mv">🎬 Đảo Đa Góc Máy MV</option>
+              </select>
+            </div>
+          </div>
+          <div class="form-group">
+            <label class="field-label">✨ Chế Độ Hình Thật &amp; Độ Dài Video (<strong id="danceDurLabel">10s</strong> — Chuẩn 8–15s TikTok Shop)</label>
+            <div class="clip-range-pair">
+              <select id="stageParticlesSelect">
+                <option value="none" selected>🚫 Không hiệu ứng màu mè (Giữ thật 100% như quay iPhone)</option>
+                <option value="sparkles">✨ Hạt lấp lánh sân khấu</option>
+                <option value="sakura">🌸 Hoa anh đào</option>
+                <option value="lasers">⚡ Tia Laser Club</option>
+              </select>
+              <input type="range" id="danceDurRange" min="6" max="35" value="10" />
+            </div>
+          </div>
+        </div>
+
+        <details class="advanced-panel" style="margin-top:10px;border-color:rgba(56,189,248,0.4);">
+          <summary style="color:#7dd3fc;font-weight:700;">🚀 Tăng x10 Lượt Tạo Video Nhảy GPU Miễn Phí Mỗi Ngày (HuggingFace Token Miễn Phí / Kling Fal Key — Tuỳ chọn)</summary>
+          <div class="grid-2-gap" style="margin-top:8px;">
+            <div class="form-group">
+              <label class="field-label">🔑 HuggingFace Token Miễn Phí (<code>hf_...</code> — Mở x10 hạn mức Wan 2.2 &amp; Mặc Thử Đồ miễn phí)</label>
+              <div style="display:flex;gap:6px;">
+                <input type="password" id="danceHfTokenInput" placeholder="Dán mã hf_... miễn phí vào đây (không bắt buộc)..." style="flex:1;" />
+                <button type="button" class="btn-ghost-sm" id="openHfTokenPageBtn" title="Mở trang lấy mã Token miễn phí trong 5 giây của HuggingFace">🌐 Lấy mã Free</button>
+              </div>
+            </div>
+            <div class="form-group">
+              <label class="field-label">💎 Fal.ai API Key (Chỉ cần khi chọn chế độ Kling AI 1.6 Pro Cloud)</label>
+              <div style="display:flex;gap:6px;">
+                <input type="password" id="danceFalKeyInput" placeholder="Key Fal.ai (tuỳ chọn)..." style="flex:1;" />
+                <button type="button" class="btn-probe" id="saveDanceGpuTokenBtn" style="white-space:nowrap;">💾 Lưu Token</button>
+              </div>
+            </div>
+          </div>
+        </details>
+
+        <button type="button" class="btn-primary" id="createDanceBtn" style="margin-top:12px;background:linear-gradient(135deg,#e11d48,#f59e0b);font-size:14px;">
+          🛍️💃 Tạo Video Người Mẫu Giống Thật Mặc Đồ Shop &amp; Nhảy Theo Nhạc (Full HD 9:16 • 30fps)
+        </button>
       </div>
 
       <!-- 5C: Nữ MC Nói Chuyện -->
@@ -2445,9 +2597,11 @@
         <div class="progress-bar-track"><div class="progress-bar-fill" id="aiJobFill" style="width:0%"></div></div>
         <div id="aiCompletedArea" class="hidden" style="margin-top:14px;">
           <video id="aiResVideo" controls playsinline style="width:100%;max-height:480px;border-radius:12px;background:#000;"></video>
-          <div class="download-actions">
+          <div class="download-actions" style="flex-wrap:wrap;">
             <a class="btn-download-main" id="aiDlMp4" href="#" download>⬇️ Tải Video (.MP4)</a>
             <button type="button" class="btn-probe" id="aiSaveMacBtn">💾 Lưu Về Downloads Máy Mac</button>
+            <button type="button" class="btn-send-tr hidden" id="aiDanceAnotherSongBtn">🎵 Đổi Nhạc Khác &amp; Nhảy Tiếp Bộ Đồ Này</button>
+            <button type="button" class="btn-send-tr" id="aiSendToEditorBtn">✂️ Gắn Thêm Logo / Khung Bán Hàng</button>
             <a class="btn-download-sub hidden" id="aiDlThumb" href="#" download>🖼️ Tải Ảnh Bìa Thumbnail</a>
             <button type="button" class="btn-ghost" id="aiRevealBtn">📂 Mở Tệp Trong Finder</button>
           </div>
@@ -2997,6 +3151,6 @@
     </div>
   </div>
 
-  <script src="/app.js?v=9.1"></script>
+  <script src="/app.js?v=9.2"></script>
 </body>
 </html>

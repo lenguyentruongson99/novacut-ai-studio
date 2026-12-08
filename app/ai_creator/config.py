@@ -89,8 +89,193 @@ STORY_PRESETS = [
 
 DANCER_PRESETS = [
     {
+        "id": "tt_shop_hallway_camisole",
+        "name": "🛍️ Mẫu #1 Em Xinh Shop: Nữ Việt Trẻ Hành Lang Căn Hộ Đèn Ấm — Áo Hai Dây Vàng Kem & Short Trắng (Khung 3/4 Giống Thật 100%)",
+        "framing": "three_quarter_thigh",
+        "ref_tiktok_url": "https://vt.tiktok.com/ZSsK3sArp/",
+        "base_person_prompt": (
+            "RAW candid smartphone vertical 9:16 3/4 thigh-up photograph of a gorgeous 21-year-old Vietnamese young woman, "
+            "natural fair porcelain skin texture with subtle pores, soft rosy Douyin makeup, glossy long dark brown wavy hair, "
+            "warm charming smile looking straight at camera"
+        ),
+        "default_outfit_prompt": "wearing a cute pale butter-yellow bubble-hem camisole top and crisp white high-waist shorts",
+        "room_prompt": (
+            "standing in a lived-in warm beige Vietnamese apartment hallway with recessed ceiling downlights, dark baseboard, "
+            "wooden door and clean tiled floor, natural warm indoor lighting, iPhone 15 Pro main camera, ultra-photorealistic"
+        ),
+        "identity_prompt": (
+            "RAW candid smartphone vertical 9:16 3/4 thigh-up photograph of a gorgeous 21-year-old Vietnamese young woman, "
+            "natural fair porcelain skin texture with subtle pores, soft rosy Douyin makeup, glossy long dark brown wavy hair, "
+            "warm charming smile looking straight at camera, wearing a cute pale butter-yellow bubble-hem camisole top and crisp white high-waist shorts, "
+            "standing in a lived-in warm beige Vietnamese apartment hallway with recessed ceiling downlights, dark baseboard, "
+            "wooden door and clean tiled floor, natural warm indoor lighting, iPhone 15 Pro main camera, ultra-photorealistic"
+        ),
+    },
+    {
+        "id": "tt_cardigan_bedroom",
+        "name": "🎀 Mẫu #2 Thuỳ 60K Tim: Nàng Thơ Áo Trễ Vai Cardigan Kem & Chân Váy Ngắn — Phòng Căn Hộ Tủ Gỗ Ấm (Khung 3/4)",
+        "framing": "three_quarter_thigh",
+        "ref_tiktok_url": "https://vt.tiktok.com/ZSsK3quc8/",
+        "base_person_prompt": (
+            "RAW candid smartphone vertical 9:16 3/4 thigh-up photograph of a beautiful 22-year-old Vietnamese young woman, "
+            "long dark wavy hair flowing over shoulders, soft gentle smiling gaze, natural fair skin texture"
+        ),
+        "default_outfit_prompt": (
+            "wearing a white spaghetti-strap crop top, matching white mini skirt, and a soft cream knit cardigan worn draped off-shoulder"
+        ),
+        "room_prompt": (
+            "inside a cozy domestic Vietnamese apartment room with warm wood cabinets and soft natural indoor lighting, "
+            "iPhone 15 Pro camera, ultra-photorealistic UGC fashion look"
+        ),
+        "identity_prompt": (
+            "RAW candid smartphone vertical 9:16 3/4 thigh-up photograph of a beautiful 22-year-old Vietnamese young woman, "
+            "long dark wavy hair flowing over shoulders, soft gentle smiling gaze, natural fair skin texture, "
+            "wearing a white spaghetti-strap crop top, matching white mini skirt, and a soft cream knit cardigan worn draped off-shoulder, "
+            "inside a cozy domestic Vietnamese apartment room with warm wood cabinets and soft natural indoor lighting, "
+            "iPhone 15 Pro camera, ultra-photorealistic UGC fashion look"
+        ),
+    },
+    {
+        "id": "tt_boutique_mirror_set",
+        "name": "🪞 Mẫu #3 Thu Hoài Shop: Nữ Chủ Shop Xinh Xắn Phòng Thử Đồ Gương & Kệ Treo Đồ — Set Bộ Tiểu Thư (Khung 3/4)",
+        "framing": "three_quarter_thigh",
+        "ref_tiktok_url": "https://vt.tiktok.com/ZSsK3Vg3y/",
+        "base_person_prompt": (
+            "RAW candid smartphone vertical 9:16 3/4 thigh-up photograph of a sweet 22-year-old Vietnamese female clothing shop owner, "
+            "radiant friendly smile, silky dark hair, natural realistic skin texture and light glossy lips"
+        ),
+        "default_outfit_prompt": "wearing a chic pastel pink tweed cropped vest top and matching high-waist pleated mini skort set",
+        "room_prompt": (
+            "standing in a tidy home fashion boutique room with a clothing rack of pastel dresses and warm soft ceiling light, "
+            "iPhone 15 Pro vertical video look, ultra-photorealistic"
+        ),
+        "identity_prompt": (
+            "RAW candid smartphone vertical 9:16 3/4 thigh-up photograph of a sweet 22-year-old Vietnamese female clothing shop owner, "
+            "radiant friendly smile, silky dark hair, natural realistic skin texture and light glossy lips, "
+            "wearing a chic pastel pink tweed cropped vest top and matching high-waist pleated mini skort set, "
+            "standing in a tidy home fashion boutique room with a clothing rack of pastel dresses and warm soft ceiling light, "
+            "iPhone 15 Pro vertical video look, ultra-photorealistic"
+        ),
+    },
+    {
+        "id": "tt_glasses_polkadot",
+        "name": "👓 Mẫu #4 Linh Phối Đồ: Nữ Cute Đeo Kính Tròn Tóc Buộc Nơ — Áo Cúp Ngực Nơ Trắng & Váy Chấm Bi Đen (Khung 3/4)",
+        "framing": "three_quarter_thigh",
+        "ref_tiktok_url": "https://vt.tiktok.com/ZSsK3ufM2/",
+        "base_person_prompt": (
+            "RAW candid smartphone vertical 9:16 3/4 thigh-up photograph of an adorable 21-year-old Vietnamese young woman "
+            "wearing thin round eyeglasses and a cute side scrunchie ponytail, playful cheerful smile, natural skin pores"
+        ),
+        "default_outfit_prompt": "wearing a crisp white strapless bow-front lace-trim top paired with a black white-polka-dot flared mini skirt",
+        "room_prompt": (
+            "standing in a clean minimalist bedroom with a modern white wardrobe closet and crisp natural indoor lighting, "
+            "iPhone 15 Pro vertical photo, ultra-photorealistic"
+        ),
+        "identity_prompt": (
+            "RAW candid smartphone vertical 9:16 3/4 thigh-up photograph of an adorable 21-year-old Vietnamese young woman "
+            "wearing thin round eyeglasses and a cute side scrunchie ponytail, playful cheerful smile, natural skin pores, "
+            "wearing a crisp white strapless bow-front lace-trim top paired with a black white-polka-dot flared mini skirt, "
+            "standing in a clean minimalist bedroom with a modern white wardrobe closet and crisp natural indoor lighting, "
+            "iPhone 15 Pro vertical photo, ultra-photorealistic"
+        ),
+    },
+    {
+        "id": "tt_studio_slit_gown",
+        "name": "✨ Mẫu #5 Lala Lan 164K Tim: Toàn Thân Đầm Dạ Hội Xẻ Tà & Giày Cao Gót — Studio Tối Đèn Neon Sang Chảnh (Full-Body)",
+        "framing": "full_body_shoes",
+        "ref_tiktok_url": "https://vt.tiktok.com/ZSsK3GxrK/",
+        "base_person_prompt": (
+            "RAW full-body head-to-toe vertical 9:16 photograph of a glamorous 23-year-old Vietnamese female model, "
+            "long dark wavy hair, fair luminous realistic skin, captivating graceful expression, entire body from head to high heels visible"
+        ),
+        "default_outfit_prompt": (
+            "wearing an ivory cream form-fitting spaghetti-strap maxi evening gown with a high front-thigh slit and beige pointed-toe stiletto heels"
+        ),
+        "room_prompt": (
+            "standing on a clean dark studio floor in front of a dark grey-brown mottled photography studio backdrop "
+            "with a soft warm glowing cursive LED neon sign on the upper-left wall, studio softbox key light and warm rim light, 8k DSLR photorealistic"
+        ),
+        "identity_prompt": (
+            "RAW full-body head-to-toe vertical 9:16 photograph of a glamorous 23-year-old Vietnamese female model, "
+            "long dark wavy hair, fair luminous realistic skin, captivating graceful expression, entire body from head to high heels visible, "
+            "wearing an ivory cream form-fitting spaghetti-strap maxi evening gown with a high front-thigh slit and beige pointed-toe stiletto heels, "
+            "standing on a clean dark studio floor in front of a dark grey-brown mottled photography studio backdrop "
+            "with a soft warm glowing cursive LED neon sign on the upper-left wall, studio softbox key light and warm rim light, 8k DSLR photorealistic"
+        ),
+    },
+    {
+        "id": "tt_peplum_set_corridor",
+        "name": "🌸 Mẫu #6 Mẫn Nhi Shop: Tiểu Thư Tóc Búi Dây Chuyền Cỏ 4 Lá — Set Áo Tay Bồng Chấm Bi Vàng Kem (Khung 3/4)",
+        "framing": "three_quarter_thigh",
+        "ref_tiktok_url": "https://vt.tiktok.com/ZSsK3U3TY/",
+        "base_person_prompt": (
+            "RAW candid smartphone vertical 9:16 3/4 thigh-up photograph of a pretty 21-year-old Vietnamese young woman "
+            "with a soft messy updo hairstyle and face-framing strands, delicate clover pendant necklace, rosy-cheek Douyin makeup, cheerful smile"
+        ),
+        "default_outfit_prompt": (
+            "wearing a cream butter-yellow mini-polka-dot two-piece set consisting of a puff-sleeve lace-trimmed peplum blouse with front ribbon tie and matching scalloped-hem mini skirt"
+        ),
+        "room_prompt": (
+            "standing in a warm beige apartment hallway with recessed ceiling downlights, dark baseboard, tiled floor and brown wooden door, "
+            "iPhone 15 Pro natural indoor lighting, ultra-photorealistic"
+        ),
+        "identity_prompt": (
+            "RAW candid smartphone vertical 9:16 3/4 thigh-up photograph of a pretty 21-year-old Vietnamese young woman "
+            "with a soft messy updo hairstyle and face-framing strands, delicate clover pendant necklace, rosy-cheek Douyin makeup, cheerful smile, "
+            "wearing a cream butter-yellow mini-polka-dot two-piece set consisting of a puff-sleeve lace-trimmed peplum blouse with front ribbon tie and matching scalloped-hem mini skirt, "
+            "standing in a warm beige apartment hallway with recessed ceiling downlights, dark baseboard, tiled floor and brown wooden door, "
+            "iPhone 15 Pro natural indoor lighting, ultra-photorealistic"
+        ),
+    },
+    {
+        "id": "tt_dorm_black_bodycon",
+        "name": "🖤 Mẫu #7 Hanaa 142K Tim: Nữ Da Trắng Đầm Bodycon Đen Hai Dây — Phòng Ngủ Tủ Đồ Đời Thường (Khung 3/4)",
+        "framing": "three_quarter_thigh",
+        "ref_tiktok_url": "https://vt.tiktok.com/ZSsK3bjxq/",
+        "base_person_prompt": (
+            "RAW candid smartphone vertical 9:16 3/4 upper-thigh-up photograph of a stunning 21-year-old East Asian Vietnamese young woman, "
+            "pale porcelain realistic skin, low ponytail hairstyle with soft parted front bangs, glossy lips and subtle blush, gentle dreamy expression"
+        ),
+        "default_outfit_prompt": "wearing a sleek fitted black double-spaghetti-strap bodycon mini dress",
+        "room_prompt": (
+            "inside a cozy dimly lit bedroom with a tall beige wardrobe cabinet on the left and a black metal garment rack with folded clothes on the right, "
+            "soft ambient indoor smartphone lighting, iPhone 15 Pro candid look, ultra-photorealistic"
+        ),
+        "identity_prompt": (
+            "RAW candid smartphone vertical 9:16 3/4 upper-thigh-up photograph of a stunning 21-year-old East Asian Vietnamese young woman, "
+            "pale porcelain realistic skin, low ponytail hairstyle with soft parted front bangs, glossy lips and subtle blush, gentle dreamy expression, "
+            "wearing a sleek fitted black double-spaghetti-strap bodycon mini dress, "
+            "inside a cozy dimly lit bedroom with a tall beige wardrobe cabinet on the left and a black metal garment rack with folded clothes on the right, "
+            "soft ambient indoor smartphone lighting, iPhone 15 Pro candid look, ultra-photorealistic"
+        ),
+    },
+    {
+        "id": "tt_male_streetwear_shop",
+        "name": "👕 Mẫu Nam Trẻ Bán Đồ Nam (Áo Polo / Sơ Mi / Streetwear) — Phòng Căn Hộ Hiện Đại (Khung 3/4)",
+        "framing": "three_quarter_thigh",
+        "ref_tiktok_url": "",
+        "base_person_prompt": (
+            "RAW candid smartphone vertical 9:16 3/4 thigh-up photograph of a handsome 23-year-old Vietnamese young man, "
+            "clean trendy Korean-Viet hairstyle, friendly confident smile, natural realistic skin texture"
+        ),
+        "default_outfit_prompt": "wearing a crisp cream oversized knit polo shirt and tailored black casual trousers",
+        "room_prompt": (
+            "standing in a clean modern minimalist apartment room with warm wood wardrobe and natural daylight, "
+            "iPhone 15 Pro camera, ultra-photorealistic"
+        ),
+        "identity_prompt": (
+            "RAW candid smartphone vertical 9:16 3/4 thigh-up photograph of a handsome 23-year-old Vietnamese young man, "
+            "clean trendy Korean-Viet hairstyle, friendly confident smile, natural realistic skin texture, "
+            "wearing a crisp cream oversized knit polo shirt and tailored black casual trousers, "
+            "standing in a clean modern minimalist apartment room with warm wood wardrobe and natural daylight, "
+            "iPhone 15 Pro camera, ultra-photorealistic"
+        ),
+    },
+    {
         "id": "kpop_street",
-        "name": "💃 Nữ Idol K-Pop Streetwear (Giống thật 100% - Studio Neon)",
+        "name": "💃 Nữ Idol K-Pop Streetwear (Studio Đèn Neon)",
+        "framing": "full_body_shoes",
+        "ref_tiktok_url": "",
         "identity_prompt": (
             "Photorealistic RAW full-body photograph of a gorgeous 22-year-old East Asian female K-pop dancer, "
             "natural realistic skin texture, expressive almond eyes, glossy long dark brown wavy hair, "
@@ -102,72 +287,13 @@ DANCER_PRESETS = [
     {
         "id": "viet_aodai_modern",
         "name": "🌸 Thiếu nữ Việt Áo Dài Cách Tân Hiện Đại (Duyên dáng & Tươi trẻ)",
+        "framing": "full_body_shoes",
+        "ref_tiktok_url": "",
         "identity_prompt": (
             "Photorealistic RAW full-body photograph of a graceful 22-year-old Vietnamese young woman, "
             "sweet radiant smile, silky long black hair, natural porcelain skin texture, "
             "wearing a stylish pastel lotus-pink modern silk Ao Dai cach tan with flowing white silk pants, "
             "in an artistic lantern-lit garden pavilion with warm golden bokeh, 50mm f/1.8 DSLR, 8k realistic photo"
-        ),
-    },
-    {
-        "id": "elegant_modern",
-        "name": "✨ Mỹ nhân Thanh lịch Váy trắng Dự tiệc (Sang trọng)",
-        "identity_prompt": (
-            "Photorealistic RAW full-body photograph of a stunning 23-year-old Vietnamese young woman, "
-            "radiant natural smile, silky straight black hair, realistic skin pores and soft makeup, "
-            "wearing an elegant flowing knee-length white satin dress and silver heels, "
-            "in a luxury modern penthouse lounge with warm golden bokeh city lights at night, "
-            "50mm f/1.8 lens, 8k ultra-realistic human portrait photography"
-        ),
-    },
-    {
-        "id": "red_gala_queen",
-        "name": "🔥 Nữ Hoàng Váy Đỏ Dạ Hội Quyến Rũ (Sân khấu Ánh Vàng)",
-        "identity_prompt": (
-            "Photorealistic RAW full-body photograph of a glamorous 24-year-old Asian female dancer, "
-            "captivating eyes, wavydark hair, realistic natural skin texture, "
-            "wearing a chic fitted crimson red cocktail dance dress and sparkling heels, "
-            "under warm golden spotlight in a luxury theater lounge, 8k DSLR photography"
-        ),
-    },
-    {
-        "id": "campus_youth",
-        "name": "🎀 Nữ Sinh Hàn Quốc Năng Động (Tươi sáng, Đáng yêu)",
-        "identity_prompt": (
-            "Photorealistic RAW full-body photograph of a cute energetic 20-year-old Korean female dancer, "
-            "bright cheerful smile, ponytail hair with soft bangs, realistic skin, "
-            "wearing preppy pastel blue cardigan crop top, pleated plaid tennis skirt and clean white sneakers, "
-            "in a sunlit modern dance practice room with mirror wall, 8k DSLR photography"
-        ),
-    },
-    {
-        "id": "cyber_club",
-        "name": "🎧 Nữ DJ / Dancer Cyberpunk Năng động (Sân khấu Laser)",
-        "identity_prompt": (
-            "Photorealistic RAW full-body photograph of a charismatic 22-year-old Asian female street dancer, "
-            "stylish silver-highlighted bob hair, confident smile, realistic human skin, "
-            "wearing futuristic metallic silver bomber vest, black sporty crop top and techwear pants, "
-            "on a vibrant futuristic concert stage with laser beams and volumetric lights, 8k DSLR photography"
-        ),
-    },
-    {
-        "id": "beach_sunset",
-        "name": "🌅 Cô gái Năng động Nhảy bên Bãi biển Hoàng hôn",
-        "identity_prompt": (
-            "Photorealistic RAW full-body photograph of a cheerful 21-year-old Asian woman dancer, "
-            "long ponytail hair blowing gently in sea breeze, warm natural sunlit skin, "
-            "wearing stylish pastel pink summer crop top and white denim shorts, "
-            "on a scenic tropical beach boardwalk at golden sunset with warm ocean glow, 8k DSLR photography"
-        ),
-    },
-    {
-        "id": "scifi_valkyrie",
-        "name": "🛡️ Nữ Chiến Binh Bạc Sci-Fi Tương Lai (Cá tính, Độc đáo)",
-        "identity_prompt": (
-            "Photorealistic RAW full-body photograph of a stunning 23-year-old Asian female heroine, "
-            "sharp expressive gaze, sleek high ponytail, realistic human skin, "
-            "wearing futuristic sleek white-and-silver cybernetic bodysuit armor with glowing cyan accents, "
-            "inside a high-tech holographic starship hall, 8k cinema DSLR photography"
         ),
     },
 ]
@@ -212,34 +338,111 @@ MC_AVATAR_PRESETS = [
 
 DANCE_STYLES = [
     {
+        "id": "tiktok_shop_cute_sway",
+        "name": "🛍️ Nhảy Bán Quần Áo TikTok Cute — Lắc Hông Nhẹ + Tay Chạm Má & Eo (Giữ Rõ Form Đồ — Chuẩn Link #1, #3, #4, #6)",
+        "wan_prompt_1": (
+            "The person performs a cute upbeat TikTok fashion dance in place facing the camera, rhythmic gentle hip sway left and right, "
+            "graceful hand gestures pointing near cheeks and resting on waist, cheerful natural smile and subtle playful lip-sync, "
+            "hair and clothing fabric folds bounce and sway realistically with body motion, 100% static locked-off tripod camera, steady room background."
+        ),
+        "wan_prompt_2": (
+            "Continuing the cute TikTok dance smoothly in place, shoulders bouncing lightly to the beat, one hand raised gracefully while hips sway in rhythm, "
+            "sweet eye contact and natural smile at camera, clothing silhouette stays front-facing and clearly visible, static locked-off camera."
+        ),
+        "poses": [
+            "standing center facing camera with a cheerful charming smile, one hand lightly on waist and one hand near cheek in a cute TikTok pose",
+            "swaying hips gently to the left in an upbeat TikTok fashion dance, hands making a playful gesture at chest level, fabric draping naturally",
+            "swaying hips to the right with a sweet wink and bright smile, one arm raised lightly in rhythm while keeping outfit front-facing",
+            "bouncing shoulders gently in rhythm with both hands framing a cute cheek pose, hair swaying softly",
+        ],
+    },
+    {
+        "id": "tiktok_bedroom_hand_bounce",
+        "name": "🖤 Nhảy Nhún Vai & Đưa Tay Nhịp Nhàng Trong Phòng — Thần Thái Cuốn Hút Tự Nhiên (Chuẩn Link #2, #7)",
+        "wan_prompt_1": (
+            "The young model performs a viral compact TikTok upper-body and hip bounce dance in place, raising relaxed hands to shoulder height "
+            "with rhythmic wrist and finger gestures, gentle torso sway and soft head tilt synced to the beat, alternating dreamy half-lidded and sweet smiling expressions, "
+            "realistic fabric movement, completely static locked-off vertical smartphone camera."
+        ),
+        "wan_prompt_2": (
+            "Seamless continuation of the rhythmic TikTok dance in place, gentle hip and shoulder groove, hands moving smoothly near collarbone and waist, "
+            "natural breathing and hair motion, soft warm gaze into the lens, static locked-off camera."
+        ),
+        "poses": [
+            "standing facing camera with a soft captivating expression, both palms raised delicately near shoulder height in a trendy TikTok dance bounce",
+            "tilting head slightly with gentle torso and hip sway, fingers making a soft rhythmic TikTok gesture, natural indoor look",
+            "smiling softly at camera while swaying shoulders in rhythm, hands posed gracefully near chest",
+            "performing a smooth compact hip groove in place with relaxed arms catching the beat",
+        ],
+    },
+    {
+        "id": "tiktok_sensual_remix_full",
+        "name": "✨ Nhảy Remix Quyến Rũ Toàn Thân — Dáng S-Curve & Vuốt Tóc Uyển Chuyển (Chuẩn Đầm Dài / Body Link #5)",
+        "wan_prompt_1": (
+            "The glamorous model performs a smooth slow sensual remix TikTok dance in place, fluid S-curve hip sway, "
+            "gracefully raising one arm overhead while the other hand glides along her waist, dress fabric and slit draping fluidly with her movement, "
+            "confident enchanting gaze at camera, 100% static locked-off studio camera."
+        ),
+        "wan_prompt_2": (
+            "Continuing the fluid elegant dance choreography in place, bringing hands delicately together near chin and collarbone while hips sway smoothly to the remix beat, "
+            "glossy hair shifting naturally, static locked-off studio camera."
+        ),
+        "poses": [
+            "standing in a graceful S-curve silhouette facing camera, one hand near collarbone, captivating gaze, full outfit clearly visible",
+            "performing a fluid sensual remix dance sway, one arm raised gracefully near hair while dress drapes smoothly",
+            "swaying hips softly to the music with hands posed delicately at waist, warm studio lighting",
+            "stepping lightly in place with poised posture and enchanting smile toward camera",
+        ],
+    },
+    {
+        "id": "tiktok_fashion_fit_check",
+        "name": "👗 Nhảy Khoe Form Đồ Bán Hàng (Nhún Nhạc Trước Mặt + Nghiêng Eo 35° Khoe Dáng Áo/Váy Chuẩn Shop)",
+        "wan_prompt_1": (
+            "The fashion model dances cheerfully to upbeat TikTok music while showcasing her outfit, gentle hip sway facing camera, "
+            "then pivoting slightly 35 degrees to show the flattering waist fit and fabric drape of the clothing, bright friendly smile, "
+            "natural hand movement smoothing the outfit hem playfully, static locked-off camera."
+        ),
+        "wan_prompt_2": (
+            "Turning smoothly back to face the camera while continuing the upbeat rhythmic TikTok dance bounce, cute hand wave and radiant smile, "
+            "fabric moving naturally with every beat, static locked-off camera."
+        ),
+        "poses": [
+            "standing facing camera showcasing the front fit of the outfit with a bright smile and cute TikTok hand pose",
+            "angled 35 degrees in a playful dance sway showing the flattering waist silhouette and fabric drape while smiling at camera",
+            "facing camera in a lively rhythmic hip bounce with hands near waist highlighting the outfit",
+        ],
+    },
+    {
         "id": "kpop_groove",
-        "name": "🎵 K-Pop Trend Choreography (Động tác Idol cuốn hút, đa tư thế)",
+        "name": "🎵 K-Pop Trend Choreography (Động tác Idol cuốn hút, năng động)",
+        "wan_prompt_1": (
+            "The dancer performs an energetic K-pop TikTok trend dance choreography in place, crisp rhythmic arm and hand point moves, "
+            "lively hip sway and joyful idol smile at camera, hair and outfit moving naturally, static locked-off camera."
+        ),
+        "wan_prompt_2": (
+            "Continuing the upbeat K-pop dance smoothly, cute cheek-heart hand gesture and bouncy shoulder groove to the beat, static locked-off camera."
+        ),
         "poses": [
             "standing center facing camera with a bright confident smile, one hand on hip and one hand making a stylish peace pose, full body from head to toe visible",
             "performing an energetic K-pop dance step, hips swaying left, right arm raised gracefully above head, smiling joyfully at camera, full body visible",
             "performing a trendy K-pop point choreography move, leaning slightly right, making a cute cheek-heart gesture with hands, dynamic lively posture, full body visible",
             "in mid-dance groove with knees slightly bent, arms extended stylishly to the sides catching the beat, hair flowing with motion, full body visible",
-            "performing a graceful dance turn looking back over shoulder toward camera with a radiant wink and smile, full body visible",
         ],
     },
     {
         "id": "hiphop_shuffle",
-        "name": "🔥 Vinahouse / Shuffle & Hip-Hop Sôi động (Bắt nhịp trống căng)",
+        "name": "🔥 Vinahouse / Remix Sôi Động (Nhún Nhịp Trống Căng)",
+        "wan_prompt_1": (
+            "The dancer performs an energetic upbeat Vinahouse remix TikTok dance, bouncy rhythm synced to punchy bass, "
+            "confident charismatic hand and shoulder choreography, hair tossing naturally, static locked-off camera."
+        ),
+        "wan_prompt_2": (
+            "Continuing the high-energy remix dance groove smoothly in place, dynamic arm gestures and radiant smile at camera, static locked-off camera."
+        ),
         "poses": [
             "standing in a cool street hip-hop stance facing camera, confident expression, arms posed stylishly, full body visible",
             "performing a dynamic Melbourne shuffle dance step, one foot kicking forward, arms pumping in rhythm, energetic joyful expression, full body visible",
             "dropping into a smooth club dance bounce groove, shoulders tilted, hands throwing a clean dance gesture, full body visible",
-            "sliding sideways in a crisp urban choreography move, hair tossing dynamically, bright charismatic smile, full body visible",
-        ],
-    },
-    {
-        "id": "graceful_wave",
-        "name": "🌸 Nhảy Mềm mại & Quyến rũ (Uyển chuyển theo giai điệu)",
-        "poses": [
-            "standing gracefully facing camera with soft enchanting smile, hands posed delicately near collarbone, full body visible",
-            "performing a fluid contemporary wave dance movement, silhouette curving elegantly, one arm sweeping upward, full body visible",
-            "stepping lightly in rhythm with outfit and hair swaying gently, warm captivating gaze at camera, full body visible",
-            "twirling softly with arms open gracefully, dreamy joyful expression, full body visible",
         ],
     },
 ]

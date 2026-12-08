@@ -65,21 +65,34 @@ class StoryVideoRequest(BaseModel):
 
 
 class DanceGenerateRequest(BaseModel):
-    title: str = "AI Female Dancer MV"
-    preset_id: str = "kpop_street"
+    title: str = "Người Mẫu AI Nhảy Bán Quần Áo"
+    preset_id: str = "tt_shop_hallway_camisole"
     custom_character_prompt: str = ""
-    dance_style_id: str = "kpop_groove"
-    motion_mode: Literal["multi_pose_ai", "single_photo_groove", "veo3_dance", "musepose_cloud"] = "multi_pose_ai"
-    camera_cut_mode: Literal["multicam_mv", "steady_full"] = "multicam_mv"
-    stage_particles: Literal["sparkles", "sakura", "lasers", "none"] = "sparkles"
+    outfit_prompt: str = ""  # Optional text description of the clothing being sold
+    garment_category: Literal["upper_body", "dresses", "lower_body"] = "dresses"
+    precomputed_model_path: str = ""  # Reuse already-dressed Virtual Try-On model across multiple songs!
+    dance_style_id: str = "tiktok_shop_cute_sway"
+    motion_mode: Literal[
+        "wan22_realistic_dance",
+        "kling_fal_cloud",
+        "multi_pose_ai",
+        "single_photo_groove",
+        "veo3_dance",
+        "musepose_cloud",
+    ] = "wan22_realistic_dance"
+    camera_cut_mode: Literal["locked_tiktok_static", "multicam_mv", "steady_full"] = "locked_tiktok_static"
+    framing_mode: Literal["auto_preset", "three_quarter_thigh", "full_body_shoes"] = "auto_preset"
+    stage_particles: Literal["none", "sparkles", "sakura", "lasers"] = "none"
+    shop_tag_text: str = ""  # Optional subtle corner product/shop badge (empty = 100% clean canvas like the 7 TikTok refs)
     song_banner_text: str = ""
     aspect_ratio: AspectRatioType = "9:16"
     builtin_beat_id: str = "vinahouse_136"
-    music_url: str = ""  # Optional Bilibili / YouTube / TikTok music link!
-    duration_seconds: float = Field(default=14.0, ge=6.0, le=45.0)
-    beat_effects: bool = True
+    music_url: str = ""  # Optional TikTok / YouTube / Bilibili music link!
+    duration_seconds: float = Field(default=10.0, ge=5.0, le=45.0)
+    beat_effects: bool = False
     seed: int = 2026
 
+    hf_token: Optional[str] = None
     gemini_api_key: Optional[str] = None
     veo_model: str = "veo-3.0-generate-preview"
     muse_api_key: Optional[str] = None
@@ -112,6 +125,7 @@ class StudioJobStatus(BaseModel):
     output_video_url: Optional[str] = None
     thumbnail_url: Optional[str] = None
     saved_disk_path: Optional[str] = None
+    dressed_model_path: Optional[str] = None
     preview_images: list[str] = Field(default_factory=list)
     scenes: list[ScenePlan] = Field(default_factory=list)
     srt_url: Optional[str] = None

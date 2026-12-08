@@ -25,7 +25,7 @@ from .ai_creator.config import (
     PROJECTS_DIR as AI_PROJECTS_DIR,
     STORY_PRESETS,
 )
-from .ai_creator.dance_studio import create_female_dance_video
+from .ai_creator.dance_studio import create_female_dance_video, prepare_fashion_model_portrait
 from .ai_creator.prompt_director import _translate_to_en, build_storyboard_prompts
 from .ai_creator.schemas import (
     DanceGenerateRequest,
@@ -1395,6 +1395,8 @@ async def api_creator_story(req: StoryVideoRequest):
             job.srt_url = f"/api/creator/jobs/{job_id}/media/story.srt?v={ts_q}"
             if res.get("thumbnail"):
                 job.thumbnail_url = f"/api/creator/jobs/{job_id}/media/{res['thumbnail']}?v={ts_q}"
+            if (pdir / "pose_01.jpg").exists():
+                job.dressed_model_path = str((pdir / "pose_01.jpg").resolve())
             job.preview_images = [f"/api/creator/jobs/{job_id}/media/{fn}" for fn in res.get("preview_images", [])]
             job.status = "completed"
             job.progress = 100
@@ -1410,11 +1412,86 @@ async def api_creator_story(req: StoryVideoRequest):
     return job
 
 
+class SaveGpuTokensRequest(BaseModel):
+    hf_token: Optional[str] = None
+    fal_api_key: Optional[str] = None
+
+
+@app.post("/api/creator/save-gpu-tokens")
+async def api_creator_save_gpu_tokens(req: SaveGpuTokensRequest):
+    cfg = load_ai_connections()
+    if req.hf_token is not None:
+        cfg.hf_token = req.hf_token.strip()
+    if req.fal_api_key is not None:
+        cfg.fal_api_key = req.fal_api_key.strip()
+    saved = save_ai_connections(cfg)
+    return {
+        "ok": True,
+        "hf_connected": bool(saved.hf_token.strip()),
+        "fal_connected": bool(saved.fal_api_key.strip()),
+    }
+
+
+@app.post("/api/creator/tryon-preview")
+async def api_creator_tryon_preview(
+    request_json: str = Form(...),
+    photo: Optional[UploadFile] = File(default=None),
+    garment: Optional[UploadFile] = File(default=None),
+):
+    req = DanceGenerateRequest.model_validate_json(request_json)
+    preview_id = f"tryon-{int(time.time() * 1000)}-{uuid.uuid4().hex[:4]}"
+    pdir = _ai_proj_dir(preview_id)
+
+    photo_path: Optional[Path] = None
+    if photo and photo.filename:
+        photo_path = pdir / f"user_char{Path(photo.filename).suffix.lower() or '.jpg'}"
+        with photo_path.open("wb") as f_out:
+            shutil.copyfileobj(photo.file, f_out)
+
+    garment_path: Optional[Path] = None
+    if garment and garment.filename:
+        garment_path = pdir / f"user_garment{Path(garment.filename).suffix.lower() or '.jpg'}"
+        with garment_path.open("wb") as f_out:
+            shutil.copyfileobj(garment.file, f_out)
+
+    try:
+        w, h = target_dimensions(req.aspect_ratio)
+        # Force fresh generation/try-on when user explicitly clicks preview
+        req.precomputed_model_path = ""
+        final_img, prev_files, vton_used = await prepare_fashion_model_portrait(
+            req=req,
+            proj_dir=pdir,
+            width=w,
+            height=h,
+            uploaded_photo=photo_path,
+            uploaded_garment=garment_path,
+            progress_cb=None,
+        )
+        saved_disk = await asyncio.to_thread(
+            save_to_output_folder,
+            final_img,
+            "ai_created",
+            f"Mau_Mac_Thu_Do_{int(time.time())}",
+        )
+        ts_q = int(time.time() * 1000)
+        return {
+            "ok": True,
+            "preview_id": preview_id,
+            "model_abs_path": str(saved_disk),
+            "preview_url": f"/api/creator/jobs/{preview_id}/media/{final_img.name}?v={ts_q}",
+            "gallery_urls": [f"/api/creator/jobs/{preview_id}/media/{fn}?v={ts_q}" for fn in prev_files],
+            "engine_used": vton_used or "FLUX Photorealistic Fashion Model 9:16",
+        }
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
 @app.post("/api/creator/dance")
 async def api_creator_dance(
     request_json: str = Form(...),
     photo: Optional[UploadFile] = File(default=None),
     music: Optional[UploadFile] = File(default=None),
+    garment: Optional[UploadFile] = File(default=None),
 ):
     req = DanceGenerateRequest.model_validate_json(request_json)
     job_id = f"ai-{int(time.time() * 1000)}-{uuid.uuid4().hex[:4]}"
@@ -1427,6 +1504,13 @@ async def api_creator_dance(
             shutil.copyfileobj(photo.file, f_out)
         await asyncio.to_thread(save_to_output_folder, photo_path, "uploads", Path(photo.filename).stem)
 
+    garment_path: Optional[Path] = None
+    if garment and garment.filename:
+        garment_path = pdir / f"user_garment{Path(garment.filename).suffix.lower() or '.jpg'}"
+        with garment_path.open("wb") as f_out:
+            shutil.copyfileobj(garment.file, f_out)
+        await asyncio.to_thread(save_to_output_folder, garment_path, "uploads", f"QuanAo_{Path(garment.filename).stem}")
+
     music_path: Optional[Path] = None
     if music and music.filename:
         music_path = pdir / f"user_music{Path(music.filename).suffix.lower() or '.mp3'}"
@@ -1434,7 +1518,12 @@ async def api_creator_dance(
             shutil.copyfileobj(music.file, f_out)
 
     job = StudioJobStatus(
-        job_id=job_id, kind="dance", status="running", progress=4, message="Đang tạo nhân vật nữ & phân tích nhịp nhạc...", title=req.title
+        job_id=job_id,
+        kind="dance",
+        status="running",
+        progress=4,
+        message="Đang chuẩn bị người mẫu mặc trang phục & phân tích nhịp nhạc...",
+        title=req.title,
     )
     AI_JOBS[job_id] = job
     _save_ai_job(job)
@@ -1446,18 +1535,28 @@ async def api_creator_dance(
                 job.message = msg
                 _save_ai_job(job)
 
-            res = await create_female_dance_video(req, pdir, photo_path, music_path, _cb)
+            res = await create_female_dance_video(
+                req,
+                pdir,
+                photo_path,
+                music_path,
+                _cb,
+                uploaded_garment=garment_path,
+            )
             saved_disk = await asyncio.to_thread(save_to_output_folder, res["output_mp4"], "ai_created", req.title)
             job.saved_disk_path = str(saved_disk)
             ts_q = int(time.time())
             job.output_video_url = f"/api/creator/jobs/{job_id}/media/output.mp4?v={ts_q}"
             if res.get("thumbnail"):
                 job.thumbnail_url = f"/api/creator/jobs/{job_id}/media/{res['thumbnail']}?v={ts_q}"
+            if (pdir / "pose_01.jpg").exists():
+                job.dressed_model_path = str((pdir / "pose_01.jpg").resolve())
             job.preview_images = [f"/api/creator/jobs/{job_id}/media/{fn}" for fn in res.get("preview_images", [])]
             job.bpm_detected = res.get("bpm")
             job.status = "completed"
             job.progress = 100
-            job.message = f"Hoàn tất MV nhảy ({res.get('bpm')} BPM) & đã lưu: {saved_disk.name}"
+            eng_tag = f" • {res['engine_used']}" if res.get("engine_used") else ""
+            job.message = f"✅ Hoàn tất Video Người Mẫu Nhảy Bán Hàng ({res.get('bpm')} BPM{eng_tag}) & đã lưu: {saved_disk.name}"
             _save_ai_job(job)
         except Exception as exc:
             job.status = "failed"
@@ -1605,7 +1704,12 @@ ALLOWED_EXTERNAL_PREFIXES = (
     "https://studio.youtube.com",
     "https://livecenter.tiktok.com",
     "https://www.tiktok.com/",
+    "https://vt.tiktok.com/",
     "https://t.me/",
+    "https://huggingface.co/settings/tokens",
+    "https://fal.ai/",
+    "https://aistudio.google.com/",
+    "https://platform.openai.com/",
 )
 
 

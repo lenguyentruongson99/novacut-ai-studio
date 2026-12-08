@@ -29,6 +29,10 @@ class AIConnectionsConfig(BaseModel):
     deepseek_model: str = "deepseek-chat"
     deepseek_base_url: str = "https://api.deepseek.com/v1"
 
+    # Optional Free HuggingFace Token (multiplies free ZeroGPU quota 10x for Wan 2.2 AI Dance & Virtual Try-On) + Fal.ai Key
+    hf_token: str = ""
+    fal_api_key: str = ""
+
 
 class AITestRequest(BaseModel):
     provider: Literal["gemini", "openai", "deepseek"]

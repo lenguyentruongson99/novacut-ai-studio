@@ -68,6 +68,7 @@
     aiScenes: [],
     activeProfileId: null,
     lastBatchClips: [],
+    precomputedTryOnModelPath: "",
   };
 
   const uid = (p = "id") => `${p}_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`;
@@ -6259,6 +6260,30 @@
         }
         document.getElementById("aiRevealBtn").onclick = () => revealPathInFinder(j.saved_disk_path);
         document.getElementById("aiSaveMacBtn").onclick = (ev) => saveToMacDownloads(j.saved_disk_path, ev.target);
+        document.getElementById("aiSendToEditorBtn").onclick = () => {
+          if (j.saved_disk_path) {
+            const stUrl = `/api/storage/stream-abs?path=${encodeURIComponent(j.saved_disk_path)}`;
+            sendVideoToEditor(j.saved_disk_path, stUrl, j.saved_disk_path.split("/").pop());
+          }
+        };
+        const againBtn = document.getElementById("aiDanceAnotherSongBtn");
+        if (j.kind === "dance" && j.dressed_model_path && j.preview_images?.length) {
+          againBtn.classList.remove("hidden");
+          againBtn.onclick = () => {
+            state.precomputedTryOnModelPath = j.dressed_model_path;
+            document.getElementById("tryOnPreviewImg").src = j.preview_images[0];
+            document.getElementById("tryOnPreviewBadge").textContent = "✅ Đã khóa nguyên Người Mẫu & Bộ Đồ vừa nhảy — Chỉ cần đổi Link Nhạc bên dưới để làm tiếp bài mới!";
+            document.getElementById("tryOnPreviewBox").classList.remove("hidden");
+            document.getElementById("clearPrecomputedModelBtn").classList.remove("hidden");
+            switchCreatorTab("c-dance", false);
+            const urlInp = document.getElementById("danceMusicUrlInput");
+            urlInp.focus();
+            urlInp.select();
+            showAppToast("🎵 Đã khóa nguyên Người mẫu & Bộ đồ! Hãy dán Link nhạc TikTok mới rồi bấm Tạo Video!");
+          };
+        } else {
+          againBtn.classList.add("hidden");
+        }
         document.getElementById("aiGallery").innerHTML = (j.preview_images || [])
           .map((u) => `<img src="${u}" style="width:100%;border-radius:10px;" />`)
           .join("");
@@ -6306,32 +6331,191 @@
     else alert(parseApiError(j));
   });
 
-  document.getElementById("createDanceBtn").addEventListener("click", async () => {
-    const fd = new FormData();
-    fd.append(
-      "request_json",
-      JSON.stringify({
-        title: "MV Nhân Vật Nữ Nhảy Theo Nhạc",
-        preset_id: document.getElementById("dancerPresetSelect").value,
-        custom_character_prompt: document.getElementById("customDancerInput").value.trim(),
-        dance_style_id: document.getElementById("danceStyleSelect").value,
-        motion_mode: document.getElementById("danceMotionModeSelect").value,
-        camera_cut_mode: document.getElementById("danceCamCutSelect").value,
-        stage_particles: document.getElementById("stageParticlesSelect").value,
-        builtin_beat_id: document.getElementById("builtinBeatSelect").value,
-        music_url: document.getElementById("danceMusicUrlInput").value.trim(),
-        duration_seconds: parseFloat(document.getElementById("danceDurRange").value),
-        aspect_ratio: "9:16",
-      })
-    );
-    const pf = document.getElementById("dancerPhotoInput").files[0];
-    if (pf) fd.append("photo", pf);
-    const mf = document.getElementById("danceMusicInput").files[0];
-    if (mf) fd.append("music", mf);
-    const r = await fetch("/api/creator/dance", { method: "POST", body: fd });
-    const j = await r.json();
-    if (r.ok) watchAiJob(j.job_id);
-    else alert(parseApiError(j));
+  // ===========================================================================
+  // TIKTOK SHOP REALISTIC FASHION MODEL TRY-ON & DANCE-TO-MUSIC STUDIO
+  // ===========================================================================
+  function invalidateLockedTryOnModel() {
+    if (!state.precomputedTryOnModelPath) return;
+    state.precomputedTryOnModelPath = "";
+    document.getElementById("tryOnPreviewBox")?.classList.add("hidden");
+    document.getElementById("clearPrecomputedModelBtn")?.classList.add("hidden");
+  }
+
+  document.querySelectorAll(".tt-ref-dance-btn").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      document.querySelectorAll(".tt-ref-dance-btn").forEach((b) => b.classList.remove("active"));
+      btn.classList.add("active");
+      const presetId = btn.dataset.ttpreset || "tt_shop_hallway_camisole";
+      const styleId = btn.dataset.ttstyle || "tiktok_shop_cute_sway";
+      const refUrl = btn.dataset.tturl || "";
+      document.getElementById("dancerPresetSelect").value = presetId;
+      document.getElementById("danceStyleSelect").value = styleId;
+      document.getElementById("danceFramingSelect").value = "auto_preset";
+      document.getElementById("danceMotionModeSelect").value = "wan22_realistic_dance";
+      document.getElementById("danceCamCutSelect").value = "locked_tiktok_static";
+      document.getElementById("stageParticlesSelect").value = "none";
+      if (document.getElementById("useRefTiktokAudioCheck").checked && refUrl) {
+        document.getElementById("danceMusicUrlInput").value = refUrl;
+      }
+      invalidateLockedTryOnModel();
+      showAppToast("🛍️ Đã nạp đúng phong cách Người mẫu + Bối cảnh phòng + Điệu nhảy TikTok mẫu! Bạn có thể tải ảnh quần áo của shop lên để mặc cho mẫu.");
+    });
+  });
+
+  const garmentPhotoInput = document.getElementById("garmentPhotoInput");
+  const clearGarmentBtn = document.getElementById("clearGarmentBtn");
+  garmentPhotoInput.addEventListener("change", () => {
+    invalidateLockedTryOnModel();
+    const f = garmentPhotoInput.files?.[0];
+    const row = document.getElementById("garmentThumbRow");
+    if (!f) {
+      row.classList.add("hidden");
+      clearGarmentBtn.classList.add("hidden");
+      return;
+    }
+    document.getElementById("garmentThumbImg").src = URL.createObjectURL(f);
+    document.getElementById("garmentThumbLbl").textContent = `✓ Đã chọn đồ bán: ${f.name}`;
+    row.classList.remove("hidden");
+    clearGarmentBtn.classList.remove("hidden");
+  });
+  clearGarmentBtn.addEventListener("click", () => {
+    garmentPhotoInput.value = "";
+    document.getElementById("garmentThumbRow").classList.add("hidden");
+    clearGarmentBtn.classList.add("hidden");
+    invalidateLockedTryOnModel();
+  });
+
+  ["dancerPresetSelect", "danceFramingSelect", "dancerPhotoInput", "garmentCategorySelect"].forEach((id) => {
+    document.getElementById(id)?.addEventListener("change", invalidateLockedTryOnModel);
+  });
+  ["customDancerInput", "danceOutfitPromptInput"].forEach((id) => {
+    document.getElementById(id)?.addEventListener("input", invalidateLockedTryOnModel);
+  });
+
+  document.getElementById("clearPrecomputedModelBtn").addEventListener("click", () => {
+    invalidateLockedTryOnModel();
+    showAppToast("🔄 Đã bỏ khóa ảnh mẫu cũ — hệ thống sẽ chụp/mặc thử mẫu mới!");
+  });
+
+  function buildDanceRequestPayload() {
+    const stagePart = document.getElementById("stageParticlesSelect").value || "none";
+    const hfTok = document.getElementById("danceHfTokenInput").value.trim();
+    const falKey = document.getElementById("danceFalKeyInput").value.trim() || document.getElementById("creatorCloudKeyInput").value.trim();
+    const gemKey = document.getElementById("hubGeminiKeyInput")?.value.trim() || document.getElementById("creatorCloudKeyInput").value.trim();
+    return {
+      title: "Người Mẫu AI Nhảy Bán Quần Áo",
+      preset_id: document.getElementById("dancerPresetSelect").value,
+      custom_character_prompt: document.getElementById("customDancerInput").value.trim(),
+      outfit_prompt: document.getElementById("danceOutfitPromptInput").value.trim(),
+      garment_category: document.getElementById("garmentCategorySelect").value || "dresses",
+      precomputed_model_path: state.precomputedTryOnModelPath || "",
+      dance_style_id: document.getElementById("danceStyleSelect").value,
+      motion_mode: document.getElementById("danceMotionModeSelect").value || "wan22_realistic_dance",
+      camera_cut_mode: document.getElementById("danceCamCutSelect").value || "locked_tiktok_static",
+      framing_mode: document.getElementById("danceFramingSelect").value || "auto_preset",
+      stage_particles: stagePart,
+      shop_tag_text: document.getElementById("shopTagTextInput").value.trim(),
+      builtin_beat_id: document.getElementById("builtinBeatSelect").value,
+      music_url: document.getElementById("danceMusicUrlInput").value.trim(),
+      duration_seconds: parseFloat(document.getElementById("danceDurRange").value || "10"),
+      beat_effects: stagePart !== "none",
+      aspect_ratio: "9:16",
+      hf_token: hfTok || null,
+      gemini_api_key: gemKey || null,
+      muse_api_key: falKey || null,
+    };
+  }
+
+  document.getElementById("previewTryOnBtn").addEventListener("click", async (e) => {
+    const btn = e.currentTarget;
+    const origLbl = btn.textContent;
+    btn.disabled = true;
+    btn.textContent = "⏳ AI đang chụp & mặc thử bộ đồ lên người mẫu...";
+    try {
+      const fd = new FormData();
+      const payload = { ...buildDanceRequestPayload(), precomputed_model_path: "" };
+      fd.append("request_json", JSON.stringify(payload));
+      const pf = document.getElementById("dancerPhotoInput").files?.[0];
+      if (pf) fd.append("photo", pf);
+      const gf = garmentPhotoInput.files?.[0];
+      if (gf) fd.append("garment", gf);
+      const r = await fetch("/api/creator/tryon-preview", { method: "POST", body: fd });
+      const d = await r.json();
+      if (!r.ok) throw new Error(parseApiError(d, "Không thể tạo ảnh mặc thử đồ."));
+      state.precomputedTryOnModelPath = d.model_abs_path || "";
+      document.getElementById("tryOnPreviewImg").src = d.preview_url;
+      document.getElementById("tryOnPreviewBadge").textContent = `✅ Đã mặc đồ chuẩn 100% (${d.engine_used}) — Đã khóa mẫu sẵn sàng nhảy!`;
+      document.getElementById("tryOnPreviewBox").classList.remove("hidden");
+      document.getElementById("clearPrecomputedModelBtn").classList.remove("hidden");
+      refreshVaultData();
+      showAppToast("👗 Đã mặc thử đồ lên người mẫu thành công! Bấm Tạo Video bên dưới để nhảy theo bất kỳ bài nhạc nào!");
+    } catch (err) {
+      showAppToast(err.message, true);
+    } finally {
+      btn.disabled = false;
+      btn.textContent = origLbl;
+    }
+  });
+
+  document.getElementById("openHfTokenPageBtn").addEventListener("click", async () => {
+    await fetch("/api/system/open-external", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ url: "https://huggingface.co/settings/tokens" }),
+    });
+  });
+
+  document.getElementById("saveDanceGpuTokenBtn").addEventListener("click", async (e) => {
+    const btn = e.currentTarget;
+    btn.disabled = true;
+    try {
+      const hf_token = document.getElementById("danceHfTokenInput").value.trim();
+      const fal_api_key = document.getElementById("danceFalKeyInput").value.trim();
+      const r = await fetch("/api/creator/save-gpu-tokens", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ hf_token, fal_api_key }),
+      });
+      const d = await r.json();
+      if (!r.ok) throw new Error(parseApiError(d));
+      if (state.aiHubCfg) {
+        state.aiHubCfg.hf_token = hf_token;
+        state.aiHubCfg.fal_api_key = fal_api_key;
+      }
+      showAppToast("✅ Đã lưu Token GPU trên máy Mac — Đã mở rộng hạn mức tạo người mẫu mặc đồ & nhảy AI!");
+    } catch (err) {
+      showAppToast(err.message, true);
+    } finally {
+      btn.disabled = false;
+    }
+  });
+
+  document.getElementById("createDanceBtn").addEventListener("click", async (e) => {
+    const btn = e.currentTarget;
+    btn.disabled = true;
+    try {
+      const fd = new FormData();
+      const payload = buildDanceRequestPayload();
+      fd.append("request_json", JSON.stringify(payload));
+      if (!payload.precomputed_model_path) {
+        const pf = document.getElementById("dancerPhotoInput").files?.[0];
+        if (pf) fd.append("photo", pf);
+        const gf = garmentPhotoInput.files?.[0];
+        if (gf) fd.append("garment", gf);
+      }
+      const mf = document.getElementById("danceMusicInput").files?.[0];
+      if (mf) fd.append("music", mf);
+      const r = await fetch("/api/creator/dance", { method: "POST", body: fd });
+      const j = await r.json();
+      if (r.ok) {
+        showAppToast("💃 Đang tạo Video Người Mẫu Mặc Đồ & Nhảy Theo Nhạc (Full HD 9:16 • 30fps)...");
+        watchAiJob(j.job_id);
+      } else {
+        showAppToast(parseApiError(j), true);
+      }
+    } finally {
+      btn.disabled = false;
+    }
   });
 
   document.getElementById("createMcBtn").addEventListener("click", async () => {
@@ -8237,6 +8421,10 @@
       document.getElementById("hubDeepseekKeyInput").value = cfg.deepseek_api_key || "";
       document.getElementById("hubDeepseekModelInput").value = cfg.deepseek_model || "deepseek-chat";
       document.getElementById("hubDeepseekBaseInput").value = cfg.deepseek_base_url || "https://api.deepseek.com/v1";
+      const hfEl = document.getElementById("danceHfTokenInput");
+      const falEl = document.getElementById("danceFalKeyInput");
+      if (hfEl) hfEl.value = cfg.hf_token || "";
+      if (falEl) falEl.value = cfg.fal_api_key || "";
 
       const anyOnline = Boolean(st.gemini_connected || st.openai_connected || st.deepseek_connected);
       document.getElementById("aiHubDot").classList.toggle("online", anyOnline);
@@ -8278,6 +8466,8 @@
       deepseek_api_key: document.getElementById("hubDeepseekKeyInput").value.trim(),
       deepseek_model: document.getElementById("hubDeepseekModelInput").value.trim() || "deepseek-chat",
       deepseek_base_url: document.getElementById("hubDeepseekBaseInput").value.trim() || "https://api.deepseek.com/v1",
+      hf_token: document.getElementById("danceHfTokenInput")?.value.trim() || state.aiHubCfg?.hf_token || "",
+      fal_api_key: document.getElementById("danceFalKeyInput")?.value.trim() || state.aiHubCfg?.fal_api_key || "",
     };
     try {
       const r = await fetch("/api/ai-hub/config", {
