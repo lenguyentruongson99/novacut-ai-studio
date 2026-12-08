@@ -1600,6 +1600,47 @@
     }
   });
 
+  const resLogoFileInput = document.getElementById("resLogoFileInput");
+  document.getElementById("resPickLogoBtn").addEventListener("click", () => resLogoFileInput.click());
+  resLogoFileInput.addEventListener("change", async () => {
+    const f = resLogoFileInput.files?.[0];
+    if (!f) return;
+    try {
+      const fd = new FormData();
+      fd.append("logo", f);
+      const r = await fetch("/api/editor/upload-logo", { method: "POST", body: fd });
+      const d = await r.json();
+      if (!r.ok) throw new Error(parseApiError(d));
+      state.trUploadedLogoPath = d.logo_path;
+      document.getElementById("resLogoNameLbl").textContent = `✓ ${f.name}`;
+      const thumb = document.getElementById("resLogoThumb");
+      thumb.src = URL.createObjectURL(f);
+      thumb.classList.remove("hidden");
+      document.getElementById("resClearLogoBtn").classList.remove("hidden");
+      document.getElementById("trLogoNameLbl").textContent = `✓ Đã chọn: ${f.name}`;
+      document.getElementById("trClearLogoBtn").classList.remove("hidden");
+      showAppToast(`🏷️ Đã nạp ảnh Logo "${f.name}" — Bấm "⚡ Thay Khung & Sửa Chữ Ngay" để chèn vào video!`);
+    } catch (err) {
+      showAppToast(err.message, true);
+    } finally {
+      resLogoFileInput.value = "";
+    }
+  });
+  document.getElementById("resClearLogoBtn").addEventListener("click", () => {
+    state.trUploadedLogoPath = "";
+    document.getElementById("resLogoNameLbl").textContent = "";
+    document.getElementById("resLogoThumb").classList.add("hidden");
+    document.getElementById("resClearLogoBtn").classList.add("hidden");
+    document.getElementById("trLogoNameLbl").textContent = "";
+    document.getElementById("trClearLogoBtn").classList.add("hidden");
+  });
+  document.getElementById("resLogoScaleRange").addEventListener("input", (e) => {
+    document.getElementById("resLogoScaleLbl").textContent = `${e.target.value}%`;
+  });
+  document.getElementById("resLogoOpacityRange").addEventListener("input", (e) => {
+    document.getElementById("resLogoOpacityLbl").textContent = `${e.target.value}%`;
+  });
+
   document.getElementById("resApplyInlineFrameBtn").addEventListener("click", async (e) => {
     if (!state.activeJob) return;
     const btn = e.currentTarget;
@@ -1619,6 +1660,10 @@
     const newBarCol = document.getElementById("resFrameBarColorInput").value || "#C93333";
     const newAccCol = document.getElementById("resFrameAccentColorInput").value || "#F5D033";
     const fastNoSub = document.getElementById("resFastNoSubCheck").checked;
+    const newLogoPath = state.trUploadedLogoPath || "";
+    const newLogoPos = document.getElementById("resLogoPosSelect").value || "top_right";
+    const newLogoScale = parseInt(document.getElementById("resLogoScaleRange").value || "15", 10);
+    const newLogoOpacity = parseInt(document.getElementById("resLogoOpacityRange").value || "92", 10) / 100.0;
 
     // Keep top form synced too
     document.getElementById("trViralFrameSelect").value = newPreset;
@@ -1627,6 +1672,9 @@
     document.getElementById("trFrameBadgeTextInput").value = newBadge;
     document.getElementById("trFrameBarColorInput").value = newBarCol;
     document.getElementById("trFrameAccentColorInput").value = newAccCol;
+    document.getElementById("trLogoPosSelect").value = newLogoPos;
+    document.getElementById("trLogoScaleRange").value = String(newLogoScale);
+    document.getElementById("trLogoScaleLbl").textContent = `${newLogoScale}%`;
 
     const mergedOpts = {
       ...prevOpts,
@@ -1636,6 +1684,10 @@
       frame_badge_text: newBadge,
       frame_bar_color: newBarCol,
       frame_accent_color: newAccCol,
+      logo_path: newLogoPath,
+      logo_position: newLogoPos,
+      logo_scale_pct: newLogoScale,
+      logo_opacity: newLogoOpacity,
       output_mode: hasSegs ? (prevOpts.output_mode || "dub_and_sub") : "frame_only",
       target_lang: editLg,
       multi_dub_all_langs: false,
@@ -2031,6 +2083,17 @@
     document.getElementById("resFrameBadgeInput").value = jo.frame_badge_text || "";
     document.getElementById("resFrameBarColorInput").value = jo.frame_bar_color || "#C93333";
     document.getElementById("resFrameAccentColorInput").value = jo.frame_accent_color || "#F5D033";
+    document.getElementById("resLogoPosSelect").value = jo.logo_position || "top_right";
+    document.getElementById("resLogoScaleRange").value = String(jo.logo_scale_pct || 15);
+    document.getElementById("resLogoScaleLbl").textContent = `${jo.logo_scale_pct || 15}%`;
+    const opPct = Math.round((jo.logo_opacity ?? 0.92) * 100);
+    document.getElementById("resLogoOpacityRange").value = String(opPct);
+    document.getElementById("resLogoOpacityLbl").textContent = `${opPct}%`;
+    if (jo.logo_path && !state.trUploadedLogoPath) {
+      state.trUploadedLogoPath = jo.logo_path;
+      document.getElementById("resLogoNameLbl").textContent = `✓ ${jo.logo_path.split("/").pop()}`;
+      document.getElementById("resClearLogoBtn").classList.remove("hidden");
+    }
     document.getElementById("resApplyInlineFrameBtn").disabled = false;
 
     document.getElementById("resDubVoiceModeSelect").value = job.options?.voice_mode || "auto_gender";

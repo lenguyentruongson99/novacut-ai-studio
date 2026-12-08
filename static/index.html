@@ -611,6 +611,38 @@
                 <input type="text" id="resFrameBotInput" placeholder="VD: Review Phim: [Siêu Phẩm Chọn Lọc] (Bản Full)" />
               </div>
             </div>
+            <div class="quick-row-4" style="gap:8px;margin-top:8px;padding-top:8px;border-top:1px dashed rgba(250,204,21,0.28);">
+              <div class="form-group">
+                <label class="field-label">🏷️ Chèn Ảnh Logo lên Video</label>
+                <div style="display:flex;gap:5px;align-items:center;">
+                  <button type="button" class="btn-probe" id="resPickLogoBtn" style="padding:6px 10px;font-size:12px;flex:1;">➕ Chọn Ảnh Logo</button>
+                  <input type="file" id="resLogoFileInput" accept="image/*" hidden />
+                  <button type="button" class="btn-ghost-sm hidden" id="resClearLogoBtn" title="Bỏ ảnh Logo">✖</button>
+                </div>
+                <div style="display:flex;align-items:center;gap:6px;margin-top:4px;">
+                  <img id="resLogoThumb" class="hidden" src="" alt="Logo" style="width:26px;height:26px;object-fit:contain;border-radius:4px;background:rgba(255,255,255,0.1);" />
+                  <span class="small-note" id="resLogoNameLbl" style="color:#6ee7b7;"></span>
+                </div>
+              </div>
+              <div class="form-group">
+                <label class="field-label">📍 Vị trí đặt Logo</label>
+                <select id="resLogoPosSelect">
+                  <option value="top_right" selected>↗ Trên phải</option>
+                  <option value="top_left">↖ Trên trái</option>
+                  <option value="bottom_right">↘ Dưới phải</option>
+                  <option value="bottom_left">↙ Dưới trái</option>
+                  <option value="center">🎯 Giữa màn hình</option>
+                </select>
+              </div>
+              <div class="form-group">
+                <label class="field-label">📏 Cỡ Logo: <strong id="resLogoScaleLbl">15%</strong></label>
+                <input type="range" id="resLogoScaleRange" min="5" max="45" value="15" />
+              </div>
+              <div class="form-group">
+                <label class="field-label">💧 Độ rõ Logo: <strong id="resLogoOpacityLbl">92%</strong></label>
+                <input type="range" id="resLogoOpacityRange" min="20" max="100" value="92" />
+              </div>
+            </div>
             <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;margin-top:10px;">
               <label class="check-pill" style="border-color:rgba(52,211,153,0.55);background:rgba(16,185,129,0.12);">
                 <input type="checkbox" id="resFastNoSubCheck" checked />
@@ -2713,6 +2745,6 @@
     </div>
   </div>
 
-  <script src="/app.js?v=8.6"></script>
+  <script src="/app.js?v=8.7"></script>
 </body>
 </html>
