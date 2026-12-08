@@ -1,8 +1,10 @@
 from __future__ import annotations
 
+import html
 import re
 from pathlib import Path
 from typing import Callable, Optional
+import unicodedata
 
 from .config import SUBTITLE_THEME_MAP, TARGET_LANG_MAP, ensure_ffmpeg
 from .frame_designer import FrameLayoutPlan, build_frame_layout_and_assets
@@ -103,28 +105,98 @@ MULTILINGUAL_BREAK_WORDS = {
 }
 
 NOSPACE_SCRIPT_RE = re.compile(r"[\u0e00-\u0eff\u1000-\u109f\u1780-\u17ff\u3040-\u30ff\u3400-\u9fff]")
+THAI_SCRIPT_RE = re.compile(r"[\u0e00-\u0e7f]")
+CJK_OR_COMPLEX_RE = re.compile(r"[\u0600-\u06ff\u0900-\u097f\u0e80-\u0eff\u1780-\u17ff\u3040-\u30ff\u3400-\u9fff\uac00-\ud7af]")
+_THAI_LEADING_VOWELS = set("เแโใไ")
+_THAI_FOLLOW_VOWELS = set("ะาำๆฯ")
+_THAI_BOUND_ABOVE = {"\u0e31", "\u0e47"}  # ั and ็ MUST stay attached to their following coda consonant!
+_ZERO_WIDTH_RE = re.compile(r"[\u200b-\u200f\u202a-\u202e\ufeff\ufffd\r]+")
+
+
+def _clean_subtitle_display_text(text: str) -> str:
+    """Normalizes Unicode to NFC, unescapes HTML entities, and strips invisible/broken characters."""
+    t = html.unescape(text or "")
+    t = _ZERO_WIDTH_RE.sub("", t)
+    t = unicodedata.normalize("NFC", t)
+    t = " ".join(t.replace("\n", " ").split()).strip()
+    # Strip stray lone trailing comma produced by OCR/MT splits
+    if t.endswith(",") and not t.endswith(",,"):
+        t = t[:-1].rstrip()
+    return t
+
+
+def _select_ass_font_for_lang(lang_code: str, sample_text: str = "") -> str:
+    """
+    Chooses the exact native macOS font with 100% glyph & combining-mark coverage for the target language:
+    - Thai (`th`) -> `Thonburi` (native Apple Thai font — zero broken/shifted tone marks!)
+    - CJK / Khmer / Lao / Hindi / Arabic -> `Arial Unicode MS`
+    - Vietnamese & Latin -> `Arial` (`Arial Bold.ttf`)
+    """
+    lg = (lang_code or "").lower()
+    if lg == "th" or THAI_SCRIPT_RE.search(sample_text or ""):
+        if (MAC_UNICODE_FONT_DIR / "Thonburi.ttc").exists():
+            return "Thonburi"
+        if MAC_FALLBACK_FONT_FILE.exists():
+            return "Arial Unicode MS"
+    if lg in ("zh", "ja", "ko", "km", "lo", "hi", "ar") or CJK_OR_COMPLEX_RE.search(sample_text or ""):
+        if MAC_FALLBACK_FONT_FILE.exists():
+            return "Arial Unicode MS"
+    if MAC_UNICODE_FONT_FILE.exists():
+        return "Arial"
+    if MAC_FALLBACK_FONT_FILE.exists():
+        return "Arial Unicode MS"
+    return "Arial"
+
+
+def _is_safe_nospace_break(t: str, pos: int) -> bool:
+    """Returns False if breaking at `pos` would split a Unicode combining cluster or Thai syllable vowel."""
+    if pos <= 1 or pos >= len(t):
+        return False
+    prev_ch = t[pos - 1]
+    next_ch = t[pos]
+    # NEVER start line 2 with a combining mark (Mn/Mc/Me — e.g. Thai ิ, ี, ึ, ื, ุ, ู, ่, ้, ๊, ๋, ์ or Vietnamese combining accents!)
+    if unicodedata.category(next_ch) in ("Mn", "Mc", "Me"):
+        return False
+    # NEVER detach Thai following vowels (`ะ, า, ำ, ๆ`) from their base consonant
+    if next_ch in _THAI_FOLLOW_VOWELS:
+        return False
+    # NEVER break right after a Thai leading vowel (`เ, แ, โ, ใ, ไ`) which belongs to the following consonant
+    if prev_ch in _THAI_LEADING_VOWELS:
+        return False
+    # NEVER break right after `ั` or `็` (e.g. `หลับ` must NEVER split into `หลั\Nบ`!)
+    if prev_ch in _THAI_BOUND_ABOVE:
+        return False
+    return True
 
 
 def _balance_subtitle_lines(text: str, max_line_chars: int = 42) -> str:
-    t = " ".join((text or "").replace("\n", " ").split()).strip()
+    t = _clean_subtitle_display_text(text)
     if not t:
         return ""
 
     is_nospace = len(NOSPACE_SCRIPT_RE.findall(t)) >= max(3, len(t) // 3)
-    if is_nospace and " " not in t:
-        eff_max = max(14, int(round(max_line_chars * 0.58)))
+    if is_nospace:
+        eff_max = max(18, int(round(max_line_chars * (0.85 if THAI_SCRIPT_RE.search(t) else 0.58))))
         if len(t) <= eff_max:
             return t
         mid = len(t) / 2.0
-        best_pos = len(t) // 2
+        best_pos = -1
         best_sc = 1e9
-        cjk_punct = set("，、；：。！？…—")
+        cjk_punct = set("，、；：。！？…— ")
         for pos in range(4, len(t) - 3):
+            if not _is_safe_nospace_break(t, pos):
+                continue
             dist = abs(pos - mid)
-            bonus = -5.5 if t[pos - 1] in cjk_punct else 0.0
+            bonus = 0.0
+            if t[pos - 1] in cjk_punct or t[pos] == " ":
+                bonus = -9.0
+            elif t[pos] in _THAI_LEADING_VOWELS:
+                bonus = -5.5
             if dist + bonus < best_sc:
                 best_sc = dist + bonus
                 best_pos = pos
+        if best_pos <= 0:
+            return t
         return f"{t[:best_pos].strip()}\n{t[best_pos:].strip()}"
 
     if len(t) <= max_line_chars or " " not in t:
@@ -529,12 +601,11 @@ def write_styled_ass(
 
     margin_lr = int(play_x * 0.06)
     max_line_chars = 26 if is_portrait else 44
-    if MAC_UNICODE_FONT_FILE.exists():
-        font_name = "Arial"
-    elif MAC_FALLBACK_FONT_FILE.exists():
-        font_name = "Arial Unicode MS"
-    else:
-        font_name = "Arial"
+    eff_lg_font = sub_lang or options.target_lang or "vi"
+    sample_sub_txt = " ".join(
+        ((s.extra_translations.get(eff_lg_font) or s.vi_text or s.orig_text) for s in segments[:12])
+    )
+    font_name = _select_ass_font_for_lang(eff_lg_font, sample_sub_txt)
 
     outline_w = 4.2 if is_karaoke else 3.2
     shadow_w = 1.8 if is_karaoke else 1.5
@@ -583,7 +654,7 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
         timings = _compute_clean_timings(segments, use_dub_timing)
         eff_lg = sub_lang or options.target_lang or "vi"
         for (s, e), seg in zip(timings, segments):
-            raw_main = (seg.extra_translations.get(eff_lg) or seg.vi_text or seg.orig_text).strip()
+            raw_main = _clean_subtitle_display_text(seg.extra_translations.get(eff_lg) or seg.vi_text or seg.orig_text)
             if not raw_main:
                 continue
 

@@ -51,15 +51,19 @@ FOREIGN_FOR_LATIN_RE = re.compile(
     r"[\u0e00-\u0e7f\u3040-\u30ff\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff\uac00-\ud7af]+"
 )
 QUESTION_TAIL_RE = re.compile(
-    r"(?:\b(?:sao|chưa|không|đâu|hả|nhỉ|à|ư|vậy sao|thế nào|tại sao|làm sao)\s*$|[吗呢か？\?]\s*$)",
+    r"(?:\b(?:sao|chưa|không|đâu|hả|nhỉ|à|ư|vậy sao|thế nào|tại sao|làm sao)\s*$|(?:ไหม|เหรอ|หรือเปล่า|อะไรนะ|ทำไม|ยังไง|หรือ)\s*$|[吗呢か？\?]\s*$)",
     re.IGNORECASE,
 )
 SAD_OR_DEEP_WORDS_RE = re.compile(
-    r"\b(?:tiếc nuối|đau|buồn|khóc|nước mắt|cô đơn|lặng lẽ|nhớ|thương|nghẹn|ước|xót xa|mệt mỏi|thở dài|sorry|sad|alone|miss|regret|tears)\b",
+    r"(?:\b(?:tiếc nuối|đau|buồn|khóc|nước mắt|cô đơn|lặng lẽ|nhớ|thương|nghẹn|ước|xót xa|mệt mỏi|thở dài|xin lỗi|đừng khóc|tha thứ|sorry|sad|alone|miss|regret|tears|cry|forgive)\b|ขอโทษ|เสียใจ|ร้องไห้|น้ำตา|คิดถึง|เหงา|เจ็บปวด|สงสาร|对不起|难过|眼泪)",
     re.IGNORECASE,
 )
 EXCITED_WORDS_RE = re.compile(
-    r"\b(?:tuyệt vời|kinh ngạc|bất ngờ|không thể tin|cực kỳ|siêu|đỉnh|bùng nổ|ngay lập tức|chấn động|amazing|incredible|shocking|wow|unbelievable)\b",
+    r"(?:\b(?:tuyệt vời|kinh ngạc|bất ngờ|không thể tin|cực kỳ|siêu|đỉnh|bùng nổ|ngay lập tức|chấn động|trời ơi|thật sao|cái gì|amazing|incredible|shocking|wow|unbelievable|really)\b|โอ้โห|จริงเหรอ|อะไรนะ|ไม่น่าเชื่อ|สุดยอด|ตกใจ|天哪|不可思议)",
+    re.IGNORECASE,
+)
+ANGRY_INTENSE_RE = re.compile(
+    r"(?:\b(?:cút|im đi|im miệng|đồ khốn|chết tiệt|dừng lại|đừng có|dám|khốn nạn|vô lý|tức giận|đứng lại|shut up|get out|damn|stop|bastard|how dare|angry)\b|โกรธ|หยุด|ออกไป|อย่ามา|หุบปาก|บ้าไปแล้ว|กล้าดียังไง|闭嘴|混蛋|住手|滚开)",
     re.IGNORECASE,
 )
 
@@ -74,18 +78,18 @@ def _resolve_voice_for_target(voice_id: str, target_lang: str, force_gender: Opt
     return default_voice_for_lang(target_lang, prefer_gender)
 
 
-def detect_segment_speaker_gender(
+def _estimate_segment_f0_hz(
     mono_audio: np.ndarray,
     sr: int,
     start_sec: float,
     end_sec: float,
-) -> Literal["female", "male"]:
-    """Estimate speaker gender (Male ~80-165Hz vs Female ~170-310Hz) via F0 pitch autocorrelation."""
+) -> Optional[float]:
+    """Estimate speaker median fundamental frequency F0 (Hz) via pitch autocorrelation."""
     s0 = max(0, int(round(start_sec * sr)))
     s1 = min(mono_audio.size, int(round(end_sec * sr)))
     seg = mono_audio[s0:s1]
     if seg.size < int(0.18 * sr):
-        return "female"
+        return None
 
     step = max(1, sr // 8000)
     x = seg[::step].astype(np.float32)
@@ -113,8 +117,20 @@ def detect_segment_speaker_gender(
             f0_estimates.append(eff_sr / lag)
 
     if not f0_estimates:
+        return None
+    return float(np.median(f0_estimates))
+
+
+def detect_segment_speaker_gender(
+    mono_audio: np.ndarray,
+    sr: int,
+    start_sec: float,
+    end_sec: float,
+) -> Literal["female", "male"]:
+    """Estimate speaker gender (Male ~80-165Hz vs Female ~170-310Hz) via F0 pitch autocorrelation."""
+    median_f0 = _estimate_segment_f0_hz(mono_audio, sr, start_sec, end_sec)
+    if median_f0 is None:
         return "female"
-    median_f0 = float(np.median(f0_estimates))
     return "male" if median_f0 < 168.0 else "female"
 
 
@@ -190,10 +206,16 @@ def suppress_center_vocals_stereo(stereo: np.ndarray, sr: int = SAMPLE_RATE) -> 
     return np.clip(res, -1.0, 1.0).astype(np.float32)
 
 
-def _prepare_expressive_tts_text(raw_text: str, target_lang: str) -> str:
+def _prepare_expressive_tts_text(
+    raw_text: str,
+    target_lang: str,
+    continues_next: bool = False,
+) -> str:
     """
     Preserves & enriches expressive punctuation (`?`, `!`, `…`, `,`) and natural breath pauses
     so Neural & Acting TTS engines deliver genuine human intonation, emotion, and emphasis!
+    Avoids forcing hard full-stop periods on mid-sentence fragments (`continues_next=True`)
+    so consecutive movie lines flow smoothly instead of sounding stiff/chopped.
     """
     text = (raw_text or "").strip()
     if not text:
@@ -206,30 +228,34 @@ def _prepare_expressive_tts_text(raw_text: str, target_lang: str) -> str:
         return ""
 
     # Insert subtle natural breath comma on long breathless Vietnamese/English clauses
-    if target_lang == "vi" and "," not in text and ";" not in text and len(text.split()) >= 13:
+    if target_lang == "vi" and "," not in text and ";" not in text and len(text.split()) >= 11:
         text = re.sub(
-            r"\s+(nhưng|vì vậy|tuy nhiên|cho nên|để rồi|bởi vì|trong khi)\s+",
+            r"\s+(nhưng|vì vậy|tuy nhiên|cho nên|để rồi|bởi vì|trong khi|mà còn|thế nhưng)\s+",
             r", \1 ",
             text,
             count=1,
             flags=re.IGNORECASE,
         )
-    elif target_lang == "en" and "," not in text and len(text.split()) >= 14:
+    elif target_lang == "en" and "," not in text and len(text.split()) >= 12:
         text = re.sub(
-            r"\s+(but|because|however|while|although)\s+",
+            r"\s+(but|because|however|while|although|though)\s+",
             r", \1 ",
             text,
             count=1,
             flags=re.IGNORECASE,
         )
 
-    # Ensure ending intonation punctuation exists so TTS naturally resolves pitch contour
-    if text[-1] not in ".?!…？！。":
+    # Ensure ending intonation punctuation exists without forcing dead-stops on mid-sentence clauses
+    if text[-1] not in ".?!…？！。,，":
         if QUESTION_TAIL_RE.search(text):
             text = f"{text}?"
-        elif EXCITED_WORDS_RE.search(text):
+        elif EXCITED_WORDS_RE.search(text) or ANGRY_INTENSE_RE.search(text):
             text = f"{text}!"
-        else:
+        elif continues_next:
+            # Keep phrasing open/flowing into the next segment!
+            if target_lang in LATIN_LANGS:
+                text = f"{text},"
+        elif target_lang not in ("th", "zh", "ja", "lo", "km"):
             text = f"{text}."
     return text
 
@@ -240,20 +266,23 @@ def _compute_segment_prosody(
     energy_ratio: float,
     base_rate: int,
     emotion_style: str,
-) -> tuple[str, str, str, str]:
+    char_pitch_offset_hz: int = 0,
+) -> tuple[str, str, str, str, float]:
     """
-    Computes dynamic `(rate_str, pitch_str, volume_str, acting_instruction)` per sentence
-    from original speaker vocal energy + punctuation + semantic emotion + chosen style!
+    Computes dynamic `(rate_str, pitch_str, volume_str, acting_instruction, emotion_gain_scale)`
+    per sentence from original actor vocal energy + character F0 timbre + multilingual semantic emotion!
     """
     rate_d = base_rate
-    pitch_d = 0
+    pitch_d = char_pitch_offset_hz
     vol_d = 2
+    emo_gain = 1.0
 
     # Subtle human conversational micro-cadence across consecutive sentences
     cadence_cycle = (-1, +2, 0, +1, -2)
     pitch_d += cadence_cycle[seg_idx % len(cadence_cycle)]
 
     is_question = text.endswith(("?", "？")) or bool(QUESTION_TAIL_RE.search(text))
+    is_angry = bool(ANGRY_INTENSE_RE.search(text))
     is_exclaim = text.endswith(("!", "！")) or bool(EXCITED_WORDS_RE.search(text))
     is_deep_sad = "..." in text or "…" in text or bool(SAD_OR_DEEP_WORDS_RE.search(text))
 
@@ -277,32 +306,45 @@ def _compute_segment_prosody(
         pitch_d -= 1
         acting_note = "Read like an articulate, calm National Geographic documentary narrator with clear emphasis."
     else:
-        acting_note = "Read naturally like a real human speaker with authentic emotion, breathing, and word emphasis."
+        acting_note = "Read naturally like a real voice actor performing a character in a movie with authentic emotion and breathing."
 
-    # Mirror original speaker's real vocal intensity & text emotion
-    if is_deep_sad:
-        rate_d -= 4
-        pitch_d -= 2
-        acting_note += " This line is emotional/reflective — soften tone and linger slightly."
+    # Mirror original actor's real vocal intensity & character emotion!
+    if is_angry or (is_exclaim and energy_ratio > 1.32):
+        rate_d += 5
+        pitch_d += 5
+        vol_d += 10
+        emo_gain = 1.15
+        acting_note += " Character is angry, urgent, or confronting someone — deliver with strong intensity and sharp emphasis!"
+    elif is_deep_sad:
+        rate_d -= 7
+        pitch_d -= 4
+        vol_d -= 5
+        emo_gain = 0.85
+        acting_note += " Character is emotional, apologetic, or sorrowful — soften voice, slow down, and linger with feeling."
     elif is_exclaim or energy_ratio > 1.28:
-        rate_d += 3
-        pitch_d += 4
-        vol_d += 6
-        acting_note += " This line has high excitement/emphasis — project warm energy!"
+        rate_d += 4
+        pitch_d += 5
+        vol_d += 8
+        emo_gain = 1.11
+        acting_note += " Character is excited or shocked — project lively, expressive energy!"
     elif is_question:
-        pitch_d += 3
-        acting_note += " This line is a question — use natural rising curiosity inflection."
-    elif energy_ratio < 0.68:
-        rate_d -= 3
-        pitch_d -= 2
+        pitch_d += 4
+        emo_gain = 1.03
+        acting_note += " Character is asking a question — use natural rising curiosity inflection."
+    elif energy_ratio < 0.65:
+        rate_d -= 6
+        pitch_d -= 3
+        vol_d -= 6
+        emo_gain = 0.84
+        acting_note += " Original actor speaks softly or intimately — keep voice gentle and close."
 
     rate_clamped = max(-22, min(32, rate_d))
-    pitch_clamped = max(-10, min(12, pitch_d))
-    vol_clamped = max(-10, min(18, vol_d))
-    return f"{rate_clamped:+d}%", f"{pitch_clamped:+d}Hz", f"{vol_clamped:+d}%", acting_note
+    pitch_clamped = max(-12, min(14, pitch_d))
+    vol_clamped = max(-12, min(20, vol_d))
+    return f"{rate_clamped:+d}%", f"{pitch_clamped:+d}Hz", f"{vol_clamped:+d}%", acting_note, emo_gain
 
 
-def _master_voice_audio(samples: np.ndarray) -> np.ndarray:
+def _master_voice_audio(samples: np.ndarray, emotion_gain_scale: float = 1.0) -> np.ndarray:
     if samples.size == 0:
         return samples
     audio = samples.astype(np.float32)
@@ -311,11 +353,11 @@ def _master_voice_audio(samples: np.ndarray) -> np.ndarray:
             audio = _VOICE_MASTER_BOARD(audio, SAMPLE_RATE).astype(np.float32)
         except Exception:
             pass
-    # Consistent broadcast loudness leveling so short words & stretched clips stay equally loud and crisp!
+    # Preserve real character loudness dynamics (soft/sad vs normal vs dramatic/angry) instead of flattening all lines!
     rms = float(np.sqrt(np.mean(audio * audio)))
     if rms > 1e-4:
-        target_rms = 0.215
-        gain = min(2.2, max(0.75, target_rms / rms))
+        target_rms = 0.215 * max(0.76, min(1.22, float(emotion_gain_scale)))
+        gain = min(2.2, max(0.70, target_rms / rms))
         audio = audio * gain
     peak = float(np.max(np.abs(audio)))
     if peak > 0.92:
@@ -329,12 +371,21 @@ def _trim_silence(samples: np.ndarray, threshold: float = 0.0040) -> np.ndarray:
     active = np.where(np.abs(samples) > threshold)[0]
     if active.size == 0:
         return np.zeros(0, dtype=np.float32)
-    # Keep natural 35ms onset & 65ms release breath tail so words never sound chopped!
+    # Keep natural 35ms onset & 70ms release breath tail + smooth cosine edge fades so words NEVER sound chopped!
     pad_head = int(0.035 * SAMPLE_RATE)
-    pad_tail = int(0.065 * SAMPLE_RATE)
+    pad_tail = int(0.070 * SAMPLE_RATE)
     s = max(0, int(active[0]) - pad_head)
     e = min(samples.size, int(active[-1]) + pad_tail)
-    return samples[s:e]
+    clipped = samples[s:e].astype(np.float32, copy=True)
+    fade_in = min(int(0.012 * SAMPLE_RATE), clipped.size // 4)
+    fade_out = min(int(0.024 * SAMPLE_RATE), clipped.size // 3)
+    if fade_in > 4:
+        t_in = np.linspace(0.0, np.pi, fade_in, dtype=np.float32)
+        clipped[:fade_in] *= 0.5 * (1.0 - np.cos(t_in))
+    if fade_out > 4:
+        t_out = np.linspace(0.0, np.pi, fade_out, dtype=np.float32)
+        clipped[-fade_out:] *= 0.5 * (1.0 + np.cos(t_out))
+    return clipped
 
 
 async def _try_gemini_acting_tts(
@@ -473,24 +524,27 @@ async def _synthesize_one_tts(
     openai_key: str,
     openai_base: str,
     sem: asyncio.Semaphore,
+    char_pitch_offset_hz: int = 0,
+    continues_next: bool = False,
 ) -> tuple[int, Optional[Path]]:
     spoken_raw = seg.extra_translations.get(target_lang) or seg.vi_text or ""
-    text = _prepare_expressive_tts_text(spoken_raw, target_lang)
+    text = _prepare_expressive_tts_text(spoken_raw, target_lang, continues_next=continues_next)
     if not text:
         return seg.id, None
 
-    rate_str, pitch_str, vol_str, acting_note = _compute_segment_prosody(
+    rate_str, pitch_str, vol_str, acting_note, emo_gain = _compute_segment_prosody(
         text=text,
         seg_idx=seg_idx,
         energy_ratio=energy_ratio,
         base_rate=options.base_speech_rate,
         emotion_style=options.emotion_style,
+        char_pitch_offset_hz=char_pitch_offset_hz,
     )
 
     mp3_path = tts_dir / f"seg_{seg.id:04d}.mp3"
     wav_path = tts_dir / f"seg_{seg.id:04d}_trim.wav"
 
-    cache_sig = f"v3|{options.tts_engine}|{voice_id}|{gender}|{rate_str}|{pitch_str}|{vol_str}|{text}"
+    cache_sig = f"v4|{options.tts_engine}|{voice_id}|{gender}|{rate_str}|{pitch_str}|{vol_str}|{emo_gain:.2f}|{text}"
     cache_key = hashlib.sha1(cache_sig.encode("utf-8")).hexdigest()
     cached_wav = TTS_CACHE_DIR / f"{cache_key}.wav"
     if cached_wav.exists() and cached_wav.stat().st_size > 256:
@@ -552,7 +606,7 @@ async def _synthesize_one_tts(
         trimmed = _trim_silence(raw_audio)
         if trimmed.size == 0:
             return seg.id, None
-        mastered = await asyncio.to_thread(_master_voice_audio, trimmed)
+        mastered = await asyncio.to_thread(_master_voice_audio, trimmed, emo_gain)
         await asyncio.to_thread(sf.write, str(wav_path), mastered, SAMPLE_RATE, subtype="PCM_16")
         try:
             tmp_cache = TTS_CACHE_DIR / f".tmp_{cache_key}_{seg.id}.wav"
@@ -639,10 +693,11 @@ async def build_dubbed_audio(
     openai_key = oa_creds["api_key"] if oa_creds else ""
     openai_base = oa_creds["base_url"] if oa_creds else "https://api.openai.com/v1"
 
-    def _analyze_speakers_and_energy() -> tuple[dict[int, str], dict[int, str], dict[int, float]]:
+    def _analyze_speakers_and_energy() -> tuple[dict[int, str], dict[int, str], dict[int, float], dict[int, int]]:
         voices_out: dict[int, str] = {}
         genders_out: dict[int, str] = {}
         rms_map: dict[int, float] = {}
+        f0_map: dict[int, float] = {}
         has_wav = has_orig_audio and orig_wav.exists()
         f_pitch = sf.SoundFile(str(orig_wav), "r") if has_wav else None
         try:
@@ -657,10 +712,11 @@ async def build_dubbed_audio(
                         sl = f_pitch.read(s1 - s0, dtype="float32", always_2d=True)
                         mono_sl = np.mean(sl, axis=1)
                         seg_rms = float(np.sqrt(np.mean(mono_sl * mono_sl))) + 1e-6
-                        if options.voice_mode == "auto_gender" and chosen_gender not in ("female", "male"):
-                            chosen_gender = detect_segment_speaker_gender(
-                                mono_sl, SAMPLE_RATE, 0.0, (s1 - s0) / SAMPLE_RATE
-                            )
+                        est_f0 = _estimate_segment_f0_hz(mono_sl, SAMPLE_RATE, 0.0, (s1 - s0) / SAMPLE_RATE)
+                        if est_f0 is not None:
+                            f0_map[seg.id] = est_f0
+                            if options.voice_mode == "auto_gender" and chosen_gender not in ("female", "male"):
+                                chosen_gender = "male" if est_f0 < 168.0 else "female"
 
                 if chosen_gender not in ("female", "male"):
                     if options.voice_mode == "alternating":
@@ -684,9 +740,24 @@ async def build_dubbed_audio(
         med_rms = float(np.median(list(rms_map.values()))) if rms_map else 0.05
         med_rms = max(1e-4, med_rms)
         energy_ratios = {sid: float(r / med_rms) for sid, r in rms_map.items()}
-        return voices_out, genders_out, energy_ratios
 
-    seg_voices, seg_genders, seg_energies = await asyncio.to_thread(_analyze_speakers_and_energy)
+        # Compute per-character subtle timbre pitch offset (±4Hz) relative to same-gender median F0!
+        gender_med_f0: dict[str, float] = {}
+        for g_key in ("female", "male"):
+            vals = [f0_map[s.id] for s in segments if genders_out.get(s.id) == g_key and s.id in f0_map]
+            gender_med_f0[g_key] = float(np.median(vals)) if vals else (215.0 if g_key == "female" else 130.0)
+        pitch_offsets: dict[int, int] = {}
+        for seg in segments:
+            if seg.id in f0_map:
+                ref_f0 = gender_med_f0.get(genders_out.get(seg.id, "female"), 180.0)
+                rel_ratio = (f0_map[seg.id] - ref_f0) / max(30.0, ref_f0)
+                pitch_offsets[seg.id] = max(-4, min(4, int(round(rel_ratio * 14.0))))
+            else:
+                pitch_offsets[seg.id] = 0
+
+        return voices_out, genders_out, energy_ratios, pitch_offsets
+
+    seg_voices, seg_genders, seg_energies, seg_pitch_offsets = await asyncio.to_thread(_analyze_speakers_and_energy)
     wav_map: dict[int, Optional[Path]] = {}
 
     async def _wrapped(idx: int, seg: SegmentItem) -> None:
@@ -694,6 +765,12 @@ async def build_dubbed_audio(
         v_id = seg_voices[seg.id]
         gen = seg_genders[seg.id]
         en_r = seg_energies.get(seg.id, 1.0)
+        p_off = seg_pitch_offsets.get(seg.id, 0)
+        continues_next = False
+        if idx + 1 < len(segments):
+            nxt = segments[idx + 1]
+            if (nxt.start - seg.end) <= 0.38 and seg_genders.get(nxt.id) == gen:
+                continues_next = True
         seg_id, wpath = await _synthesize_one_tts(
             seg=seg,
             seg_idx=idx,
@@ -707,6 +784,8 @@ async def build_dubbed_audio(
             openai_key=openai_key,
             openai_base=openai_base,
             sem=sem,
+            char_pitch_offset_hz=p_off,
+            continues_next=continues_next,
         )
         wav_map[seg_id] = wpath
         completed_count += 1

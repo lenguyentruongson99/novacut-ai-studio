@@ -108,6 +108,24 @@ WATERMARK_NOISE_RE = re.compile(
     re.IGNORECASE,
 )
 
+
+def _is_garbled_ocr_noise(text: str) -> bool:
+    """Rejects background handwriting/math/artifact OCR noise like '(c bát' or 'K. hi chait 12-, tri thi (c 3,'."""
+    t = (text or "").strip()
+    if len(t) < 2:
+        return True
+    # Unbalanced parenthesis with short cryptic fragment (classic math/handwriting OCR glitch)
+    if ("(" in t and ")" not in t) or (")" in t and "(" not in t):
+        if re.search(r"\([a-zA-Z0-9]{1,2}\s", t):
+            return True
+    # Excessive non-word symbols/punctuation ratio (> 32% of non-space chars)
+    non_sp = [c for c in t if not c.isspace()]
+    if non_sp:
+        sym_cnt = sum(1 for c in non_sp if not c.isalnum() and ord(c) < 0x00C0)
+        if sym_cnt / len(non_sp) > 0.34 and len(non_sp) >= 6:
+            return True
+    return False
+
 VI_COLLOCATION_FIXES: list[tuple[re.Pattern, str]] = [
     (re.compile(r"\bđăng\s+sau\b", re.IGNORECASE), "đằng sau"),
     (re.compile(r"\bcâu\s+hội\b", re.IGNORECASE), "cơ hội"),
@@ -349,7 +367,7 @@ def _run_montage_vision_ocr(
             # Sort strictly top-to-bottom (smaller py first), then left-to-right on the same line
             obs_list.sort(key=lambda x: (round(x[0] / max(5.0, strip_h * 0.045)), x[1]))
             joined = re.sub(r"\s+", " ", " ".join(x[2] for x in obs_list)).strip()
-            if joined:
+            if joined and not _is_garbled_ocr_noise(joined):
                 decoded[orig_idx] = joined
 
     return decoded
