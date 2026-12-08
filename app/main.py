@@ -1368,6 +1368,13 @@ async def api_delete_memory_profile(profile_id: str):
 
 @app.get("/api/creator/jobs")
 async def api_creator_list_jobs():
+    for jf in sorted(AI_PROJECTS_DIR.glob("*/job.json"), reverse=True)[:30]:
+        jid = jf.parent.name
+        if jid not in AI_JOBS:
+            try:
+                AI_JOBS[jid] = StudioJobStatus.model_validate_json(jf.read_text(encoding="utf-8"))
+            except Exception:
+                continue
     return sorted(AI_JOBS.values(), key=lambda j: j.job_id, reverse=True)[:25]
 
 

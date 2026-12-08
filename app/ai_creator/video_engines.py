@@ -1341,6 +1341,53 @@ def _try_ltx_distilled_space(
     return None
 
 
+def _try_framepack_f1_space(
+    image_path: Path,
+    prompt: str,
+    duration_sec: float,
+    seed: int,
+    headers: dict[str, str],
+) -> Optional[bytes]:
+    """Illyasviel FramePack-F1 I2V Space (fluid continuous human dancing & cooking motion)."""
+    base = "https://linoyts-framepack-f1.hf.space"
+    neg_en = "Missing arm, deformed hands, extra fingers, unrealistic contortion, blurry, static, frozen, camera shake"
+    sec_len = max(2, min(5, int(round(duration_sec))))
+    with httpx.Client(timeout=160.0, follow_redirects=True, headers=headers) as c:
+        with image_path.open("rb") as f:
+            up = c.post(f"{base}/gradio_api/upload", files={"files": ("model.jpg", f, "image/jpeg")})
+        if up.status_code != 200:
+            return None
+        u_path = up.json()[0]
+        fd = {"path": u_path, "orig_name": "model.jpg", "mime_type": "image/jpeg", "meta": {"_type": "gradio.FileData"}}
+        cr = c.post(
+            f"{base}/gradio_api/call/process",
+            json={"data": [fd, prompt, False, neg_en, int(seed) % 2147483647, sec_len, 9, 25, 1.0, 10.0, 0.0, 6, True, 16]},
+        )
+        if cr.status_code != 200:
+            return None
+        ev_id = cr.json().get("event_id")
+        if not ev_id:
+            return None
+        vid_url = ""
+        with c.stream("GET", f"{base}/gradio_api/call/process/{ev_id}") as s:
+            last_ev = ""
+            for line in s.iter_lines():
+                if line.startswith("event:"):
+                    last_ev = line.split(":", 1)[1].strip()
+                elif line.startswith("data:") and last_ev == "complete":
+                    arr = json.loads(line[5:].strip())
+                    if arr:
+                        vid_url = _extract_gradio_media_url(base, "/gradio_api", arr[0])
+                    break
+                elif last_ev == "error":
+                    return None
+        if vid_url:
+            vr = c.get(vid_url)
+            if vr.status_code == 200 and len(vr.content) > 15000:
+                return vr.content
+    return None
+
+
 def generate_wan_realistic_dance_clip(
     init_image_path: Path,
     prompt: str,
@@ -1358,6 +1405,7 @@ def generate_wan_realistic_dance_clip(
     providers = [
         ("Wan 2.2 14B AOTI Faster", lambda: _try_wan22_faster_space("https://zerogpu-aoti-wan2-2-fp8da-aoti-faster.hf.space", init_image_path, prompt, duration_sec, seed, headers, False)),
         ("Wan 2.2 14B Preview", lambda: _try_wan22_faster_space("https://r3gm-wan2-2-fp8da-aoti-preview.hf.space", init_image_path, prompt, duration_sec, seed, headers, True)),
+        ("FramePack-F1 Human Motion", lambda: _try_framepack_f1_space(init_image_path, prompt, duration_sec, seed, headers)),
         ("Wan 2.2 14B Preview-2", lambda: _try_wan22_faster_space("https://r3gm-wan2-2-fp8da-aoti-preview2.hf.space", init_image_path, prompt, duration_sec, seed, headers, True)),
         ("Wan 2.1 Fast I2V", lambda: _try_wan21_fast_space(init_image_path, prompt, duration_sec, seed, headers)),
         ("LTX-Video Distilled I2V", lambda: _try_ltx_distilled_space(init_image_path, prompt, duration_sec, seed, headers)),

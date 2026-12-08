@@ -6556,7 +6556,15 @@
       }
       invalidateLockedTryOnModel();
       updateRealHumanPresetPreview(presetId);
-      showAppToast("📷 Đã nạp Người mẫu người thật 100% + Bối cảnh phòng + Điệu nhảy TikTok mẫu!");
+      showAppToast("📷 Đã nạp Người mẫu người thật 100% + Bối cảnh phòng + Vũ đạo uốn eo & múa tay!");
+    });
+  });
+
+  document.querySelectorAll(".quick-dance-style-btn").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const sid = btn.dataset.qstyle || "tiktok_uon_eo_mua_tay";
+      document.getElementById("danceStyleSelect").value = sid;
+      showAppToast(`💃 Đã chọn kiểu vũ đạo: ${btn.textContent.trim()}`);
     });
   });
 
