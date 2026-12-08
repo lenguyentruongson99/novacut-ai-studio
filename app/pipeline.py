@@ -727,9 +727,27 @@ class JobManager:
                         job_id,
                         step="render",
                         progress=base_p + int(span_p * 0.60),
-                        message=f"[{lg_name}] ⚡ Tái sử dụng ngay âm thanh đã lồng (0.01s) — Đang xuất Khung viền & Hình ảnh mới...",
+                        message=f"[{lg_name}] ⚡ Copy nguyên luồng âm thanh sẵn có (0.01s) — Đang thay Khung & Chữ trên GPU siêu tốc...",
                     )
                     dubbed_wav = existing_wav
+                    # If fast_frame_only_no_sub is active and an AAC-encoded output_{lg}.mp4 already exists,
+                    # demux its AAC stream in ~0.08s so FFmpeg uses `-c:a copy` (0.00s audio re-encoding)!
+                    prev_out_mp4 = job_dir / f"output_{lg}.mp4"
+                    cached_m4a = job_dir / f"cached_audio_{lg}.m4a"
+                    if lg_opts.fast_frame_only_no_sub and prev_out_mp4.is_file() and prev_out_mp4.stat().st_size > 4096:
+                        try:
+                            import subprocess as _sp
+                            from .config import ensure_ffmpeg as _ef
+                            _ff, _ = _ef()
+                            _sp.run(
+                                [_ff, "-y", "-v", "error", "-i", str(prev_out_mp4), "-vn", "-c:a", "copy", str(cached_m4a)],
+                                check=True,
+                                timeout=20,
+                            )
+                            if cached_m4a.is_file() and cached_m4a.stat().st_size > 1024:
+                                dubbed_wav = cached_m4a
+                        except Exception:
+                            dubbed_wav = existing_wav
                 else:
                     if (job_dir / tts_sub).exists():
                         shutil.rmtree(job_dir / tts_sub, ignore_errors=True)
@@ -749,7 +767,7 @@ class JobManager:
                     primary_timings_snapshot = [(s.dub_start, s.dub_end, s.speed_factor) for s in job.segments]
 
                 ass_lg: Optional[Path] = None
-                if (
+                if not lg_opts.fast_frame_only_no_sub and (
                     lg_opts.output_mode in ("sub_only", "dub_and_sub")
                     or bool((lg_opts.watermark_text or "").strip())
                     or bool((lg_opts.scrolling_ticker_text or "").strip())
@@ -994,6 +1012,7 @@ class JobManager:
                         )
 
         job.options.reuse_existing_audio_only_visual = False
+        job.options.fast_frame_only_no_sub = False
         job.social_pack = await asyncio.to_thread(
             build_social_post_pack,
             job.title,

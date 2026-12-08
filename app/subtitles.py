@@ -444,13 +444,18 @@ def build_scrolling_marquee_ass_events(
 
 def effective_output_resolution(options: JobOptions, orig_w: int, orig_h: int) -> tuple[int, int]:
     rw, rh = (orig_h, orig_w) if options.rotate_deg in (90, 270) else (orig_w, orig_h)
-    if options.viral_frame_preset == "yt_review_2color":
+    if options.viral_frame_preset in ("yt_review_2color", "yt_cinema_gold", "yt_breaking_red", "yt_neon_cyber"):
         return 1920, 1080
+    if options.viral_frame_preset == "fb_feed_4_5":
+        return 1080, 1350
     if options.viral_frame_preset in (
         "fb_reels_meme",
+        "fb_white_clean",
+        "fb_navy_gold",
         "tiktok_news_60s",
         "tiktok_hanoinews",
         "tiktok_trending_glow",
+        "tiktok_luxury_dark",
     ):
         return 1080, 1920
 
@@ -505,11 +510,13 @@ def write_styled_ass(
     vi_font_px = int(round(options.sub_font_size * (1.88 if (is_portrait and is_karaoke) else (1.78 if is_portrait else 1.95))))
     orig_font_px = max(20, int(round(vi_font_px * 0.68)))
 
-    if options.viral_frame_preset == "fb_reels_meme":
-        # Sit cleanly inside lower center of video right above the 20% crimson meme bar!
+    if options.viral_frame_preset in ("fb_reels_meme", "fb_white_clean", "fb_navy_gold", "tiktok_luxury_dark"):
+        # Sit cleanly inside lower center of video right above the 20% bottom bar!
         margin_v = int(play_y * (0.235 if options.sub_position == "bottom" else 0.30))
-    elif options.viral_frame_preset == "yt_review_2color":
-        # Sit cleanly inside the 16:9 video above the 9.5% black bottom title bar!
+    elif options.viral_frame_preset == "fb_feed_4_5":
+        margin_v = int(play_y * (0.18 if options.sub_position == "bottom" else 0.24))
+    elif options.viral_frame_preset in ("yt_review_2color", "yt_cinema_gold", "yt_breaking_red", "yt_neon_cyber"):
+        # Sit cleanly inside the 16:9 video above the 10% bottom title bar!
         margin_v = int(play_y * (0.125 if options.sub_position == "bottom" else 0.19))
     elif options.viral_frame_preset in ("tiktok_news_60s", "tiktok_hanoinews", "tiktok_trending_glow"):
         margin_v = int(play_y * (0.315 if options.frame_bottom_text.strip() else 0.165))
@@ -714,16 +721,17 @@ def _build_video_filter_complex(
         )
         cur = "[vdehard]"
 
-    # 4A. Viral Social Frame Templates (YouTube 2-Color • FB Reels Meme • 3 TikTok News/Trending Styles)
+    # 4A. Viral Social Frame Templates (12 YouTube / FB / TikTok Styles)
+    scale_flags = "fast_bilinear" if (options.fast_frame_only_no_sub or options.output_mode == "frame_only") else "lanczos"
     if frame_plan is not None and frame_plan.needs_framing:
         if frame_plan.fit_mode == "crop_fill":
             fg_scale = (
-                f"scale={frame_plan.vid_w}:{frame_plan.vid_h}:force_original_aspect_ratio=increase:flags=lanczos,"
+                f"scale={frame_plan.vid_w}:{frame_plan.vid_h}:force_original_aspect_ratio=increase:flags={scale_flags},"
                 f"crop={frame_plan.vid_w}:{frame_plan.vid_h},setsar=1"
             )
         else:
             fg_scale = (
-                f"scale={frame_plan.vid_w}:{frame_plan.vid_h}:force_original_aspect_ratio=decrease:flags=lanczos,"
+                f"scale={frame_plan.vid_w}:{frame_plan.vid_h}:force_original_aspect_ratio=decrease:flags={scale_flags},"
                 f"pad={frame_plan.vid_w}:{frame_plan.vid_h}:(ow-iw)/2:(oh-ih)/2:black,setsar=1"
             )
 
@@ -981,7 +989,10 @@ def render_final_video(
 
     last_err = ""
     for enc in encoders_to_try:
-        cmd = [ffmpeg, "-y", "-threads", "0", "-i", str(source_video)]
+        cmd = [ffmpeg, "-y", "-threads", "0"]
+        if enc == "h264_videotoolbox":
+            cmd += ["-hwaccel", "videotoolbox"]
+        cmd += ["-i", str(source_video)]
         if use_dub_audio and dubbed_wav is not None:
             cmd += ["-i", str(dubbed_wav)]
         if has_logo_img:
@@ -991,20 +1002,29 @@ def render_final_video(
         if overlay_idx is not None and frame_plan is not None and frame_plan.overlay_png is not None:
             cmd += ["-i", str(frame_plan.overlay_png)]
 
+        can_copy_audio = False
         if use_dub_audio and dubbed_wav is not None:
             cmd += ["-filter_complex", fc, "-map", "[vout]", "-map", "1:a:0"]
+            can_copy_audio = dubbed_wav.suffix.lower() in (".m4a", ".aac", ".mp4")
         elif mute_all_audio:
             cmd += ["-filter_complex", fc, "-map", "[vout]", "-an"]
         else:
             cmd += ["-filter_complex", fc, "-map", "[vout]", "-map", "0:a?", *orig_audio_af]
+            can_copy_audio = not bool(orig_audio_af)
 
         cmd += ["-map_metadata", "-1", "-map_chapters", "-1", "-c:v", enc, "-pix_fmt", "yuv420p", "-tag:v", "avc1"]
         if enc == "h264_videotoolbox":
-            cmd += ["-realtime", "false", "-allow_sw", "1", "-q:v", "72"]
+            q_val = "68" if (options.fast_frame_only_no_sub or options.output_mode == "frame_only") else "72"
+            cmd += ["-realtime", "false", "-allow_sw", "1", "-q:v", q_val]
         else:
             cmd += ["-preset", "veryfast", "-crf", "20"]
 
-        cmd += ["-c:a", "aac", "-b:a", "192k", "-movflags", "+faststart", str(output_mp4)]
+        if not mute_all_audio:
+            if can_copy_audio:
+                cmd += ["-c:a", "copy"]
+            else:
+                cmd += ["-c:a", "aac", "-b:a", "192k"]
+        cmd += ["-movflags", "+faststart", str(output_mp4)]
 
         try:
             run_ffmpeg_with_progress(

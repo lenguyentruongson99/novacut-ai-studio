@@ -1219,9 +1219,10 @@
       b.classList.toggle("active", b.dataset.vfpreset === preset);
     });
     const todayStr = new Date().toLocaleDateString("vi-VN");
-    if (preset === "yt_review_2color") {
+    if (preset === "yt_review_2color" || preset === "yt_cinema_gold" || preset === "yt_breaking_red" || preset === "yt_neon_cyber") {
       document.getElementById("targetAspectSelect").value = "16:9_blur";
-      document.getElementById("trFrameAccentColorInput").value = "#F5D033";
+      document.getElementById("trFrameAccentColorInput").value = preset === "yt_neon_cyber" ? "#22D3EE" : "#F5D033";
+      if (preset === "yt_breaking_red") document.getElementById("trFrameBarColorInput").value = "#B91C1C";
       document.getElementById("trSubAnimSelect").value = "static_clean";
       subThemeSelect.value = "classic_white";
       document.getElementById("trAntiCopyrightCheck").checked = true;
@@ -1231,9 +1232,9 @@
       if (!document.getElementById("trFrameBotTextInput").value.trim()) {
         document.getElementById("trFrameBotTextInput").value = "Review Phim: [Siêu Phẩm Chọn Lọc] (Bản Full)";
       }
-    } else if (preset === "fb_reels_meme") {
-      document.getElementById("targetAspectSelect").value = "9:16_blur";
-      document.getElementById("trFrameBarColorInput").value = "#C93333";
+    } else if (preset === "fb_reels_meme" || preset === "fb_white_clean" || preset === "fb_navy_gold" || preset === "fb_feed_4_5") {
+      document.getElementById("targetAspectSelect").value = preset === "fb_feed_4_5" ? "4:5_blur" : "9:16_blur";
+      document.getElementById("trFrameBarColorInput").value = preset === "fb_white_clean" ? "#DC2626" : "#C93333";
       document.getElementById("trFrameAccentColorInput").value = "#F5D033";
       document.getElementById("trSubHighlightColorInput").value = "#FF3DC8";
       document.getElementById("trSubAnimSelect").value = "karaoke_word_pop";
@@ -1241,10 +1242,19 @@
       document.getElementById("trAntiCopyrightCheck").checked = true;
       subThemeSelect.value = "fb_karaoke_pink";
       if (!document.getElementById("trFrameTopTextInput").value.trim()) {
-        document.getElementById("trFrameTopTextInput").value = "KHOẢNH KHẮC HÀI HƯỚC KHÔNG NHỊN ĐƯỢC CƯỜI";
+        document.getElementById("trFrameTopTextInput").value = "KHOẢNH KHẮC [CỰC ĐỈNH] KHÔNG THỂ BỎ LỠ";
       }
       if (!document.getElementById("trFrameBadgeTextInput").value.trim()) {
         document.getElementById("trFrameBadgeTextInput").value = "#XU HƯỚNG REELS";
+      }
+    } else if (preset === "tiktok_luxury_dark") {
+      document.getElementById("targetAspectSelect").value = "9:16_blur";
+      document.getElementById("trFrameAccentColorInput").value = "#F5D033";
+      document.getElementById("trSubAnimSelect").value = "karaoke_word_pop";
+      document.getElementById("trAntiCopyrightCheck").checked = true;
+      subThemeSelect.value = "tiktok_karaoke_gold";
+      if (!document.getElementById("trFrameTopTextInput").value.trim()) {
+        document.getElementById("trFrameTopTextInput").value = "CÂU CHUYỆN [GÂY BÃO] MẠNG XÃ HỘI";
       }
     } else if (preset === "tiktok_news_60s") {
       document.getElementById("targetAspectSelect").value = "9:16_blur";
@@ -1582,8 +1592,80 @@
     applyVisualFrameToActiveJob(e.currentTarget);
   });
 
-  document.getElementById("resQuickChangeFrameBtn").addEventListener("click", (e) => {
-    applyVisualFrameToActiveJob(e.currentTarget);
+  document.getElementById("resQuickChangeFrameBtn").addEventListener("click", () => {
+    const box = document.getElementById("resInlineFrameEditor");
+    if (box) {
+      box.scrollIntoView({ behavior: "smooth", block: "center" });
+      document.getElementById("resFrameTopInput")?.focus();
+    }
+  });
+
+  document.getElementById("resApplyInlineFrameBtn").addEventListener("click", async (e) => {
+    if (!state.activeJob) return;
+    const btn = e.currentTarget;
+    btn.disabled = true;
+    const prevOpts = state.activeJob.options || {};
+    const hasSegs = Array.isArray(state.activeJob.segments) && state.activeJob.segments.length > 0;
+    const editLg =
+      state.activeViewLang && state.activeViewLang !== "orig"
+        ? state.activeViewLang
+        : prevOpts.target_lang || "vi";
+    const segs = hasSegs ? collectEditedSegmentsFromDom(editLg) : [];
+
+    const newPreset = document.getElementById("resFramePresetSelect").value || "none";
+    const newTop = document.getElementById("resFrameTopInput").value.trim();
+    const newBot = document.getElementById("resFrameBotInput").value.trim();
+    const newBadge = document.getElementById("resFrameBadgeInput").value.trim();
+    const newBarCol = document.getElementById("resFrameBarColorInput").value || "#C93333";
+    const newAccCol = document.getElementById("resFrameAccentColorInput").value || "#F5D033";
+    const fastNoSub = document.getElementById("resFastNoSubCheck").checked;
+
+    // Keep top form synced too
+    document.getElementById("trViralFrameSelect").value = newPreset;
+    document.getElementById("trFrameTopTextInput").value = newTop;
+    document.getElementById("trFrameBotTextInput").value = newBot;
+    document.getElementById("trFrameBadgeTextInput").value = newBadge;
+    document.getElementById("trFrameBarColorInput").value = newBarCol;
+    document.getElementById("trFrameAccentColorInput").value = newAccCol;
+
+    const mergedOpts = {
+      ...prevOpts,
+      viral_frame_preset: newPreset,
+      frame_top_text: newTop,
+      frame_bottom_text: newBot,
+      frame_badge_text: newBadge,
+      frame_bar_color: newBarCol,
+      frame_accent_color: newAccCol,
+      output_mode: hasSegs ? (prevOpts.output_mode || "dub_and_sub") : "frame_only",
+      target_lang: editLg,
+      multi_dub_all_langs: false,
+      singing_mode: "speech_only",
+      custom_srt_text: "",
+      reuse_existing_audio_only_visual: true,
+      fast_frame_only_no_sub: fastNoSub,
+    };
+
+    showAppToast(
+      fastNoSub
+        ? "⚡ Đang thay Khung & Sửa Chữ chế độ SIÊU TỐC GPU (Copy âm thanh 0s, bỏ qua vẽ Sub)..."
+        : "⚡ Đang thay Khung & Sửa Chữ giữ nguyên giọng đã lồng (Không chạy lại AI)..."
+    );
+    try {
+      const r = await fetch(`/api/jobs/${state.activeJob.job_id}/rerender`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ segments: segs, options: mergedOpts }),
+      });
+      if (r.ok) {
+        watchTranslateJob(state.activeJob.job_id);
+      } else {
+        const d = await r.json().catch(() => ({}));
+        throw new Error(parseApiError(d, "Không thể thay khung cho video này."));
+      }
+    } catch (err) {
+      showAppToast(err.message, true);
+      btn.disabled = false;
+    }
   });
 
   document.getElementById("trJumpToEditorFrameBtn").addEventListener("click", () => {
@@ -1647,6 +1729,7 @@
         document.getElementById("trRunFrameOnlyNowBtn").disabled = false;
         document.getElementById("trApplyVisualToActiveBtn").disabled = false;
         document.getElementById("resQuickChangeFrameBtn").disabled = false;
+        document.getElementById("resApplyInlineFrameBtn").disabled = false;
         document.getElementById("rerenderBtn").disabled = false;
         document.getElementById("dubFromCurrentSubBtn").disabled = false;
         document.getElementById("dubAllSubLangsBtn").disabled = false;
@@ -1659,6 +1742,7 @@
         document.getElementById("trRunFrameOnlyNowBtn").disabled = false;
         document.getElementById("trApplyVisualToActiveBtn").disabled = false;
         document.getElementById("resQuickChangeFrameBtn").disabled = false;
+        document.getElementById("resApplyInlineFrameBtn").disabled = false;
         document.getElementById("rerenderBtn").disabled = false;
         document.getElementById("dubFromCurrentSubBtn").disabled = false;
         document.getElementById("dubAllSubLangsBtn").disabled = false;
@@ -1938,6 +2022,16 @@
 
     document.getElementById("dubFromSubBox").classList.toggle("hidden", isFrameOnlyNoSeg);
     document.getElementById("downloadBiSrtLink").classList.toggle("hidden", isFrameOnlyNoSeg);
+
+    // Populate inline Quick Frame & Text Editor right below the video player!
+    const jo = job.options || {};
+    document.getElementById("resFramePresetSelect").value = jo.viral_frame_preset || "none";
+    document.getElementById("resFrameTopInput").value = jo.frame_top_text || "";
+    document.getElementById("resFrameBotInput").value = jo.frame_bottom_text || "";
+    document.getElementById("resFrameBadgeInput").value = jo.frame_badge_text || "";
+    document.getElementById("resFrameBarColorInput").value = jo.frame_bar_color || "#C93333";
+    document.getElementById("resFrameAccentColorInput").value = jo.frame_accent_color || "#F5D033";
+    document.getElementById("resApplyInlineFrameBtn").disabled = false;
 
     document.getElementById("resDubVoiceModeSelect").value = job.options?.voice_mode || "auto_gender";
     document.getElementById("resDubKeepSubCheck").checked = job.options?.output_mode !== "dub_only";

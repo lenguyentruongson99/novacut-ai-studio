@@ -24,10 +24,17 @@ TargetAspectType = Literal[
 ViralFramePresetType = Literal[
     "none",
     "yt_review_2color",
+    "yt_cinema_gold",
+    "yt_breaking_red",
+    "yt_neon_cyber",
     "fb_reels_meme",
+    "fb_white_clean",
+    "fb_navy_gold",
+    "fb_feed_4_5",
     "tiktok_news_60s",
     "tiktok_hanoinews",
     "tiktok_trending_glow",
+    "tiktok_luxury_dark",
 ]
 
 SubAnimationModeType = Literal[
@@ -168,6 +175,7 @@ class JobOptions(BaseModel):
     logo_opacity: float = Field(default=0.92, ge=0.1, le=1.0)
     color_boost: bool = False
     reuse_existing_audio_only_visual: bool = False
+    fast_frame_only_no_sub: bool = False
 
 
 class RerenderRequest(BaseModel):

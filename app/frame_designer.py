@@ -683,6 +683,316 @@ def _build_viral_social_preset_plan(
             mask_png=None,
         )
 
+    # 1B. YOUTUBE CINEMA GOLD LUXURY FRAME (16:9 - Deep Navy/Charcoal + Double Gold Lines)
+    if preset == "yt_cinema_gold":
+        out_w, out_h = compute_canvas_dimensions(src_w, src_h, "16:9", output_res if output_res != "auto" else "1080p")
+        bar_h = max(72, int(round(out_h * 0.105)) // 2 * 2)
+        side_m = max(24, int(round(out_w * 0.025)) // 2 * 2)
+        vid_w = out_w - 2 * side_m
+        vid_h = out_h - 2 * bar_h
+        vx, vy = side_m, bar_h
+
+        bg = _render_studio_gradient_backdrop(out_w, out_h, "yt_cinema_gold")
+        backdrop_path = work_dir / "frame_backdrop.png"
+        bg.save(backdrop_path, quality=95)
+
+        deco = Image.new("RGBA", (out_w, out_h), (0, 0, 0, 0))
+        dr = ImageDraw.Draw(deco)
+        gold_hi = (acc_r, acc_g, acc_b, 245)
+        dr.rectangle((vx - 3, vy - 3, vx + vid_w + 2, vy + vid_h + 2), outline=gold_hi, width=3)
+        dr.rectangle((vx - 9, vy - 9, vx + vid_w + 8, vy + vid_h + 8), outline=(acc_r, acc_g, acc_b, 105), width=1)
+        if frame_top_text.strip():
+            _draw_two_color_single_line(
+                dr, frame_top_text.strip(), int(out_w * 0.04), int(out_w * 0.96), vy // 2,
+                max_font_px=max(26, int(round(bar_h * 0.44))), min_font_px=20,
+                base_rgba=white_rgba, accent_rgba=accent_rgba, stroke_px=2, auto_highlight=True,
+            )
+        if frame_bottom_text.strip():
+            _draw_two_color_single_line(
+                dr, frame_bottom_text.strip(), int(out_w * 0.04), int(out_w * 0.96), vy + vid_h + bar_h // 2,
+                max_font_px=max(24, int(round(bar_h * 0.40))), min_font_px=18,
+                base_rgba=(236, 232, 220, 255), accent_rgba=accent_rgba, stroke_px=1, auto_highlight=True,
+            )
+        if frame_badge_text.strip():
+            _draw_skewed_pill(
+                dr, frame_badge_text.strip().upper(), vx + 16, vy + 14,
+                font_px=max(18, int(round(out_h * 0.024))), fill_rgba=gold_hi, text_rgba=(18, 16, 12, 255),
+            )
+        overlay_path = work_dir / "frame_overlay.png"
+        deco.save(overlay_path)
+        return FrameLayoutPlan(
+            needs_framing=True, is_motion_bg=False, fit_mode="crop_fill" if src_w >= src_h else "contain_frame",
+            out_w=out_w, out_h=out_h, vid_x=vx, vid_y=vy, vid_w=vid_w, vid_h=vid_h,
+            corner_radius=0, backdrop_png=backdrop_path, overlay_png=overlay_path, mask_png=None,
+        )
+
+    # 1C. YOUTUBE BREAKING NEWS / DRAMA CRIMSON RED HEADER (16:9)
+    if preset == "yt_breaking_red":
+        out_w, out_h = compute_canvas_dimensions(src_w, src_h, "16:9", output_res if output_res != "auto" else "1080p")
+        bar_h = max(72, int(round(out_h * 0.105)) // 2 * 2)
+        side_m = max(12, int(round(out_w * 0.012)) // 2 * 2)
+        vid_w = out_w - 2 * side_m
+        vid_h = out_h - 2 * bar_h
+        vx, vy = side_m, bar_h
+
+        bar_rgb = _hex_to_rgb(frame_bar_color, (185, 28, 28))
+        bg = Image.new("RGB", (out_w, out_h), (14, 16, 22))
+        bdr = ImageDraw.Draw(bg)
+        bdr.rectangle((0, 0, out_w, vy), fill=bar_rgb)
+        bdr.rectangle((0, vy - 5, out_w, vy), fill=(acc_r, acc_g, acc_b))
+        bdr.rectangle((0, vy + vid_h, out_w, out_h), fill=(18, 22, 32))
+        bdr.rectangle((0, vy + vid_h, out_w, vy + vid_h + 4), fill=bar_rgb)
+        backdrop_path = work_dir / "frame_backdrop.png"
+        bg.save(backdrop_path, quality=95)
+
+        deco = Image.new("RGBA", (out_w, out_h), (0, 0, 0, 0))
+        dr = ImageDraw.Draw(deco)
+        if frame_top_text.strip():
+            _draw_two_color_single_line(
+                dr, frame_top_text.strip().upper(), int(out_w * 0.03), int(out_w * 0.97), vy // 2,
+                max_font_px=max(26, int(round(bar_h * 0.46))), min_font_px=20,
+                base_rgba=white_rgba, accent_rgba=accent_rgba, stroke_px=2, auto_highlight=True,
+            )
+        if frame_bottom_text.strip():
+            _draw_two_color_single_line(
+                dr, frame_bottom_text.strip(), int(out_w * 0.03), int(out_w * 0.97), vy + vid_h + bar_h // 2,
+                max_font_px=max(24, int(round(bar_h * 0.42))), min_font_px=18,
+                base_rgba=white_rgba, accent_rgba=accent_rgba, stroke_px=0, auto_highlight=True,
+            )
+        if frame_badge_text.strip():
+            _draw_skewed_pill(
+                dr, frame_badge_text.strip().upper(), vx + 18, vy + 16,
+                font_px=max(20, int(round(out_h * 0.025))), fill_rgba=(*bar_rgb, 242), text_rgba=white_rgba,
+            )
+        overlay_path = work_dir / "frame_overlay.png"
+        deco.save(overlay_path)
+        return FrameLayoutPlan(
+            needs_framing=True, is_motion_bg=False, fit_mode="crop_fill" if src_w >= src_h else "contain_frame",
+            out_w=out_w, out_h=out_h, vid_x=vx, vid_y=vy, vid_w=vid_w, vid_h=vid_h,
+            corner_radius=0, backdrop_png=backdrop_path, overlay_png=overlay_path, mask_png=None,
+        )
+
+    # 1D. YOUTUBE NEON CYBERPUNK GAMING / TECH REVIEW FRAME (16:9)
+    if preset == "yt_neon_cyber":
+        out_w, out_h = compute_canvas_dimensions(src_w, src_h, "16:9", output_res if output_res != "auto" else "1080p")
+        bar_h = max(72, int(round(out_h * 0.105)) // 2 * 2)
+        side_m = max(24, int(round(out_w * 0.025)) // 2 * 2)
+        vid_w = out_w - 2 * side_m
+        vid_h = out_h - 2 * bar_h
+        vx, vy = side_m, bar_h
+
+        bg = _render_studio_gradient_backdrop(out_w, out_h, "yt_cyber_neon")
+        backdrop_path = work_dir / "frame_backdrop.png"
+        bg.save(backdrop_path, quality=95)
+
+        deco = Image.new("RGBA", (out_w, out_h), (0, 0, 0, 0))
+        dr = ImageDraw.Draw(deco)
+        dr.rectangle((vx - 3, vy - 3, vx + vid_w + 2, vy + vid_h + 2), outline=(34, 211, 238, 245), width=3)
+        dr.rectangle((vx - 8, vy - 8, vx + vid_w + 7, vy + vid_h + 7), outline=(232, 121, 249, 140), width=2)
+        neon_acc = (34, 211, 238, 255) if frame_accent_color.upper() == "#F5D033" else accent_rgba
+        if frame_top_text.strip():
+            _draw_two_color_single_line(
+                dr, frame_top_text.strip(), int(out_w * 0.04), int(out_w * 0.96), vy // 2,
+                max_font_px=max(26, int(round(bar_h * 0.45))), min_font_px=20,
+                base_rgba=white_rgba, accent_rgba=neon_acc, stroke_px=2, auto_highlight=True,
+            )
+        if frame_bottom_text.strip():
+            _draw_two_color_single_line(
+                dr, frame_bottom_text.strip(), int(out_w * 0.04), int(out_w * 0.96), vy + vid_h + bar_h // 2,
+                max_font_px=max(24, int(round(bar_h * 0.40))), min_font_px=18,
+                base_rgba=(226, 232, 240, 255), accent_rgba=(244, 114, 182, 255), stroke_px=1, auto_highlight=True,
+            )
+        if frame_badge_text.strip():
+            _draw_skewed_pill(
+                dr, frame_badge_text.strip().upper(), vx + 16, vy + 14,
+                font_px=max(18, int(round(out_h * 0.024))), fill_rgba=(15, 23, 42, 225), text_rgba=(34, 211, 238, 255),
+            )
+        overlay_path = work_dir / "frame_overlay.png"
+        deco.save(overlay_path)
+        return FrameLayoutPlan(
+            needs_framing=True, is_motion_bg=False, fit_mode="crop_fill" if src_w >= src_h else "contain_frame",
+            out_w=out_w, out_h=out_h, vid_x=vx, vid_y=vy, vid_w=vid_w, vid_h=vid_h,
+            corner_radius=0, backdrop_png=backdrop_path, overlay_png=overlay_path, mask_png=None,
+        )
+
+    # 2B. FACEBOOK / TIKTOK CLEAN WHITE VIRAL QUOTE MEME FRAME (9:16)
+    if preset == "fb_white_clean":
+        out_w, out_h = compute_canvas_dimensions(src_w, src_h, "9:16", output_res if output_res != "auto" else "1080p")
+        top_h = max(130, int(round(out_h * 0.21)) // 2 * 2)
+        bot_h = max(120, int(round(out_h * 0.19)) // 2 * 2)
+        vid_w = out_w
+        vid_h = out_h - top_h - bot_h
+        vx, vy = 0, top_h
+
+        bg = Image.new("RGB", (out_w, out_h), (250, 250, 252))
+        bdr = ImageDraw.Draw(bg)
+        bdr.rectangle((0, vy, out_w, vy + vid_h), fill=(0, 0, 0))
+        bdr.rectangle((0, vy - 4, out_w, vy), fill=(226, 232, 240))
+        bdr.rectangle((0, vy + vid_h, out_w, vy + vid_h + 4), fill=(226, 232, 240))
+        backdrop_path = work_dir / "frame_backdrop.png"
+        bg.save(backdrop_path, quality=95)
+
+        deco = Image.new("RGBA", (out_w, out_h), (0, 0, 0, 0))
+        dr = ImageDraw.Draw(deco)
+        bar_rgb = _hex_to_rgb(frame_bar_color, (220, 38, 38))
+        hi_col = (*bar_rgb, 255)
+        dark_ink = (18, 22, 32, 255)
+        if frame_top_text.strip():
+            _draw_two_color_block(
+                dr, frame_top_text.strip(), int(out_w * 0.06), int(out_w * 0.94), int(top_h * 0.60),
+                max_font_px=max(32, int(round(out_w * 0.052))), min_font_px=24, max_chars_line=23,
+                base_rgba=dark_ink, accent_rgba=hi_col, stroke_px=0, auto_highlight=True,
+            )
+        if frame_bottom_text.strip():
+            _draw_two_color_block(
+                dr, frame_bottom_text.strip(), int(out_w * 0.06), int(out_w * 0.94), vy + vid_h + int(bot_h * 0.36),
+                max_font_px=max(26, int(round(out_w * 0.042))), min_font_px=20, max_chars_line=26,
+                base_rgba=(51, 65, 85, 255), accent_rgba=hi_col, stroke_px=0, auto_highlight=True,
+            )
+        if frame_badge_text.strip():
+            _draw_skewed_pill(
+                dr, frame_badge_text.strip().upper(), int(out_w * 0.04), vy + 18,
+                font_px=max(22, int(round(out_w * 0.030))), fill_rgba=(18, 22, 32, 220), text_rgba=white_rgba,
+            )
+        overlay_path = work_dir / "frame_overlay.png"
+        deco.save(overlay_path)
+        return FrameLayoutPlan(
+            needs_framing=True, is_motion_bg=False, fit_mode="crop_fill",
+            out_w=out_w, out_h=out_h, vid_x=vx, vid_y=vy, vid_w=vid_w, vid_h=vid_h,
+            corner_radius=0, backdrop_png=backdrop_path, overlay_png=overlay_path, mask_png=None,
+        )
+
+    # 2C. FACEBOOK / SHORTS LUXURY NAVY & GOLD QUOTE FRAME (9:16)
+    if preset == "fb_navy_gold":
+        out_w, out_h = compute_canvas_dimensions(src_w, src_h, "9:16", output_res if output_res != "auto" else "1080p")
+        top_h = max(130, int(round(out_h * 0.21)) // 2 * 2)
+        bot_h = max(120, int(round(out_h * 0.19)) // 2 * 2)
+        vid_w = out_w
+        vid_h = out_h - top_h - bot_h
+        vx, vy = 0, top_h
+
+        bg = Image.new("RGB", (out_w, out_h), (12, 24, 48))
+        bdr = ImageDraw.Draw(bg)
+        bdr.rectangle((0, vy, out_w, vy + vid_h), fill=(0, 0, 0))
+        bdr.rectangle((0, vy - 5, out_w, vy), fill=(acc_r, acc_g, acc_b))
+        bdr.rectangle((0, vy + vid_h, out_w, vy + vid_h + 5), fill=(acc_r, acc_g, acc_b))
+        backdrop_path = work_dir / "frame_backdrop.png"
+        bg.save(backdrop_path, quality=95)
+
+        deco = Image.new("RGBA", (out_w, out_h), (0, 0, 0, 0))
+        dr = ImageDraw.Draw(deco)
+        if frame_top_text.strip():
+            _draw_two_color_block(
+                dr, frame_top_text.strip().upper(), int(out_w * 0.05), int(out_w * 0.95), int(top_h * 0.60),
+                max_font_px=max(32, int(round(out_w * 0.050))), min_font_px=24, max_chars_line=23,
+                base_rgba=white_rgba, accent_rgba=accent_rgba, stroke_px=2, auto_highlight=True,
+            )
+        if frame_bottom_text.strip():
+            _draw_two_color_block(
+                dr, frame_bottom_text.strip(), int(out_w * 0.05), int(out_w * 0.95), vy + vid_h + int(bot_h * 0.36),
+                max_font_px=max(26, int(round(out_w * 0.042))), min_font_px=20, max_chars_line=26,
+                base_rgba=(226, 232, 240, 255), accent_rgba=accent_rgba, stroke_px=1, auto_highlight=True,
+            )
+        if frame_badge_text.strip():
+            _draw_skewed_pill(
+                dr, frame_badge_text.strip().upper(), int(out_w * 0.04), vy + 18,
+                font_px=max(22, int(round(out_w * 0.030))), fill_rgba=(acc_r, acc_g, acc_b, 242), text_rgba=(12, 24, 48, 255),
+            )
+        overlay_path = work_dir / "frame_overlay.png"
+        deco.save(overlay_path)
+        return FrameLayoutPlan(
+            needs_framing=True, is_motion_bg=False, fit_mode="crop_fill",
+            out_w=out_w, out_h=out_h, vid_x=vx, vid_y=vy, vid_w=vid_w, vid_h=vid_h,
+            corner_radius=0, backdrop_png=backdrop_path, overlay_png=overlay_path, mask_png=None,
+        )
+
+    # 2D. FACEBOOK FEED 4:5 (1080x1350) 2-COLOR VIRAL FRAME
+    if preset == "fb_feed_4_5":
+        out_w, out_h = compute_canvas_dimensions(src_w, src_h, "4:5", output_res if output_res != "auto" else "1080p")
+        top_h = max(110, int(round(out_h * 0.165)) // 2 * 2)
+        bot_h = max(96, int(round(out_h * 0.145)) // 2 * 2)
+        vid_w = out_w
+        vid_h = out_h - top_h - bot_h
+        vx, vy = 0, top_h
+
+        bar_rgb = _hex_to_rgb(frame_bar_color, (15, 23, 42))
+        bg = Image.new("RGB", (out_w, out_h), bar_rgb)
+        bdr = ImageDraw.Draw(bg)
+        bdr.rectangle((0, vy, out_w, vy + vid_h), fill=(0, 0, 0))
+        bdr.rectangle((0, vy - 4, out_w, vy), fill=(acc_r, acc_g, acc_b))
+        bdr.rectangle((0, vy + vid_h, out_w, vy + vid_h + 4), fill=(acc_r, acc_g, acc_b))
+        backdrop_path = work_dir / "frame_backdrop.png"
+        bg.save(backdrop_path, quality=95)
+
+        deco = Image.new("RGBA", (out_w, out_h), (0, 0, 0, 0))
+        dr = ImageDraw.Draw(deco)
+        if frame_top_text.strip():
+            _draw_two_color_block(
+                dr, frame_top_text.strip().upper(), int(out_w * 0.04), int(out_w * 0.96), top_h // 2,
+                max_font_px=max(30, int(round(out_w * 0.048))), min_font_px=22, max_chars_line=25,
+                base_rgba=white_rgba, accent_rgba=accent_rgba, stroke_px=2, auto_highlight=True,
+            )
+        if frame_bottom_text.strip():
+            _draw_two_color_block(
+                dr, frame_bottom_text.strip(), int(out_w * 0.04), int(out_w * 0.96), vy + vid_h + bot_h // 2,
+                max_font_px=max(26, int(round(out_w * 0.040))), min_font_px=20, max_chars_line=28,
+                base_rgba=white_rgba, accent_rgba=accent_rgba, stroke_px=1, auto_highlight=True,
+            )
+        if frame_badge_text.strip():
+            _draw_skewed_pill(
+                dr, frame_badge_text.strip().upper(), int(out_w * 0.03), vy + 16,
+                font_px=max(20, int(round(out_w * 0.028))), fill_rgba=(15, 23, 42, 225), text_rgba=accent_rgba,
+            )
+        overlay_path = work_dir / "frame_overlay.png"
+        deco.save(overlay_path)
+        return FrameLayoutPlan(
+            needs_framing=True, is_motion_bg=False, fit_mode="crop_fill",
+            out_w=out_w, out_h=out_h, vid_x=vx, vid_y=vy, vid_w=vid_w, vid_h=vid_h,
+            corner_radius=0, backdrop_png=backdrop_path, overlay_png=overlay_path, mask_png=None,
+        )
+
+    # 2E. TIKTOK / REELS MATTE BLACK LUXURY CINEMA FRAME (9:16)
+    if preset == "tiktok_luxury_dark":
+        out_w, out_h = compute_canvas_dimensions(src_w, src_h, "9:16", output_res if output_res != "auto" else "1080p")
+        top_h = max(130, int(round(out_h * 0.21)) // 2 * 2)
+        bot_h = max(120, int(round(out_h * 0.20)) // 2 * 2)
+        side_m = max(16, int(round(out_w * 0.022)) // 2 * 2)
+        vid_w = out_w - 2 * side_m
+        vid_h = out_h - top_h - bot_h
+        vx, vy = side_m, top_h
+
+        bg = Image.new("RGB", (out_w, out_h), (6, 7, 10))
+        backdrop_path = work_dir / "frame_backdrop.png"
+        bg.save(backdrop_path, quality=95)
+
+        deco = Image.new("RGBA", (out_w, out_h), (0, 0, 0, 0))
+        dr = ImageDraw.Draw(deco)
+        dr.rectangle((vx - 2, vy - 2, vx + vid_w + 1, vy + vid_h + 1), outline=(acc_r, acc_g, acc_b, 215), width=2)
+        if frame_top_text.strip():
+            _draw_two_color_block(
+                dr, frame_top_text.strip(), int(out_w * 0.06), int(out_w * 0.94), int(top_h * 0.62),
+                max_font_px=max(32, int(round(out_w * 0.050))), min_font_px=24, max_chars_line=23,
+                base_rgba=white_rgba, accent_rgba=accent_rgba, stroke_px=0, auto_highlight=True,
+            )
+        if frame_bottom_text.strip():
+            _draw_two_color_block(
+                dr, frame_bottom_text.strip(), int(out_w * 0.06), int(out_w * 0.94), vy + vid_h + int(bot_h * 0.34),
+                max_font_px=max(26, int(round(out_w * 0.042))), min_font_px=20, max_chars_line=26,
+                base_rgba=(226, 232, 240, 255), accent_rgba=accent_rgba, stroke_px=0, auto_highlight=True,
+            )
+        if frame_badge_text.strip():
+            _draw_skewed_pill(
+                dr, frame_badge_text.strip().upper(), vx + 14, vy + 14,
+                font_px=max(20, int(round(out_w * 0.028))), fill_rgba=(18, 20, 28, 220), text_rgba=accent_rgba,
+            )
+        overlay_path = work_dir / "frame_overlay.png"
+        deco.save(overlay_path)
+        return FrameLayoutPlan(
+            needs_framing=True, is_motion_bg=False, fit_mode="crop_fill" if src_w < src_h else "contain_frame",
+            out_w=out_w, out_h=out_h, vid_x=vx, vid_y=vy, vid_w=vid_w, vid_h=vid_h,
+            corner_radius=0, backdrop_png=backdrop_path, overlay_png=overlay_path, mask_png=None,
+        )
+
     # 2. FACEBOOK REELS DOODLE / MEME COLOR BARS (`Sơ hở là hài` - 9:16)
     if preset == "fb_reels_meme":
         out_w, out_h = compute_canvas_dimensions(src_w, src_h, "9:16", output_res if output_res != "auto" else "1080p")
