@@ -170,7 +170,9 @@ class JobOptions(BaseModel):
     vertical_flip: bool = False
     rotate_deg: Literal[0, 90, 180, 270] = 0
     logo_path: str = ""
-    logo_position: Literal["top_right", "top_left", "bottom_right", "bottom_left", "center"] = "top_right"
+    logo_position: Literal["custom_xy", "top_right", "top_left", "bottom_right", "bottom_left", "center"] = "top_right"
+    logo_x: float = Field(default=0.80, ge=0.0, le=0.98)
+    logo_y: float = Field(default=0.04, ge=0.0, le=0.98)
     logo_scale_pct: int = Field(default=15, ge=3, le=60)
     logo_opacity: float = Field(default=0.92, ge=0.1, le=1.0)
     color_boost: bool = False

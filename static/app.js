@@ -39,6 +39,8 @@
     edRotate: 0,
     edFreeAngle: 0.0,
     trUploadedLogoPath: "",
+    resLogoX: 0.80,
+    resLogoY: 0.04,
     trCustomSrtText: "",
     spUploadedLogoPath: "",
     edUndoStack: [],
@@ -1600,6 +1602,90 @@
     }
   });
 
+  const resDraggableLogo = document.getElementById("resDraggableLogo");
+  const resDraggableLogoImg = document.getElementById("resDraggableLogoImg");
+  const resLogoPosHint = document.getElementById("resLogoPosHint");
+
+  function syncResDraggableLogoUI() {
+    if (!resDraggableLogo) return;
+    const hasLogo = Boolean(state.trUploadedLogoPath && resDraggableLogoImg.getAttribute("src"));
+    resDraggableLogo.classList.toggle("hidden", !hasLogo);
+    if (!hasLogo) return;
+    const scalePct = parseInt(document.getElementById("resLogoScaleRange").value || "15", 10);
+    const opPct = parseInt(document.getElementById("resLogoOpacityRange").value || "92", 10);
+    const pos = document.getElementById("resLogoPosSelect").value || "top_right";
+    resDraggableLogo.style.width = `${scalePct}%`;
+    resDraggableLogo.style.opacity = String(opPct / 100.0);
+
+    if (pos === "top_left") {
+      state.resLogoX = 0.03;
+      state.resLogoY = 0.04;
+    } else if (pos === "top_right") {
+      state.resLogoX = Math.max(0.02, 0.97 - scalePct / 100.0);
+      state.resLogoY = 0.04;
+    } else if (pos === "bottom_left") {
+      state.resLogoX = 0.03;
+      state.resLogoY = 0.78;
+    } else if (pos === "bottom_right") {
+      state.resLogoX = Math.max(0.02, 0.97 - scalePct / 100.0);
+      state.resLogoY = 0.78;
+    } else if (pos === "center") {
+      state.resLogoX = Math.max(0.02, (1 - scalePct / 100.0) / 2);
+      state.resLogoY = 0.42;
+    }
+    resDraggableLogo.style.left = `${(state.resLogoX * 100).toFixed(2)}%`;
+    resDraggableLogo.style.top = `${(state.resLogoY * 100).toFixed(2)}%`;
+    if (resLogoPosHint) {
+      resLogoPosHint.textContent = `X: ${Math.round(state.resLogoX * 100)}% • Y: ${Math.round(state.resLogoY * 100)}%`;
+    }
+  }
+
+  // Smooth mouse & touch drag directly on #resultVideoPlayer!
+  let _resLogoDrag = null;
+  resDraggableLogo.addEventListener("pointerdown", (ev) => {
+    ev.preventDefault();
+    ev.stopPropagation();
+    const wrap = document.getElementById("resultVideoWrap");
+    const wRect = wrap.getBoundingClientRect();
+    const lRect = resDraggableLogo.getBoundingClientRect();
+    _resLogoDrag = {
+      pointerId: ev.pointerId,
+      offsetX: ev.clientX - lRect.left,
+      offsetY: ev.clientY - lRect.top,
+      wRect,
+      lW: lRect.width,
+      lH: lRect.height,
+    };
+    resDraggableLogo.style.cursor = "grabbing";
+    resDraggableLogo.setPointerCapture(ev.pointerId);
+  });
+  resDraggableLogo.addEventListener("pointermove", (ev) => {
+    if (!_resLogoDrag || ev.pointerId !== _resLogoDrag.pointerId) return;
+    const { wRect, offsetX, offsetY, lW, lH } = _resLogoDrag;
+    const maxL = Math.max(1, wRect.width - lW);
+    const maxT = Math.max(1, wRect.height - lH);
+    const px = Math.max(0, Math.min(maxL, ev.clientX - wRect.left - offsetX));
+    const py = Math.max(0, Math.min(maxT, ev.clientY - wRect.top - offsetY));
+    state.resLogoX = Math.max(0.0, Math.min(0.98, px / Math.max(1, wRect.width)));
+    state.resLogoY = Math.max(0.0, Math.min(0.98, py / Math.max(1, wRect.height)));
+    document.getElementById("resLogoPosSelect").value = "custom_xy";
+    resDraggableLogo.style.left = `${(state.resLogoX * 100).toFixed(2)}%`;
+    resDraggableLogo.style.top = `${(state.resLogoY * 100).toFixed(2)}%`;
+    if (resLogoPosHint) {
+      resLogoPosHint.textContent = `✋ Tự do (X: ${Math.round(state.resLogoX * 100)}%, Y: ${Math.round(state.resLogoY * 100)}%)`;
+    }
+  });
+  const _endResLogoDrag = (ev) => {
+    if (!_resLogoDrag || ev.pointerId !== _resLogoDrag.pointerId) return;
+    resDraggableLogo.style.cursor = "grab";
+    try {
+      resDraggableLogo.releasePointerCapture(ev.pointerId);
+    } catch (_) {}
+    _resLogoDrag = null;
+  };
+  resDraggableLogo.addEventListener("pointerup", _endResLogoDrag);
+  resDraggableLogo.addEventListener("pointercancel", _endResLogoDrag);
+
   const resLogoFileInput = document.getElementById("resLogoFileInput");
   document.getElementById("resPickLogoBtn").addEventListener("click", () => resLogoFileInput.click());
   resLogoFileInput.addEventListener("change", async () => {
@@ -1612,14 +1698,17 @@
       const d = await r.json();
       if (!r.ok) throw new Error(parseApiError(d));
       state.trUploadedLogoPath = d.logo_path;
+      const objUrl = URL.createObjectURL(f);
       document.getElementById("resLogoNameLbl").textContent = `✓ ${f.name}`;
       const thumb = document.getElementById("resLogoThumb");
-      thumb.src = URL.createObjectURL(f);
+      thumb.src = objUrl;
       thumb.classList.remove("hidden");
+      resDraggableLogoImg.src = objUrl;
       document.getElementById("resClearLogoBtn").classList.remove("hidden");
       document.getElementById("trLogoNameLbl").textContent = `✓ Đã chọn: ${f.name}`;
       document.getElementById("trClearLogoBtn").classList.remove("hidden");
-      showAppToast(`🏷️ Đã nạp ảnh Logo "${f.name}" — Bấm "⚡ Thay Khung & Sửa Chữ Ngay" để chèn vào video!`);
+      syncResDraggableLogoUI();
+      showAppToast(`🏷️ Đã nạp Logo "${f.name}" — Hãy KÉO THẢ trực tiếp Logo trên màn hình video vào chỗ bạn muốn!`);
     } catch (err) {
       showAppToast(err.message, true);
     } finally {
@@ -1630,15 +1719,20 @@
     state.trUploadedLogoPath = "";
     document.getElementById("resLogoNameLbl").textContent = "";
     document.getElementById("resLogoThumb").classList.add("hidden");
+    resDraggableLogoImg.removeAttribute("src");
+    resDraggableLogo.classList.add("hidden");
     document.getElementById("resClearLogoBtn").classList.add("hidden");
     document.getElementById("trLogoNameLbl").textContent = "";
     document.getElementById("trClearLogoBtn").classList.add("hidden");
   });
+  document.getElementById("resLogoPosSelect").addEventListener("change", syncResDraggableLogoUI);
   document.getElementById("resLogoScaleRange").addEventListener("input", (e) => {
     document.getElementById("resLogoScaleLbl").textContent = `${e.target.value}%`;
+    syncResDraggableLogoUI();
   });
   document.getElementById("resLogoOpacityRange").addEventListener("input", (e) => {
     document.getElementById("resLogoOpacityLbl").textContent = `${e.target.value}%`;
+    syncResDraggableLogoUI();
   });
 
   document.getElementById("resApplyInlineFrameBtn").addEventListener("click", async (e) => {
@@ -1686,6 +1780,8 @@
       frame_accent_color: newAccCol,
       logo_path: newLogoPath,
       logo_position: newLogoPos,
+      logo_x: Number((state.resLogoX ?? 0.80).toFixed(4)),
+      logo_y: Number((state.resLogoY ?? 0.04).toFixed(4)),
       logo_scale_pct: newLogoScale,
       logo_opacity: newLogoOpacity,
       output_mode: hasSegs ? (prevOpts.output_mode || "dub_and_sub") : "frame_only",
@@ -2084,6 +2180,8 @@
     document.getElementById("resFrameBarColorInput").value = jo.frame_bar_color || "#C93333";
     document.getElementById("resFrameAccentColorInput").value = jo.frame_accent_color || "#F5D033";
     document.getElementById("resLogoPosSelect").value = jo.logo_position || "top_right";
+    state.resLogoX = jo.logo_x ?? 0.80;
+    state.resLogoY = jo.logo_y ?? 0.04;
     document.getElementById("resLogoScaleRange").value = String(jo.logo_scale_pct || 15);
     document.getElementById("resLogoScaleLbl").textContent = `${jo.logo_scale_pct || 15}%`;
     const opPct = Math.round((jo.logo_opacity ?? 0.92) * 100);
@@ -2091,9 +2189,14 @@
     document.getElementById("resLogoOpacityLbl").textContent = `${opPct}%`;
     if (jo.logo_path && !state.trUploadedLogoPath) {
       state.trUploadedLogoPath = jo.logo_path;
+      const logoStream = `/api/storage/stream-abs?path=${encodeURIComponent(jo.logo_path)}`;
       document.getElementById("resLogoNameLbl").textContent = `✓ ${jo.logo_path.split("/").pop()}`;
+      document.getElementById("resLogoThumb").src = logoStream;
+      document.getElementById("resLogoThumb").classList.remove("hidden");
+      resDraggableLogoImg.src = logoStream;
       document.getElementById("resClearLogoBtn").classList.remove("hidden");
     }
+    syncResDraggableLogoUI();
     document.getElementById("resApplyInlineFrameBtn").disabled = false;
 
     document.getElementById("resDubVoiceModeSelect").value = job.options?.voice_mode || "auto_gender";

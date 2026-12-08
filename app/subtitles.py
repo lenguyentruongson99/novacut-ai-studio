@@ -875,17 +875,22 @@ def _build_video_filter_complex(
             )
             cur = "[vreframe]"
 
-    # 5. Optional Image Logo Watermark Overlay
+    # 5. Optional Image Logo Watermark Overlay (supports free drag-and-drop custom_xy or 5 preset corners!)
     if logo_input_idx is not None:
         lw = max(32, int(round(ref_w * options.logo_scale_pct / 100.0)))
-        pos_map = {
-            "top_right": "W-w-28:28",
-            "top_left": "28:28",
-            "bottom_right": "W-w-28:H-h-36",
-            "bottom_left": "28:H-h-36",
-            "center": "(W-w)/2:(H-h)/2",
-        }
-        ov_xy = pos_map.get(options.logo_position, "W-w-28:28")
+        if options.logo_position == "custom_xy":
+            lx = max(0.0, min(0.98, float(options.logo_x)))
+            ly = max(0.0, min(0.98, float(options.logo_y)))
+            ov_xy = f"min(W-w\\,max(0\\,W*{lx:.4f})):min(H-h\\,max(0\\,H*{ly:.4f}))"
+        else:
+            pos_map = {
+                "top_right": "W-w-28:28",
+                "top_left": "28:28",
+                "bottom_right": "W-w-28:H-h-36",
+                "bottom_left": "28:H-h-36",
+                "center": "(W-w)/2:(H-h)/2",
+            }
+            ov_xy = pos_map.get(options.logo_position, "W-w-28:28")
         chain.append(
             f"[{logo_input_idx}:v]scale={lw}:-1,format=rgba,colorchannelmixer=aa={options.logo_opacity:.2f}[vlogo];"
             f"{cur}[vlogo]overlay={ov_xy}:format=auto,format=yuv420p[vwmarked]"

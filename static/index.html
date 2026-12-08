@@ -552,7 +552,12 @@
             </div>
             <div class="video-switch"><button type="button" class="switch-btn active" id="viewTranslatedBtn">✨ Bản Đã Dịch</button><button type="button" class="switch-btn" id="viewOriginalBtn">🎞️ Bản Gốc</button></div>
           </div>
-          <div class="video-wrapper"><video id="resultVideoPlayer" controls playsinline crossorigin="anonymous"></video></div>
+          <div class="video-wrapper" id="resultVideoWrap" style="position:relative;">
+            <video id="resultVideoPlayer" controls playsinline crossorigin="anonymous"></video>
+            <div id="resDraggableLogo" class="hidden" title="Kéo thả tự do Logo vào bất kỳ vị trí nào trên Video!" style="position:absolute;top:4%;left:80%;width:15%;z-index:20;cursor:grab;user-select:none;touch-action:none;border:2px dashed rgba(250,204,21,0.92);border-radius:6px;box-shadow:0 4px 16px rgba(0,0,0,0.45);">
+              <img id="resDraggableLogoImg" src="" alt="Logo Preview" draggable="false" style="width:100%;height:auto;display:block;pointer-events:none;" />
+            </div>
+          </div>
           <div class="lang-chips" id="liveSubTrackBar" style="margin-top:10px;"></div>
           <div class="download-actions" style="flex-wrap:wrap;">
             <a class="btn-download-main" id="downloadVideoLink" href="#" download>⬇️ Tải Video (.MP4)</a>
@@ -625,8 +630,9 @@
                 </div>
               </div>
               <div class="form-group">
-                <label class="field-label">📍 Vị trí đặt Logo</label>
+                <label class="field-label">📍 Vị trí đặt Logo (<span id="resLogoPosHint" style="color:#fde68a;">Kéo trực tiếp trên Video</span>)</label>
                 <select id="resLogoPosSelect">
+                  <option value="custom_xy">✋ Kéo thả tự do trên Video</option>
                   <option value="top_right" selected>↗ Trên phải</option>
                   <option value="top_left">↖ Trên trái</option>
                   <option value="bottom_right">↘ Dưới phải</option>
@@ -2745,6 +2751,6 @@
     </div>
   </div>
 
-  <script src="/app.js?v=8.7"></script>
+  <script src="/app.js?v=8.8"></script>
 </body>
 </html>
