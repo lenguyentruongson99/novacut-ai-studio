@@ -93,6 +93,7 @@ class DanceGenerateRequest(BaseModel):
     music_url: str = ""  # Optional TikTok / YouTube / Bilibili music link!
     duration_seconds: float = Field(default=10.0, ge=5.0, le=45.0)
     beat_effects: bool = False
+    require_real_motion: bool = False
     seed: int = 2026
 
     hf_token: Optional[str] = None
@@ -116,9 +117,32 @@ class TalkingAvatarRequest(BaseModel):
     api_key: Optional[str] = None
 
 
+class CookingVlogRequest(BaseModel):
+    title: str = "Dậy Sớm Nấu Cơm Hộp Cho Chồng"
+    preset_id: str = "kim_anh_lunchbox"
+    dish_name: str = "Cơm trắng, canh bí đỏ, gà áp chảo tiêu đen, rau củ luộc đóng hộp 4 ngăn"
+    custom_cook_prompt: str = ""
+    custom_steps_vi: str = ""  # Optional line-by-line custom cooking steps
+    duration_seconds: float = Field(default=39.0, ge=20.0, le=95.0)
+    aspect_ratio: AspectRatioType = "9:16"
+    audio_mode: Literal["bgm_only", "voiceover_bgm", "music_url"] = "voiceover_bgm"
+    voice_id: str = "vi-VN-HoaiMyNeural"
+    voiceover_script_vi: str = ""
+    music_url: str = ""
+    burn_subtitles: bool = False
+    ending_rec_overlay: bool = True
+    motion_engine: Literal["auto", "wan", "kling", "veo3"] = "auto"
+    require_real_motion: bool = False
+    seed: int = 2029
+
+    hf_token: Optional[str] = None
+    gemini_api_key: Optional[str] = None
+    muse_api_key: Optional[str] = None
+
+
 class StudioJobStatus(BaseModel):
     job_id: str
-    kind: Literal["story", "dance", "stitch", "talking"]
+    kind: Literal["story", "dance", "stitch", "talking", "cooking"]
     status: Literal["queued", "running", "completed", "failed"]
     progress: int = 0
     step: str = "init"
@@ -134,3 +158,6 @@ class StudioJobStatus(BaseModel):
     srt_url: Optional[str] = None
     bpm_detected: Optional[float] = None
     shop_caption_pack: Optional[dict] = None
+    is_real_motion: bool = True
+    motion_engine_used: str = ""
+    motion_warning: Optional[str] = None

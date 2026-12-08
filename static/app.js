@@ -6260,10 +6260,47 @@
     document.getElementById("aiJobPct").textContent = `${j.progress ?? 100}%`;
     document.getElementById("aiJobFill").style.width = `${j.progress ?? 100}%`;
     document.getElementById("aiCompletedArea").classList.remove("hidden");
+
+    const motEl = document.getElementById("aiMotionStatusBanner");
+    if (j.kind === "dance" || j.kind === "cooking") {
+      motEl.classList.remove("hidden");
+      if (j.motion_warning) {
+        motEl.style.background = "rgba(245,158,11,0.14)";
+        motEl.style.border = "1px solid rgba(245,158,11,0.55)";
+        motEl.style.color = "#fde68a";
+        motEl.innerHTML = `${escapeHtml(j.motion_warning)} <button type="button" class="btn-ghost-sm" id="jumpGpuTokenBtn" style="margin-left:6px;border-color:#38bdf8;color:#7dd3fc;">🔑 Dán Token GPU Ngay</button>`;
+        const jb = document.getElementById("jumpGpuTokenBtn");
+        if (jb) {
+          jb.onclick = () => {
+            switchCreatorTab("c-dance", false);
+            const det = document.getElementById("danceGpuTokensPanel");
+            if (det) {
+              det.open = true;
+              det.scrollIntoView({ behavior: "smooth", block: "center" });
+            }
+          };
+        }
+      } else {
+        motEl.style.background = "rgba(16,185,129,0.14)";
+        motEl.style.border = "1px solid rgba(16,185,129,0.50)";
+        motEl.style.color = "#6ee7b7";
+        motEl.textContent = `✅ Chuyển Động Người Thật 3D 100%${j.motion_engine_used ? ` — Động cơ: ${j.motion_engine_used}` : ""}`;
+      }
+    } else {
+      motEl.classList.add("hidden");
+    }
+
     if (j.output_video_url) {
       document.getElementById("aiResVideo").src = j.output_video_url;
     }
     document.getElementById("aiDlMp4").href = `/api/creator/jobs/${j.job_id}/media/output.mp4?download=true`;
+    const srtBtn = document.getElementById("aiDlSrt");
+    if (j.srt_url) {
+      srtBtn.href = j.srt_url;
+      srtBtn.classList.remove("hidden");
+    } else {
+      srtBtn.classList.add("hidden");
+    }
     const thBtn = document.getElementById("aiDlThumb");
     if (j.thumbnail_url) {
       thBtn.href = `/api/creator/jobs/${j.job_id}/media/thumbnail.jpg?download=true`;
@@ -6288,8 +6325,12 @@
     }
 
     const capBox = document.getElementById("aiShopCaptionBox");
-    if (j.kind === "dance" && j.shop_caption_pack) {
+    if ((j.kind === "dance" || j.kind === "cooking") && j.shop_caption_pack) {
       const pack = j.shop_caption_pack;
+      document.getElementById("aiShopCaptionTitle").textContent =
+        j.kind === "cooking"
+          ? "🍳 Bộ Caption & Hashtag Đăng Facebook Reels / TikTok Vlog Nấu Ăn (Chuẩn Kim Anh):"
+          : "🛒 Bộ Caption & Hashtag Đăng Bán Quần Áo TikTok Shop / Affiliate:";
       const caps = (pack.captions || []).map((c, idx) => `[Mẫu ${idx + 1}] ${c}`).join("\n\n");
       const tags = pack.hashtags || "";
       document.getElementById("aiShopCaptionText").value = `${caps}\n\n${tags}`.trim();
@@ -6337,6 +6378,8 @@
           const kindBadge =
             j.kind === "dance"
               ? "🛍️💃 Mẫu Nhảy Bán Đồ"
+              : j.kind === "cooking"
+              ? "🍳 Vlog Nấu Ăn Dài"
               : j.kind === "mc"
               ? "🎤 Nữ MC AI"
               : "🎬 Phim AI";
@@ -6633,6 +6676,7 @@
       music_url: document.getElementById("danceMusicUrlInput").value.trim(),
       duration_seconds: parseFloat(document.getElementById("danceDurRange").value || "10"),
       beat_effects: stagePart !== "none",
+      require_real_motion: Boolean(document.getElementById("danceStrictMotionCheck")?.checked),
       aspect_ratio: "9:16",
       seed: state.danceFaceSeed || 2026,
       hf_token: hfTok || null,
@@ -6698,7 +6742,8 @@
         state.aiHubCfg.hf_token = hf_token;
         state.aiHubCfg.fal_api_key = fal_api_key;
       }
-      showAppToast("✅ Đã lưu Token GPU trên máy Mac — Đã mở rộng hạn mức tạo người mẫu mặc đồ & nhảy AI!");
+      refreshMotionCapBanners();
+      showAppToast("✅ Đã lưu Token GPU trên máy Mac — Đã mở rộng hạn mức tạo chuyển động người thật 3D (Múa tay • Uốn eo • Nấu ăn)!");
     } catch (err) {
       showAppToast(err.message, true);
     } finally {
@@ -6863,6 +6908,121 @@
     } finally {
       btn.disabled = false;
       btn.textContent = origLbl;
+    }
+  });
+
+  // ===========================================================================
+  // LONG-FORM REAL-HUMAN COOKING VLOG STUDIO (KIM ANH FB REELS FORMAT 30-90s)
+  // ===========================================================================
+  async function refreshMotionCapBanners() {
+    try {
+      const r = await fetch("/api/creator/motion-status");
+      if (!r.ok) return;
+      const cap = await r.json();
+      const parts = [];
+      if (cap.fal_key) parts.push("💎 Kling AI 1.6 Pro (Fal.ai — Không giới hạn)");
+      if (cap.gemini_key) parts.push("🎬 Google Veo 3");
+      if (cap.hf_token) parts.push("⚡ Wan 2.2 14B ZeroGPU (Đã gắn HF Token x10 lượt)");
+      const isStrong = parts.length > 0;
+      const html = isStrong
+        ? `🟢 <strong>Động cơ chuyển động 3D thật đã sẵn sàng:</strong> ${parts.join(" + ")}`
+        : `🟡 <strong>Chế độ GPU miễn phí ẩn danh:</strong> Wan 2.2 14B có giới hạn ít lượt/ngày theo IP. Để <strong>luôn luôn múa tay, uốn eo &amp; nấu ăn chuyển động thật 100%</strong>, hãy dán miễn phí <code>hf_...</code> (HuggingFace) hoặc khóa Fal.ai / Gemini vào mục <strong>🚀 Tăng x10 Lượt Tạo Video</strong>!`;
+      ["danceMotionCapBanner", "cookMotionCapBanner"].forEach((id) => {
+        const el = document.getElementById(id);
+        if (!el) return;
+        el.innerHTML = html;
+        el.style.borderColor = isStrong ? "rgba(52,211,153,0.55)" : "rgba(245,158,11,0.50)";
+        el.style.color = isStrong ? "#a7f3d0" : "#fde68a";
+      });
+    } catch (_) {}
+  }
+
+  function syncCookingPresetUi(presetId) {
+    const list = state.cfg.cooking_presets || [];
+    const p = list.find((it) => it.id === presetId) || list[0];
+    if (!p) return;
+    document.getElementById("cookPresetSelect").value = p.id;
+    document.getElementById("cookDishInput").value = p.default_dish || "";
+    const imgEl = document.getElementById("cookPresetPreviewImg");
+    const pf = document.getElementById("cookPhotoInput")?.files?.[0];
+    if (pf) {
+      imgEl.src = URL.createObjectURL(pf);
+    } else {
+      imgEl.src = `/api/creator/cooking-preview/${encodeURIComponent(p.id)}?v=${Date.now()}`;
+    }
+    document.querySelectorAll(".cook-preset-btn").forEach((b) => {
+      b.classList.toggle("active", b.dataset.cookpreset === p.id);
+    });
+  }
+
+  document.querySelectorAll(".cook-preset-btn").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const pid = btn.dataset.cookpreset || "kim_anh_lunchbox";
+      const dur = btn.dataset.cookdur || "39";
+      document.getElementById("cookDurRange").value = dur;
+      document.getElementById("cookDurLabel").textContent = `${dur}s`;
+      syncCookingPresetUi(pid);
+      showAppToast("🍳 Đã nạp mẫu Vlog Nấu Ăn Dài! Bạn có thể đổi tên món hoặc bấm Tạo Video ngay.");
+    });
+  });
+
+  document.getElementById("cookPresetSelect").addEventListener("change", (e) => {
+    syncCookingPresetUi(e.target.value);
+  });
+  document.getElementById("cookPhotoInput").addEventListener("change", () => {
+    syncCookingPresetUi(document.getElementById("cookPresetSelect").value);
+  });
+  document.getElementById("cookDurRange").addEventListener("input", (e) => {
+    document.getElementById("cookDurLabel").textContent = `${e.target.value}s`;
+  });
+
+  document.getElementById("createCookingBtn").addEventListener("click", async (e) => {
+    const btn = e.currentTarget;
+    btn.disabled = true;
+    try {
+      const list = state.cfg.cooking_presets || [];
+      const pid = document.getElementById("cookPresetSelect").value || "kim_anh_lunchbox";
+      const pMeta = list.find((it) => it.id === pid);
+      const hfTok = document.getElementById("danceHfTokenInput").value.trim();
+      const falKey = document.getElementById("danceFalKeyInput").value.trim() || document.getElementById("creatorCloudKeyInput").value.trim();
+      const gemKey = document.getElementById("hubGeminiKeyInput")?.value.trim() || document.getElementById("creatorCloudKeyInput").value.trim();
+      const payload = {
+        title: (pMeta?.default_title || "Vlog Nấu Ăn Dài Chuẩn Thực Tế").slice(0, 68),
+        preset_id: pid,
+        dish_name: document.getElementById("cookDishInput").value.trim(),
+        custom_cook_prompt: document.getElementById("cookCustomPersonInput").value.trim(),
+        custom_steps_vi: document.getElementById("cookCustomStepsInput").value.trim(),
+        duration_seconds: parseFloat(document.getElementById("cookDurRange").value || "39"),
+        aspect_ratio: "9:16",
+        audio_mode: document.getElementById("cookAudioModeSelect").value || "voiceover_bgm",
+        voice_id: document.getElementById("cookVoiceSelect").value || "vi-VN-HoaiMyNeural",
+        voiceover_script_vi: document.getElementById("cookVoiceoverScriptInput").value.trim(),
+        music_url: document.getElementById("cookMusicUrlInput").value.trim(),
+        burn_subtitles: Boolean(document.getElementById("cookBurnSubCheck").checked),
+        ending_rec_overlay: Boolean(document.getElementById("cookRecOverlayCheck").checked),
+        motion_engine: document.getElementById("cookMotionEngineSelect").value || "auto",
+        require_real_motion: Boolean(document.getElementById("cookStrictMotionCheck").checked),
+        seed: 2029,
+        hf_token: hfTok || null,
+        gemini_api_key: gemKey || null,
+        muse_api_key: falKey || null,
+      };
+      const fd = new FormData();
+      fd.append("request_json", JSON.stringify(payload));
+      const pf = document.getElementById("cookPhotoInput").files?.[0];
+      if (pf) fd.append("photo", pf);
+      const mf = document.getElementById("cookMusicFileInput").files?.[0];
+      if (mf) fd.append("music", mf);
+      const r = await fetch("/api/creator/cooking", { method: "POST", body: fd });
+      const j = await r.json();
+      if (r.ok) {
+        showAppToast("🍳 Đang dựng Video Vlog Nấu Ăn Dài (Full HD 9:16 • 30fps)...");
+        watchAiJob(j.job_id);
+      } else {
+        showAppToast(parseApiError(j), true);
+      }
+    } finally {
+      btn.disabled = false;
     }
   });
 
@@ -8695,12 +8855,16 @@
     fillOpts(document.getElementById("edSubThemeSelect"), cfg.subtitle_themes);
     fillOpts(document.getElementById("storyVoiceSelect"), cfg.narration_voices);
     fillOpts(document.getElementById("mcVoiceSelect"), cfg.narration_voices);
+    fillOpts(document.getElementById("cookVoiceSelect"), cfg.narration_voices);
     fillOpts(document.getElementById("storyColorGradeSelect"), cfg.color_grades);
     fillOpts(document.getElementById("dancerPresetSelect"), cfg.dancer_presets);
     updateRealHumanPresetPreview();
+    fillOpts(document.getElementById("cookPresetSelect"), cfg.cooking_presets || []);
+    syncCookingPresetUi("kim_anh_lunchbox");
     fillOpts(document.getElementById("mcPresetSelect"), cfg.mc_presets);
     fillOpts(document.getElementById("danceStyleSelect"), cfg.dance_styles);
     fillOpts(document.getElementById("builtinBeatSelect"), cfg.builtin_beats);
+    refreshMotionCapBanners();
 
     populateVoicesInto(voiceSelect, "vi");
     populateVoicesInto(document.getElementById("resDubVoiceSelect"), "vi");

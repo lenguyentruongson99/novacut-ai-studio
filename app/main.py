@@ -18,6 +18,7 @@ from pydantic import BaseModel
 from .ai_creator.config import (
     BUILTIN_BEATS,
     COLOR_GRADES,
+    COOKING_VLOG_PRESETS,
     DANCE_STYLES,
     DANCER_PRESETS,
     MC_AVATAR_PRESETS,
@@ -25,9 +26,12 @@ from .ai_creator.config import (
     PROJECTS_DIR as AI_PROJECTS_DIR,
     STORY_PRESETS,
 )
+from .ai_creator.cooking_studio import create_long_cooking_vlog_video, get_cooking_assets_dir
 from .ai_creator.dance_studio import create_female_dance_video, prepare_fashion_model_portrait
+from .ai_creator.motion_engine import motion_capabilities
 from .ai_creator.prompt_director import _translate_to_en, build_storyboard_prompts
 from .ai_creator.schemas import (
+    CookingVlogRequest,
     DanceGenerateRequest,
     PromptDirectorRequest,
     PromptDirectorResponse,
@@ -256,6 +260,8 @@ async def get_config() -> dict:
         "dance_styles": DANCE_STYLES,
         "builtin_beats": BUILTIN_BEATS,
         "color_grades": COLOR_GRADES,
+        "cooking_presets": COOKING_VLOG_PRESETS,
+        "motion_capabilities": motion_capabilities(),
     }
 
 
@@ -1599,10 +1605,118 @@ async def api_creator_dance(
             job.preview_images = [f"/api/creator/jobs/{job_id}/media/{fn}" for fn in res.get("preview_images", [])]
             job.bpm_detected = res.get("bpm")
             job.shop_caption_pack = res.get("shop_caption_pack")
+            job.is_real_motion = bool(res.get("is_real_motion", True))
+            job.motion_engine_used = str(res.get("motion_engine_used") or res.get("engine_used") or "")
+            job.motion_warning = res.get("motion_warning")
             job.status = "completed"
             job.progress = 100
-            eng_tag = f" • {res['engine_used']}" if res.get("engine_used") else ""
+            eng_tag = f" • {job.motion_engine_used}" if job.motion_engine_used else ""
             job.message = f"✅ Hoàn tất Video Người Mẫu Nhảy Bán Hàng ({res.get('bpm')} BPM{eng_tag}) & đã lưu: {saved_disk.name}"
+            _save_ai_job(job)
+        except Exception as exc:
+            job.status = "failed"
+            job.error = str(exc)
+            job.message = f"Lỗi: {exc}"
+            _save_ai_job(job)
+
+    asyncio.create_task(_runner())
+    return job
+
+
+@app.get("/api/creator/motion-status")
+async def api_creator_motion_status():
+    return motion_capabilities()
+
+
+@app.get("/api/creator/cooking-preview/{preset_id}")
+async def api_creator_cooking_preview(preset_id: str):
+    safe_id = re.sub(r"[^a-zA-Z0-9_-]+", "", preset_id or "") or "kim_anh_lunchbox"
+    cdir = get_cooking_assets_dir()
+    preset_dir = cdir / safe_id
+    candidates: list[Path] = []
+    if preset_dir.exists():
+        candidates.extend(sorted(preset_dir.glob("*.jpg")))
+    candidates.append(cdir / f"{safe_id}.jpg")
+    candidates.append(cdir / "kim_anh_lunchbox" / "cook_01_rice.jpg")
+    # Fallback to real-human default portrait if cooking asset not yet generated
+    from .ai_creator.video_engines import get_realistic_models_cache_dir
+
+    candidates.append(get_realistic_models_cache_dir() / "default_real_viet_model.jpg")
+    for cand in candidates:
+        if cand.exists() and cand.stat().st_size > 5000:
+            return FileResponse(
+                str(cand),
+                media_type="image/jpeg",
+                headers={"Cache-Control": "no-store, no-cache, must-revalidate, max-age=0"},
+            )
+    raise HTTPException(status_code=404, detail="Chưa có ảnh mẫu cho phòng nấu ăn này.")
+
+
+@app.post("/api/creator/cooking")
+async def api_creator_cooking(
+    request_json: str = Form(...),
+    photo: Optional[UploadFile] = File(default=None),
+    music: Optional[UploadFile] = File(default=None),
+):
+    req = CookingVlogRequest.model_validate_json(request_json)
+    job_id = f"ai-{int(time.time() * 1000)}-{uuid.uuid4().hex[:4]}"
+    pdir = _ai_proj_dir(job_id)
+
+    photo_path: Optional[Path] = None
+    if photo and photo.filename:
+        photo_path = pdir / f"user_cook{Path(photo.filename).suffix.lower() or '.jpg'}"
+        with photo_path.open("wb") as f_out:
+            shutil.copyfileobj(photo.file, f_out)
+        await asyncio.to_thread(save_to_output_folder, photo_path, "uploads", f"NguoiNau_{Path(photo.filename).stem}")
+
+    music_path: Optional[Path] = None
+    if music and music.filename:
+        music_path = pdir / f"user_cook_music{Path(music.filename).suffix.lower() or '.mp3'}"
+        with music_path.open("wb") as f_out:
+            shutil.copyfileobj(music.file, f_out)
+
+    job = StudioJobStatus(
+        job_id=job_id,
+        kind="cooking",
+        status="running",
+        progress=4,
+        message="🍳 Đang khởi tạo kịch bản Vlog Nấu Ăn Dài (Chuẩn người thật quay điện thoại)...",
+        title=req.title,
+    )
+    AI_JOBS[job_id] = job
+    _save_ai_job(job)
+
+    async def _runner() -> None:
+        try:
+            def _cb(pct: int, msg: str) -> None:
+                job.progress = max(4, min(99, pct))
+                job.message = msg
+                _save_ai_job(job)
+
+            res = await create_long_cooking_vlog_video(
+                req=req,
+                proj_dir=pdir,
+                uploaded_cook_photo=photo_path,
+                uploaded_music=music_path,
+                progress_cb=_cb,
+            )
+            saved_disk = await asyncio.to_thread(save_to_output_folder, res["output_mp4"], "ai_created", req.title)
+            job.saved_disk_path = str(saved_disk)
+            ts_q = int(time.time())
+            job.output_video_url = f"/api/creator/jobs/{job_id}/media/output.mp4?v={ts_q}"
+            if res.get("thumbnail"):
+                job.thumbnail_url = f"/api/creator/jobs/{job_id}/media/{res['thumbnail']}?v={ts_q}"
+            if res.get("srt_file"):
+                job.srt_url = f"/api/creator/jobs/{job_id}/media/{res['srt_file']}?v={ts_q}"
+            job.preview_images = [f"/api/creator/jobs/{job_id}/media/{fn}" for fn in res.get("preview_images", [])]
+            job.shop_caption_pack = res.get("shop_caption_pack")
+            job.is_real_motion = bool(res.get("is_real_motion", False))
+            job.motion_engine_used = str(res.get("motion_engine_used") or "")
+            job.motion_warning = res.get("motion_warning")
+            job.status = "completed"
+            job.progress = 100
+            eng_tag = f" • {job.motion_engine_used}" if job.motion_engine_used else ""
+            job.message = f"✅ Hoàn tất Vlog Nấu Ăn Dài {res.get('duration_sec')}s{eng_tag} & đã lưu: {saved_disk.name}"
             _save_ai_job(job)
         except Exception as exc:
             job.status = "failed"

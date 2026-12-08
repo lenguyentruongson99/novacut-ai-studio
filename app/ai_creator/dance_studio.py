@@ -14,6 +14,7 @@ import soundfile as sf
 import yt_dlp
 
 from .config import BUILTIN_BEATS, DANCE_STYLES, DANCER_PRESETS, ensure_ffmpeg
+from .motion_engine import NO_MOTION_WARNING, animate_real_human_clip
 from .prompt_director import _translate_to_en
 from .schemas import DanceGenerateRequest
 from .thumbnail_gen import generate_viral_thumbnail
@@ -411,6 +412,87 @@ def _draw_stage_beat_fx(
     return Image.alpha_composite(frame.convert("RGBA"), overlay).convert("RGB")
 
 
+def _prepare_static_room_fg_layers(pose_img: Image.Image, width: int, height: int) -> Optional[tuple[np.ndarray, np.ndarray]]:
+    """
+    Separates the real human foreground from the indoor room background ONCE using rembg + OpenCV inpaint,
+    so even when free cloud GPUs hit anonymous quota cooldown, the room stays 100% locked-still while
+    only the person performs smooth rhythmic hip-sway / waist-wave (uốn eo) & shoulder bounce.
+    """
+    try:
+        import cv2
+        from rembg import remove
+
+        base = _fit_cover(pose_img, width, height).convert("RGB")
+        rgba = remove(base).convert("RGBA")
+        fg_arr = np.array(rgba, dtype=np.uint8, copy=True)
+        alpha = fg_arr[:, :, 3]
+        # Verify reasonable person mask (between 8% and 88% of frame)
+        fg_ratio = float(np.mean(alpha > 128))
+        if fg_ratio < 0.08 or fg_ratio > 0.88:
+            return None
+
+        # Feather alpha edges slightly for natural hair/shoulder blending
+        alpha_f = cv2.GaussianBlur(alpha.astype(np.float32), (5, 5), 0)
+        fg_arr[:, :, 3] = np.clip(alpha_f, 0, 255).astype(np.uint8)
+
+        # Inpaint clean static room background at dilated silhouette so swaying exposes real wall/wardrobe, not ghosts!
+        bg_rgb = np.asarray(base, dtype=np.uint8)
+        small_w, small_h = width // 3, height // 3
+        bg_small = cv2.resize(bg_rgb, (small_w, small_h), interpolation=cv2.INTER_AREA)
+        mask_small = cv2.resize((alpha > 60).astype(np.uint8) * 255, (small_w, small_h), interpolation=cv2.INTER_NEAREST)
+        kernel = np.ones((15, 15), np.uint8)
+        mask_dil = cv2.dilate(mask_small, kernel, iterations=1)
+        inpainted_small = cv2.inpaint(bg_small, mask_dil, 9, cv2.INPAINT_TELEA)
+        clean_bg = cv2.resize(inpainted_small, (width, height), interpolation=cv2.INTER_CUBIC)
+        # Keep untouched outer background pixels razor sharp from original photo
+        outer_m = cv2.GaussianBlur(cv2.resize(mask_dil, (width, height)).astype(np.float32) / 255.0, (21, 21), 0)[:, :, None]
+        static_bg = np.clip(bg_rgb.astype(np.float32) * (1.0 - outer_m) + clean_bg.astype(np.float32) * outer_m, 0, 255).astype(np.uint8)
+        return fg_arr, static_bg
+    except Exception:
+        return None
+
+
+def _render_isolated_waist_sway_frame(
+    fg_rgba: np.ndarray,
+    static_bg_rgb: np.ndarray,
+    grid_x: np.ndarray,
+    grid_y: np.ndarray,
+    norm_y: np.ndarray,
+    beat_pos: float,
+    kick_v: float,
+) -> Image.Image:
+    """Applies smooth anatomical S-curve waist-wave (uốn eo), hip sway & shoulder groove ONLY to the human foreground."""
+    import cv2
+
+    h, w = fg_rgba.shape[:2]
+    # Smooth rhythmic hip & waist wave (strongest at waist/hips y=0.55..0.85, opposite subtle counter-balance at shoulders y=0.22..0.42)
+    phase = math.pi * beat_pos
+    hip_bell = np.exp(-((norm_y - 0.72) / 0.20) ** 2)
+    shoulder_bell = np.exp(-((norm_y - 0.30) / 0.16) ** 2)
+    head_bell = np.exp(-((norm_y - 0.16) / 0.12) ** 2)
+
+    amp_hip = w * (0.014 + 0.006 * kick_v)
+    amp_sh = w * (0.007 + 0.003 * kick_v)
+    amp_y = h * (0.009 * abs(math.sin(phase)) + 0.006 * kick_v)
+
+    dx = (
+        amp_hip * math.sin(phase) * hip_bell
+        - amp_sh * math.sin(phase - 0.45) * shoulder_bell
+        + (w * 0.007) * math.sin(phase + 0.35) * head_bell
+    )
+    # Upper body bobs down slightly on the beat while bottom anchor stays planted
+    upper_weight = np.clip(1.0 - (norm_y - 0.15) / 0.85, 0.0, 1.0)
+    dy = amp_y * upper_weight
+
+    map_x = (grid_x - dx[:, None]).astype(np.float32)
+    map_y = (grid_y - dy[:, None]).astype(np.float32)
+    warped = cv2.remap(fg_rgba, map_x, map_y, interpolation=cv2.INTER_LINEAR, borderMode=cv2.BORDER_CONSTANT, borderValue=(0, 0, 0, 0))
+
+    a = (warped[:, :, 3:4].astype(np.float32)) / 255.0
+    comp = warped[:, :, :3].astype(np.float32) * a + static_bg_rgb.astype(np.float32) * (1.0 - a)
+    return Image.fromarray(np.clip(comp, 0, 255).astype(np.uint8), mode="RGB")
+
+
 def render_beat_choreography_video(
     pose_image_paths: list[Path],
     music_wav: Path,
@@ -470,6 +552,15 @@ def render_beat_choreography_video(
     n_poses = len(loaded_poses)
     shot_pattern = ["wide", "wide", "medium", "wide", "closeup", "medium"]
 
+    # Precompute isolated real-human foreground & rock-solid static room background when in single-photo static fallback
+    iso_layers: Optional[tuple[np.ndarray, np.ndarray]] = None
+    iso_gx = iso_gy = iso_ny = None
+    if camera_cut_mode == "locked_tiktok_static" and (single_photo_only or n_poses == 1):
+        iso_layers = _prepare_static_room_fg_layers(Image.open(pose_image_paths[0]), width, height)
+        if iso_layers is not None:
+            iso_gx, iso_gy = np.meshgrid(np.arange(width, dtype=np.float32), np.arange(height, dtype=np.float32))
+            iso_ny = np.linspace(0.0, 1.0, height, dtype=np.float32)
+
     for f_idx in range(total_frames):
         beat_pos = f_idx / frames_per_beat
         kick_v = float(kick_env[f_idx])
@@ -488,16 +579,20 @@ def render_beat_choreography_video(
             bw, bh = loaded_poses[0].size
             x0, y0 = max(0, (bw - width) // 2), max(0, (bh - height) // 2)
             if single_photo_only or n_poses == 1:
-                # Locked camera (no tilt / no sway) + subtle on-beat body pulse so the frame never looks frozen
-                pulse = 1.0 - (0.010 * abs(math.sin(math.pi * beat_pos)) + 0.012 * kick_v)
-                cw, ch = width * pulse, height * pulse
-                cx, cy = bw * 0.5, bh * 0.5 + (height * 0.5 - ch * 0.5) * 0.35
-                frame = loaded_poses[0].transform(
-                    (width, height),
-                    Image.Transform.AFFINE,
-                    (cw / width, 0.0, cx - cw * 0.5, 0.0, ch / height, cy - ch * 0.5),
-                    resample=Image.Resampling.BICUBIC,
-                )
+                if iso_layers is not None and iso_gx is not None and iso_gy is not None and iso_ny is not None:
+                    frame = _render_isolated_waist_sway_frame(
+                        iso_layers[0], iso_layers[1], iso_gx, iso_gy, iso_ny, beat_pos, kick_v
+                    )
+                else:
+                    pulse = 1.0 - (0.012 * abs(math.sin(math.pi * beat_pos)) + 0.014 * kick_v)
+                    cw, ch = width * pulse, height * pulse
+                    cx, cy = bw * 0.5, bh * 0.5 + (height * 0.5 - ch * 0.5) * 0.35
+                    frame = loaded_poses[0].transform(
+                        (width, height),
+                        Image.Transform.AFFINE,
+                        (cw / width, 0.0, cx - cw * 0.5, 0.0, ch / height, cy - ch * 0.5),
+                        resample=Image.Resampling.BICUBIC,
+                    )
             else:
                 pose_slot = beat_pos / beats_per_pose
                 idx_a = int(math.floor(pose_slot)) % n_poses
@@ -973,33 +1068,38 @@ async def create_female_dance_video(
 
         if req.motion_mode == "kling_fal_cloud":
             if progress_cb:
-                progress_cb(45, "🔥 Kling AI / Wan Cloud đang dựng chuyển động nhảy thật của người mẫu...")
+                progress_cb(45, "🔥 Kling AI / Wan Cloud đang dựng chuyển động nhảy thật (múa tay • uốn eo) của người mẫu...")
             c1 = proj_dir / "kling_clip_01.mp4"
-            await generate_muse_cloud_clip(
-                prompt=wan_p1,
+            _, engine_used = await animate_real_human_clip(
+                image_path=ref_img,
+                motion_prompt=wan_p1,
                 out_mp4=c1,
-                provider="fal",
-                api_key=req.muse_api_key or "",
-                endpoint="fal-ai/kling-video/v1.6/standard/image-to-video",
-                ref_image_path=ref_img,
-                driving_video_url=req.muse_driving_video_url,
+                duration_sec=min(5.0, max(3.5, actual_dur)),
+                seed=req.seed,
+                hf_token=req.hf_token,
+                fal_key=req.muse_api_key,
+                gemini_key=req.gemini_api_key,
+                preferred="kling",
+                aspect_ratio=req.aspect_ratio,
             )
             raw_clips.append(c1)
-            engine_used = "Kling 1.6 Cloud"
         elif not raw_clips:
             if progress_cb:
-                progress_cb(40, "💃 Wan 2.2 AI đang tạo chuyển động người mẫu thật nhảy theo nhạc (tay, hông, tóc & độ rũ vải quần áo)...")
+                progress_cb(40, "💃 Động cơ Chuyển Động Thật (Kling / Veo 3 / Wan 2.2) đang tạo múa tay, uốn eo, lắc hông & độ rũ vải thật...")
             try:
                 clip1_dur = min(5.0, max(3.5, actual_dur))
                 c1 = proj_dir / "wan_dance_01.mp4"
-                _, engine_used = await asyncio.to_thread(
-                    generate_wan_realistic_dance_clip,
-                    ref_img,
-                    wan_p1,
-                    c1,
-                    clip1_dur,
-                    req.seed,
-                    req.hf_token,
+                _, engine_used = await animate_real_human_clip(
+                    image_path=ref_img,
+                    motion_prompt=wan_p1,
+                    out_mp4=c1,
+                    duration_sec=clip1_dur,
+                    seed=req.seed,
+                    hf_token=req.hf_token,
+                    fal_key=req.muse_api_key,
+                    gemini_key=req.gemini_api_key,
+                    preferred="auto",
+                    aspect_ratio=req.aspect_ratio,
                 )
                 raw_clips.append(c1)
 
@@ -1010,23 +1110,27 @@ async def create_female_dance_video(
                     try:
                         last_f = await asyncio.to_thread(extract_last_frame, c1, proj_dir / "wan_last_01.jpg")
                         c2 = proj_dir / "wan_dance_02.mp4"
-                        await asyncio.to_thread(
-                            generate_wan_realistic_dance_clip,
-                            last_f,
-                            wan_p2,
-                            c2,
-                            4.0,
-                            req.seed + 7,
-                            req.hf_token,
+                        await animate_real_human_clip(
+                            image_path=last_f,
+                            motion_prompt=wan_p2,
+                            out_mp4=c2,
+                            duration_sec=4.0,
+                            seed=req.seed + 7,
+                            hf_token=req.hf_token,
+                            fal_key=req.muse_api_key,
+                            gemini_key=req.gemini_api_key,
+                            preferred="auto",
+                            aspect_ratio=req.aspect_ratio,
                         )
                         raw_clips.append(c2)
                     except Exception:
-                        # Clip 1 succeeded; graceful boomerang loop on Clip 1 if anonymous quota hit on Clip 2!
+                        # Clip 1 succeeded; graceful boomerang loop on Clip 1 if quota hit on Clip 2!
                         pass
             except Exception:
-                # Graceful fallback ONLY if all 5 free ZeroGPU video spaces hit anonymous IP cooldown simultaneously
+                if req.require_real_motion:
+                    raise RuntimeError(NO_MOTION_WARNING)
                 if progress_cb:
-                    progress_cb(55, "⚡ GPU đám mây miễn phí đang bận lượt ẩn danh — chuyển sang dựng đa tư thế khóa nền tĩnh mượt (dán HF Token miễn phí để mở x10 lượt Wan 2.2)...")
+                    progress_cb(55, "⚡ GPU đám mây miễn phí đang hết lượt ẩn danh — chuyển sang tách nền phòng tĩnh + lắc eo/vai tự nhiên (dán HF Token miễn phí hoặc Fal Key để có múa tay 3D 100%)...")
 
         if raw_clips:
             if progress_cb:
@@ -1060,6 +1164,9 @@ async def create_female_dance_video(
                 "bpm": bpm,
                 "engine_used": f"{engine_used}{' + ' + vton_used if vton_used else ''}",
                 "shop_caption_pack": build_tiktok_shop_caption_pack(req, bpm),
+                "is_real_motion": True,
+                "motion_engine_used": engine_used,
+                "motion_warning": None,
             }
         # If raw_clips remained empty due to ZeroGPU anonymous cooldown, fall through smoothly to static-locked multi-pose using ref_img!
         # Keep the exact dressed model (never regenerate new poses that would lose the shop garment!)
@@ -1269,4 +1376,7 @@ async def create_female_dance_video(
         "preview_images": preview_files,
         "bpm": bpm,
         "shop_caption_pack": build_tiktok_shop_caption_pack(req, bpm),
+        "is_real_motion": False,
+        "motion_engine_used": "Tách nền phòng tĩnh + Lắc hông/vai 2D (Fallback khi GPU miễn phí bận)",
+        "motion_warning": NO_MOTION_WARNING if fallback_single_groove else None,
     }

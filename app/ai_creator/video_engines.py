@@ -497,14 +497,16 @@ def _try_pollinations_flux(short_prompt: str, req_w: int, req_h: int, seed: int,
                 )
                 resp = client.get(url)
                 if resp.status_code == 200 and len(resp.content) > 5000:
-                    return Image.open(io.BytesIO(resp.content)).convert("RGB")
+                    im = Image.open(io.BytesIO(resp.content)).convert("RGB")
+                    return im.crop((0, 0, im.width, int(im.height * 0.93)))
                 if resp.status_code == 402:
                     m = _re.search(r"Retry after (\d+)s", resp.text)
                     wait_s = min(46, int(m.group(1)) + 1) if m else 18
                     time.sleep(wait_s)
                     resp2 = client.get(url)
                     if resp2.status_code == 200 and len(resp2.content) > 5000:
-                        return Image.open(io.BytesIO(resp2.content)).convert("RGB")
+                        im2 = Image.open(io.BytesIO(resp2.content)).convert("RGB")
+                        return im2.crop((0, 0, im2.width, int(im2.height * 0.93)))
     return None
 
 

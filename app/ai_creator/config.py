@@ -384,16 +384,58 @@ MC_AVATAR_PRESETS = [
 
 DANCE_STYLES = [
     {
-        "id": "tiktok_shop_cute_sway",
-        "name": "🛍️ Nhảy Bán Quần Áo TikTok Cute — Lắc Hông Nhẹ + Tay Chạm Má & Eo (Giữ Rõ Form Đồ — Chuẩn Link #1, #3, #4, #6)",
+        "id": "tiktok_uon_eo_mua_tay",
+        "name": "💃 Múa Tay & Uốn Eo Lắc Hông Mềm Mại (Chuyển Động Rõ Rệt Toàn Thân • Hông S-Curve • Quạt Tay Mượt)",
         "wan_prompt_1": (
-            "The person performs a cute upbeat TikTok fashion dance in place facing the camera, rhythmic gentle hip sway left and right, "
-            "graceful hand gestures pointing near cheeks and resting on waist, cheerful natural smile and subtle playful lip-sync, "
-            "hair and clothing fabric folds bounce and sway realistically with body motion, 100% static locked-off tripod camera, steady room background."
+            "The real young woman performs a highly expressive, fluid full-body TikTok dance in place facing the camera: "
+            "pronounced rhythmic figure-eight waist wave and sensual S-curve hip sway left and right, raising both arms gracefully "
+            "above shoulder height with flowing wrist circles and expressive hand flourishes near her face and waist, playful confident smile, "
+            "long hair and clothing fabric swinging naturally with every hip roll, 100% static locked-off tripod smartphone camera, steady room background."
         ),
         "wan_prompt_2": (
-            "Continuing the cute TikTok dance smoothly in place, shoulders bouncing lightly to the beat, one hand raised gracefully while hips sway in rhythm, "
-            "sweet eye contact and natural smile at camera, clothing silhouette stays front-facing and clearly visible, static locked-off camera."
+            "Seamless energetic continuation of the waist-wave and hand dance in place: undulating torso and waist roll to the beat, "
+            "alternating arms sweeping smoothly from chest to hip and framing her cheeks, shoulders popping and rolling naturally, "
+            "clothing folds rippling dynamically with full body motion, static locked-off vertical camera."
+        ),
+        "poses": [
+            "standing center facing camera in an expressive S-curve waist tilt, arms raised gracefully in a flowing hand dance flourish",
+            "swaying hips strongly to the left in a fluid waist-wave dance move, one hand gliding on waist and the other sweeping near face",
+            "swaying hips strongly to the right with a confident playful gaze, both wrists circling gracefully at shoulder height",
+            "rolling shoulders and torso forward-back in rhythm with hair swinging naturally",
+        ],
+    },
+    {
+        "id": "tiktok_mua_may_soi_dong",
+        "name": "🔥 Múa Máy Tay Chân Sôi Động Cực Sung (Vung Tay • Nhún Vai • Xoay Hông • Lắc Đầu Tóc Bay)",
+        "wan_prompt_1": (
+            "The real young woman dances energetically and dynamically to an upbeat remix song in place facing the camera: "
+            "lively big arm swings, crisp rhythmic hand-waving and pointing choreography across chest and overhead, bouncy shoulder pops, "
+            "fast rhythmic hip twists and waist grooves left and right, hair tossing and bouncing with every beat, bright joyful expression, "
+            "clothing moving realistically with vigorous dancing, 100% static locked-off vertical smartphone camera."
+        ),
+        "wan_prompt_2": (
+            "Continuing the high-energy lively TikTok choreography in place: alternating arm waves, playful double-hand cheek tap then sweeping arms out wide, "
+            "energetic hip sway and rhythmic torso bounce synced to the beat, natural breathing and flowing hair motion, static locked-off camera."
+        ),
+        "poses": [
+            "mid-dance lively arm wave with elbows lifted and hips twisted dynamically to the beat",
+            "energetic double-arm choreography raised high near shoulders with playful smile and hair in motion",
+            "dynamic hip pop to the side with crisp pointing hand move toward camera",
+            "bouncy shoulder groove with hands sweeping past waist and skirt swaying naturally",
+        ],
+    },
+    {
+        "id": "tiktok_shop_cute_sway",
+        "name": "🛍️ Nhảy Bán Quần Áo TikTok Cute — Lắc Hông + Tay Chạm Má & Eo (Giữ Rõ Form Đồ — Chuẩn Link #1, #3, #4, #6)",
+        "wan_prompt_1": (
+            "The real young woman performs a lively upbeat TikTok fashion dance in place facing the camera: "
+            "clear rhythmic hip sway left and right with playful waist bounce, raising both hands to touch her cheeks then gliding smoothly down to her waist, "
+            "sweet natural smile and subtle playful lip-sync, hair and clothing fabric bouncing realistically with clear body movement, "
+            "100% static locked-off tripod camera, steady room background."
+        ),
+        "wan_prompt_2": (
+            "Continuing the cute TikTok dance smoothly in place: shoulders bouncing briskly to the beat, waving one hand gracefully overhead while the other rests on her swaying hip, "
+            "sweet eye contact and natural smile at camera, clothing silhouette front-facing and clearly visible, static locked-off camera."
         ),
         "poses": [
             "standing center facing camera with a cheerful charming smile, one hand lightly on waist and one hand near cheek in a cute TikTok pose",
@@ -508,4 +550,284 @@ COLOR_GRADES = [
     {"id": "teal_orange", "name": "🎬 Bom Tấn Hollywood (Teal & Orange)"},
     {"id": "cyber_neon", "name": "🌌 Đêm Neon Tương Lai (Vibrant Cyber)"},
     {"id": "letterbox_cinema", "name": "📽️ Màn Ảnh Rộng Chiếu Rạp (Viền Đen 2.35:1)"},
+]
+
+COOKING_VLOG_PRESETS = [
+    {
+        "id": "kim_anh_lunchbox",
+        "name": "🍱 Mẫu #1 Chuẩn Link FB Kim Anh: Dậy Sớm Nấu & Đóng Cơm Hộp 4 Ngăn Cho Chồng (Bếp Trắng Căn Hộ • 39s • Khung ● REC)",
+        "default_title": "Chuyên Mục Dậy Sớm Nấu Cơm Hộp Cho Chồng Mỗi Ngày",
+        "default_dish": "Cơm trắng dẻo, canh bí đỏ cà rốt, gà áp chảo rắc tiêu đen, bắp cải luộc dưa leo cà chua bi",
+        "cook_dna": (
+            "real 26-year-old Vietnamese young woman, natural fair skin with real pores, dark hair tied in a high messy bun "
+            "secured with a cream square claw clip and natural stray wisps, wearing a black short-sleeve top and a burgundy pleated tennis mini skirt"
+        ),
+        "kitchen_dna": (
+            "modern minimalist apartment kitchen in early morning, matte white upper and lower cabinets, recessed cool-neutral under-cabinet LED lights, "
+            "white backsplash with wall socket, speckled black granite countertop, stainless-steel sink on the right, glass induction stove with range hood on the left, "
+            "closed dark roller-shutter window on the left, stainless electric rice cooker, soup pot with ladle, black frying pan, wooden cutting board, "
+            "4 round white stainless insulated lunch containers with grey lids, sharp unblurred smartphone depth of field, zero CGI, unedited iPhone 15 video frame"
+        ),
+        "steps": [
+            {
+                "key": "cook_01_rice",
+                "title_vi": "Mở nồi xới cơm trắng vào hộp giữ nhiệt",
+                "narration_vi": "Năm rưỡi sáng lại lục đục dậy sớm mở nồi xới hộp cơm trắng nóng hổi cho ông xã mang đi làm nè mọi người.",
+                "image_action": "standing at the black granite counter in a 3/4 side-back tripod view (thighs up, not posing at camera), opening the stainless electric rice cooker and scooping steaming white rice with a rice paddle into the 1st round insulated container",
+                "motion_prompt": "The real Vietnamese woman naturally opens the rice cooker lid with one hand and scoops steaming fluffy white rice using a paddle into a round stainless lunchbox on the black granite counter, gentle steam rising, brisk realistic everyday morning kitchen movements, 100% static tripod smartphone camera.",
+                "dur": 4.5,
+            },
+            {
+                "key": "cook_02_soup",
+                "title_vi": "Múc canh bí đỏ cà rốt nóng hổi",
+                "narration_vi": "Tới hộp thứ hai là canh bí đỏ cà rốt hầm ngọt nước, múc đầy ắp cho trưa ăn đỡ ngán.",
+                "image_action": "standing in the same 3/4 side-back tripod view at the counter, ladling clear golden soup with orange pumpkin and carrot chunks from a stainless soup pot into the 2nd round insulated lunch container",
+                "motion_prompt": "The woman smoothly dips a stainless ladle into the soup pot and carefully pours clear broth with orange pumpkin chunks into the second round lunch container on the counter, realistic liquid pouring and light steam rising, completely static tripod camera.",
+                "dur": 4.2,
+            },
+            {
+                "key": "cook_03_meat",
+                "title_vi": "Gắp thịt gà áp chảo & rắc tiêu đen thơm lừng",
+                "narration_vi": "Món mặn hôm nay có gà áp chảo vàng ươm, gắp gọn gàng vào hộp rồi rắc thêm thật nhiều tiêu đen cho thơm nức mũi.",
+                "image_action": "in the same 3/4 side-back tripod view, transferring golden pan-seared chicken pieces from the black frying pan into the 3rd round container and shaking a black pepper grinder over the chicken",
+                "motion_prompt": "The woman transfers seared golden chicken pieces from the frying pan into the third round container with tongs, then shakes ground black pepper over the meat with brisk natural wrist movements, static tripod smartphone camera.",
+                "dur": 4.5,
+            },
+            {
+                "key": "cook_04_veg",
+                "title_vi": "Xếp rau bắp cải luộc, dưa leo & cà chua bi",
+                "narration_vi": "Không thể thiếu hộp rau xanh cân bằng dinh dưỡng: bắp cải luộc, mấy khoanh dưa leo giòn rụm kèm hai trái cà chua bi đỏ mọng.",
+                "image_action": "in the same 3/4 side-back tripod view, adding boiled cabbage from a white bowl plus thick green cucumber slices and two red cherry tomatoes from a wooden cutting board into the 4th round container",
+                "motion_prompt": "The woman briskly arranges boiled cabbage, thick fresh cucumber slices, and two cherry tomatoes from the wooden board into the fourth round container with natural hand movements, completely static tripod camera.",
+                "dur": 4.8,
+            },
+            {
+                "key": "cook_05_overhead",
+                "title_vi": "Cận cảnh 4 hộp cơm đầy đủ sắc màu",
+                "narration_vi": "Ta-da! Nhìn cận cảnh bốn hộp cơm nóng hổi đủ cơm, canh, thịt, rau thế này đã đủ uy tín chưa cả nhà ơi!",
+                "image_action": "OVERHEAD_ONLY: Unedited handheld 45-degree top-down iPhone 15 close-up (NO person visible) of all 4 open filled round insulated lunch containers arranged in a neat 2x2 grid on the speckled black granite countertop: white steamed rice top-left, golden pumpkin soup top-right, pepper-seasoned seared chicken bottom-right, and boiled cabbage with cucumber slices and 2 red cherry tomatoes bottom-left, natural kitchen LED light, subtle steam",
+                "motion_prompt": "Slight natural handheld smartphone inspection close-up hovering gently over four open round stainless lunch containers arranged 2x2 on a black granite countertop filled with white rice, pumpkin soup, black-pepper chicken, and fresh cucumber with cherry tomatoes, delicate warm steam drifting upward.",
+                "dur": 3.5,
+            },
+            {
+                "key": "cook_06_lids",
+                "title_vi": "Đậy chặt nắp giữ nhiệt từng hộp",
+                "narration_vi": "Đậy kín từng nắp giữ nhiệt cẩn thận để tới trưa mở ra vẫn còn nóng hổi y như mới nấu.",
+                "image_action": "HANDS_CLOSEUP: Closer counter-level candid iPhone shot focused on the woman's hands firmly snapping and twisting grey insulated lids onto each of the 4 round stainless food containers on the speckled black granite countertop, rice cooker and wooden cutting board behind",
+                "motion_prompt": "Close-up of the woman's real hands deftly placing and twisting grey lids shut onto each of the four round stainless lunchbox containers on the black granite countertop, natural crisp everyday hand motion, static smartphone camera.",
+                "dur": 3.5,
+            },
+            {
+                "key": "cook_07_thermos",
+                "title_vi": "Xếp chồng vào bình cặp lồng giữ nhiệt",
+                "narration_vi": "Xếp lần lượt cả bốn hộp vào bình cặp lồng giữ nhiệt gọn gàng rồi vặn chặt nắp bình.",
+                "image_action": "back to the 3/4 side-back tripod view at the counter, stacking the 4 lidded round food containers one by one down inside a tall grey cylindrical insulated thermos lunch carrier on the granite counter",
+                "motion_prompt": "The woman efficiently lowers the lidded round lunch containers one after another into the tall grey cylindrical thermos carrier on the counter and screws the top cap closed, brisk natural morning routine, static tripod camera.",
+                "dur": 4.5,
+            },
+            {
+                "key": "cook_08_bag",
+                "title_vi": "Cho vào túi giữ nhiệt & kéo khoá hoàn thiện",
+                "narration_vi": "Cuối cùng cho bình vào túi giữ nhiệt kéo khoá gọn gàng là xong nhiệm vụ buổi sáng rồi. Tui không siêng đâu mà thời thế bắt tui siêng đó!",
+                "image_action": "same 3/4 side-back tripod view at the counter, placing the tall grey thermos carrier into a navy-blue and cream insulated lunch tote bag with brown straps and zipping the top flap shut",
+                "motion_prompt": "The woman slides the grey thermos carrier into a navy-blue and cream insulated lunch tote bag on the counter, folds the top flap over, and zips it closed smoothly with both hands, static tripod smartphone camera.",
+                "dur": 5.0,
+            },
+            {
+                "key": "cook_09_wave",
+                "title_vi": "Xoay người vẫy tay kết thúc vui vẻ (Khung ● REC)",
+                "narration_vi": "Xong xuôi! Chúc mọi người ngày mới thật nhiều năng lượng nha, bye bye!",
+                "image_action": "same kitchen tripod angle, the woman turns halfway toward the camera with a cheerful relaxed real smile and gives a quick playful wave with one hand while the zipped navy lunch tote bag sits ready on the black granite counter",
+                "motion_prompt": "Finishing packing the lunch bag on the counter, the woman cheerfully turns halfway toward the camera with a bright natural smile and gives a quick lively playful wave of her hand before stepping aside, authentic candid smartphone vlog ending, static tripod camera.",
+                "dur": 4.5,
+            },
+        ],
+    },
+    {
+        "id": "cozy_viet_dinner",
+        "name": "🍲 Mẫu #2 Bếp Nhà Ấm Cúng: Nấu Mâm Cơm Gia Đình Việt (Thịt Kho Trứng • Canh Chua • Rau Xào • 42s)",
+        "default_title": "Bữa Cơm Nhà Việt Nam Ấm Cúng 3 Món Ngon Hết Nồi",
+        "default_dish": "Thịt kho tàu trứng cút, canh chua cá lóc, rau muống xào tỏi, cơm trắng nóng",
+        "cook_dna": (
+            "real 25-year-old Vietnamese young woman, natural fair skin with real pores, dark hair in a loose low ponytail with wispy bangs, "
+            "wearing a comfortable beige cotton home t-shirt and linen apron"
+        ),
+        "kitchen_dna": (
+            "cozy everyday Vietnamese apartment kitchen with warm tungsten ceiling lights, wooden upper cabinets, cream ceramic tile backsplash, "
+            "gas stove with stainless wok and clay pot, wooden chopping board, ceramic bowls, fresh herbs and garlic on the counter, "
+            "unedited candid vertical 9:16 iPhone 15 video frame, sharp unblurred room background, zero CGI"
+        ),
+        "steps": [
+            {
+                "key": "din_01_prep",
+                "title_vi": "Sơ chế rau & đập tỏi trên thớt gỗ",
+                "narration_vi": "Chiều đi làm về là lao ngay vào bếp chuẩn bị mâm cơm nhà ba món nóng hổi thơm lừng nè.",
+                "image_action": "standing at the warm kitchen counter in 3/4 side view chopping fresh green morning glory and garlic on a wooden cutting board with a kitchen knife",
+                "motion_prompt": "The Vietnamese woman briskly chops fresh garlic and green vegetables on a wooden cutting board with natural rhythmic knife strokes, real kitchen lighting, static tripod smartphone camera.",
+                "dur": 5.0,
+            },
+            {
+                "key": "din_02_braise",
+                "title_vi": "Đảo nồi thịt kho tàu lên màu cánh gián",
+                "narration_vi": "Nồi thịt ba chỉ kho trứng cút rim lửa nhỏ đang sôi liu riu, màu cánh gián bóng đẹp thơm phức cả gian bếp.",
+                "image_action": "standing by the stove gently stirring bubbling caramelized pork belly and quail eggs inside a dark clay pot with wooden chopsticks, light steam rising",
+                "motion_prompt": "The woman lifts the clay pot lid and gently stirs simmering golden-brown braised pork belly and quail eggs with chopsticks, fragrant steam curling upward, static tripod camera.",
+                "dur": 5.5,
+            },
+            {
+                "key": "din_03_stirfry",
+                "title_vi": "Xào rau muống tỏi lửa lớn giòn xanh",
+                "narration_vi": "Phi thơm tỏi rồi đổ rau muống vào đảo nhanh tay lửa lớn để rau xanh mướt và giòn sần sật.",
+                "image_action": "stir-frying bright green morning glory with golden garlic in a black wok over gas flame using a spatula, steam rising",
+                "motion_prompt": "The woman tosses and stir-fries vibrant green morning glory with garlic in a hot wok over the flame, dynamic realistic hand and spatula movement with rising wok steam, static tripod camera.",
+                "dur": 5.5,
+            },
+            {
+                "key": "din_04_soup",
+                "title_vi": "Nêm canh chua cá thơm mùi ngò om",
+                "narration_vi": "Nồi canh chua cá lóc thêm chút rau thơm ngò om, nêm nếm chua ngọt vừa miệng là chuẩn cơm mẹ nấu.",
+                "image_action": "sprinkling chopped green herbs and ladling steaming Vietnamese sour fish soup with tomatoes and pineapple into a ceramic bowl",
+                "motion_prompt": "The woman drops fresh chopped herbs into simmering sour soup and ladles steaming broth with tomato slices into a ceramic bowl, realistic pouring motion and steam, static tripod camera.",
+                "dur": 5.5,
+            },
+            {
+                "key": "din_05_overhead",
+                "title_vi": "Cận cảnh mâm cơm Việt 3 món hấp dẫn",
+                "narration_vi": "Nhìn mâm cơm nhà nóng hổi đầy đủ thịt kho, canh chua, rau xào thế này ai mà chịu nổi cơ chứ!",
+                "image_action": "OVERHEAD_ONLY: Unedited top-down 45-degree iPhone 15 close-up (NO person) of a cozy Vietnamese home dinner tray on a wooden dining table: clay pot of glossy braised pork belly with quail eggs, bowl of steaming sour soup with herbs and tomatoes, plate of garlic stir-fried morning glory, and bowls of steamed white rice with chopsticks",
+                "motion_prompt": "Gentle handheld smartphone close-up gliding subtly over a freshly cooked Vietnamese home dinner spread with braised pork belly, steaming sour fish soup, stir-fried greens and white rice, warm steam drifting up.",
+                "dur": 5.0,
+            },
+            {
+                "key": "din_06_serve",
+                "title_vi": "Bày mâm & mời cả nhà ăn cơm",
+                "narration_vi": "Xong xuôi hết rồi, dọn lên bàn mời cả nhà cùng ăn cơm tối thôi nào!",
+                "image_action": "placing the last steaming plate onto the wooden dining table and smiling warmly toward the camera with a cheerful gesture",
+                "motion_prompt": "The woman places the warm dish onto the dining table, wipes her hands lightly on her apron, and turns toward the camera with a bright natural welcoming smile and wave, static smartphone camera.",
+                "dur": 5.5,
+            },
+        ],
+    },
+    {
+        "id": "countryside_woodfire",
+        "name": "🔥 Mẫu #3 Bếp Quê Sân Vườn Chill: Nấu Ăn Bếp Củi Đồng Nội (Cá Kho Tộ • Canh Rau Vườn • 42s)",
+        "default_title": "Về Quê Nấu Bữa Cơm Bếp Củi Thơm Nức Xóm",
+        "default_dish": "Cá lóc kho tộ tiêu xanh, canh rau tập tàng vườn nhà, cơm niêu bếp củi",
+        "cook_dna": (
+            "real 24-year-old Vietnamese young woman, natural unretouched fair skin, long black hair loosely clipped back, "
+            "wearing a simple pastel floral Vietnamese ba-ba cotton blouse and dark trousers"
+        ),
+        "kitchen_dna": (
+            "authentic peaceful rural Vietnamese countryside outdoor kitchen under a tiled veranda overlooking lush green garden trees in golden morning sunlight, "
+            "traditional clay wood-burning stove with glowing firewood embers, clay pots, woven bamboo basket of fresh garden greens, wooden table, "
+            "unedited candid vertical 9:16 iPhone 15 video frame, sharp natural daylight, zero CGI"
+        ),
+        "steps": [
+            {
+                "key": "rur_01_garden",
+                "title_vi": "Rửa rau vườn tươi xanh trong rổ tre",
+                "narration_vi": "Sáng sớm ở quê trong lành quá trời, ra vườn hái mớ rau tươi rồi rửa sạch chuẩn bị nấu bữa cơm củi.",
+                "image_action": "rinsing fresh leafy green garden vegetables in a woven bamboo basket beside a ceramic water jar in the sunny rural yard",
+                "motion_prompt": "The young Vietnamese woman washes fresh green garden leaves gently in clear water inside a bamboo basket, natural water splashes and swaying morning foliage in sunlight, static tripod smartphone camera.",
+                "dur": 6.0,
+            },
+            {
+                "key": "rur_02_fire",
+                "title_vi": "Nhóm lửa bếp củi & đặt nồi cá kho tộ",
+                "narration_vi": "Nhóm bếp củi tí tách rồi bắc nồi đất kho cá lóc với tiêu xanh và ớt đỏ, mùi thơm bay khắp sân luôn.",
+                "image_action": "tending gentle firewood flames inside a traditional brick wood stove with a clay pot of caramelized braised fish simmering on top, warm curl of woodsmoke",
+                "motion_prompt": "The woman adjusts firewood sticks under the brick stove while the clay pot of braised fish bubbles gently on top, realistic warm flames and drifting woodsmoke, static tripod camera.",
+                "dur": 6.0,
+            },
+            {
+                "key": "rur_03_season",
+                "title_vi": "Rắc hành lá & tiêu xanh vào nồi cá kho",
+                "narration_vi": "Nước kho sánh kẹo lại rồi, rắc thêm nhánh tiêu xanh với ít hành lá cho tròn vị miền quê.",
+                "image_action": "dropping green peppercorns, red chili and chopped scallions into the bubbling clay pot of glossy braised fish on the wood stove",
+                "motion_prompt": "The woman sprinkles fresh scallions and green peppercorns into the simmering caramelized fish clay pot using natural hand movements, sizzling bubbles and fragrant steam, static smartphone camera.",
+                "dur": 6.0,
+            },
+            {
+                "key": "rur_04_soup",
+                "title_vi": "Múc canh rau vườn nóng hổi ra tô sứ",
+                "narration_vi": "Thêm tô canh rau vườn nấu tôm khô ngọt lịm nữa là hết sảy con bà bảy!",
+                "image_action": "ladling steaming clear green vegetable soup into a vintage Vietnamese ceramic bowl on a weathered wooden veranda table",
+                "motion_prompt": "The woman smoothly ladles hot garden vegetable soup into a ceramic bowl on the wooden veranda table, warm sunlight catching rising steam, static tripod camera.",
+                "dur": 6.0,
+            },
+            {
+                "key": "rur_05_overhead",
+                "title_vi": "Cận cảnh mâm cơm quê giản dị ngon lành",
+                "narration_vi": "Đơn giản mà đưa cơm kinh khủng: nồi cá kho tộ nóng hổi, tô canh rau xanh mướt ăn với cơm trắng dẻo thơm.",
+                "image_action": "OVERHEAD_ONLY: Unedited 45-degree handheld iPhone 15 close-up (NO person) of a rustic Vietnamese countryside meal on a wooden table in sunlight: clay pot of glossy caramelized braised fish with green peppercorns and red chili, ceramic bowl of green vegetable soup, steaming white rice bowls and bamboo chopsticks",
+                "motion_prompt": "Gentle handheld close-up hovering over a sunlit rustic Vietnamese meal with simmering clay-pot braised fish, fresh garden soup and steaming white rice.",
+                "dur": 5.5,
+            },
+            {
+                "key": "rur_06_smile",
+                "title_vi": "Ngồi vào bàn cười tươi mời ăn cơm quê",
+                "narration_vi": "Mời mọi người ăn bữa cơm quê cùng mình nha, bình yên hết nấc luôn!",
+                "image_action": "sitting happily by the wooden veranda table holding bamboo chopsticks beside the steaming rustic meal, looking toward camera with a warm natural smile",
+                "motion_prompt": "The woman sits happily at the rustic wooden table in warm garden sunlight, picks up a piece of fish with chopsticks and smiles warmly at the camera with a gentle nod, static smartphone camera.",
+                "dur": 6.0,
+            },
+        ],
+    },
+    {
+        "id": "cafe_brunch_healthy",
+        "name": "🥗 Mẫu #4 Bếp Hiện Đại Eat Clean / Bento Healthy: Chuẩn Bị Hộp Cơm Giảm Cân (Ức Gà • Trứng • Bơ • 36s)",
+        "default_title": "Chuẩn Bị Hộp Cơm Eat Clean 10 Phút Siêu Ngon Giữ Dáng",
+        "default_dish": "Cơm gạo lứt, ức gà áp chảo thảo mộc, bông cải xanh luộc, trứng lòng đào & bơ sáp",
+        "cook_dna": (
+            "real 23-year-old Vietnamese young woman, healthy fair natural skin with real pores, dark hair in a neat sleek ponytail, "
+            "wearing a sage-green ribbed fitness crop top and cream wide-leg home pants"
+        ),
+        "kitchen_dna": (
+            "bright sunlit modern minimalist apartment kitchen with white matte cabinets, light oak countertop, glass induction cooktop, "
+            "nonstick skillet, glass bento meal-prep containers with bamboo lids, wooden board with avocado and cherry tomatoes, "
+            "unedited candid vertical 9:16 iPhone 15 video frame, sharp unblurred background, zero CGI"
+        ),
+        "steps": [
+            {
+                "key": "fit_01_sear",
+                "title_vi": "Áp chảo ức gà thảo mộc vàng ươm không dầu",
+                "narration_vi": "Sáng bận cỡ nào cũng chỉ mất mười phút làm hộp cơm eat clean vừa ngon vừa giữ dáng nha các nàng.",
+                "image_action": "standing at the bright modern kitchen counter in 3/4 side view flipping golden herb-crusted chicken breast slices in a black nonstick skillet with tongs",
+                "motion_prompt": "The young Vietnamese woman flips sizzling herb-seasoned chicken breast slices in a nonstick pan using kitchen tongs, realistic natural arm and wrist motions, static tripod smartphone camera.",
+                "dur": 6.0,
+            },
+            {
+                "key": "fit_02_slice",
+                "title_vi": "Cắt lát bơ sáp & trứng lòng đào béo ngậy",
+                "narration_vi": "Thái thêm nửa trái bơ sáp chín tới cùng quả trứng luộc lòng đào béo ngậy nhìn mê liền.",
+                "image_action": "slicing fresh green ripe avocado and halving a soft-boiled jammy egg on an oak cutting board beside glass meal-prep containers",
+                "motion_prompt": "The woman smoothly slices creamy green avocado and cuts a soft-boiled egg in half on a wooden board, crisp realistic hand movements, static tripod camera.",
+                "dur": 6.0,
+            },
+            {
+                "key": "fit_03_pack",
+                "title_vi": "Xếp cơm gạo lứt, ức gà & bông cải vào hộp thuỷ tinh",
+                "narration_vi": "Xếp cơm gạo lứt, ức gà áp chảo, bông cải xanh và cà chua bi vào hộp thuỷ tinh rồi rắc nhẹ hạt mè rang.",
+                "image_action": "arranging brown rice, sliced seared chicken breast, steamed broccoli florets, avocado slices and soft-boiled egg neatly into a glass bento container and sprinkling toasted sesame seeds",
+                "motion_prompt": "The woman neatly places sliced chicken, steamed broccoli, avocado and egg halves into a glass bento box and sprinkles sesame seeds over the top with brisk natural fingers, static tripod camera.",
+                "dur": 6.5,
+            },
+            {
+                "key": "fit_04_overhead",
+                "title_vi": "Cận cảnh hộp cơm Eat Clean siêu bắt mắt",
+                "narration_vi": "Đủ đạm, đủ xơ, đủ chất béo tốt mà màu sắc nhìn cứ như nhà hàng luôn đó mọi người ơi!",
+                "image_action": "OVERHEAD_ONLY: Unedited 45-degree top-down iPhone 15 close-up (NO person) of a sleek glass bento meal-prep box on a light oak kitchen counter packed with brown rice, sliced golden herb chicken breast, bright green steamed broccoli, sliced avocado, jammy soft-boiled egg halves and cherry tomatoes, sesame seeds on top",
+                "motion_prompt": "Subtle handheld close-up hovering gently over a colorful glass eat-clean bento meal prep box with brown rice, seared chicken, broccoli, avocado and jammy eggs on a sunlit oak counter.",
+                "dur": 5.5,
+            },
+            {
+                "key": "fit_05_seal",
+                "title_vi": "Đậy nắp tre & mang đi làm siêu gọn",
+                "narration_vi": "Đậy nắp tre cái rụp là sẵn sàng mang đi làm rồi, chúc mọi người ăn ngon giữ dáng thành công nha!",
+                "image_action": "snapping the natural bamboo lid onto the glass bento container, holding it up briefly with a cheerful natural smile and playful wave toward the camera",
+                "motion_prompt": "The woman closes the bamboo lid onto the glass bento box, lifts it gently with a cheerful natural smile toward the camera and gives a quick friendly wave, static tripod smartphone camera.",
+                "dur": 6.0,
+            },
+        ],
+    },
 ]

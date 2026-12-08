@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>NovaCut AI Studio — Tải 4K • Dịch Đa Ngữ • Giọng Đọc TTS • Edit Logo & Làm Mờ • Tạo Phim AI</title>
-  <link rel="stylesheet" href="/style.css?v=9.4" />
+  <link rel="stylesheet" href="/style.css?v=9.5" />
 </head>
 <body>
   <div class="bg-glow bg-glow-pink"></div>
@@ -50,7 +50,7 @@
       <button type="button" class="ws-btn" data-ws="tts">🎙️ 3. Đọc Vào Video & TTS</button>
       <button type="button" class="ws-btn" data-ws="splicer">🎞️ 4. Cắt Ghép Video</button>
       <button type="button" class="ws-btn" data-ws="editor">🖼️ 5. Khung Viền • Né Bản Quyền • Edit Pro</button>
-      <button type="button" class="ws-btn" data-ws="creator">🎬 6. Phim AI &amp; Mẫu Nhảy Bán Đồ</button>
+      <button type="button" class="ws-btn" data-ws="creator">🎬 6. Phim AI • Nhảy &amp; Nấu Ăn</button>
       <button type="button" class="ws-btn" data-ws="livepub">📡 7. Live • Đăng Kênh • Telegram</button>
       <button type="button" class="ws-btn" data-ws="vault">📂 8. Kho Tệp Máy Mac</button>
     </nav>
@@ -2232,7 +2232,8 @@
     <!-- ======================================================================= -->
     <div id="ws-creator" class="ws-pane">
       <div class="input-tabs" style="margin-bottom:14px;">
-        <button type="button" class="tab-btn active" data-ctab="c-dance" style="border-color:rgba(244,63,94,0.55);color:#fecdd3;font-weight:700;">🛍️💃 Người Mẫu Giống Thật Nhảy Bán Quần Áo</button>
+        <button type="button" class="tab-btn active" data-ctab="c-dance" style="border-color:rgba(244,63,94,0.55);color:#fecdd3;font-weight:700;">🛍️💃 Người Mẫu Nhảy (Uốn Eo • Múa Tay • Bán Đồ)</button>
+        <button type="button" class="tab-btn" data-ctab="c-cooking" style="border-color:rgba(16,185,129,0.55);color:#a7f3d0;font-weight:700;">🍳 Vlog Nấu Ăn Dài 30–90s (Chuẩn Link FB)</button>
         <button type="button" class="tab-btn" data-ctab="c-story">🎬 Tạo Phim Liền Mạch (Veo 3 / Muse / Kling)</button>
         <button type="button" class="tab-btn" data-ctab="c-mc">🎤 Nữ MC / KOL Thuyết Minh</button>
         <button type="button" class="tab-btn" data-ctab="c-form">🪄 Biểu Mẫu Tạo Prompt Đa Công Cụ</button>
@@ -2533,11 +2534,21 @@
           </div>
         </div>
 
-        <!-- BẢO VỆ NHẠC KHI GẮN GIỎ HÀNG VÀNG TIKTOK SHOP -->
-        <label class="check-item" style="margin-top:10px;padding:9px 12px;border-radius:10px;background:rgba(16,185,129,0.10);border:1px solid rgba(16,185,129,0.38);display:flex;align-items:center;gap:8px;cursor:pointer;">
-          <input type="checkbox" id="shopSafeAudioCheck" checked />
-          <span style="font-size:12.5px;color:#a7f3d0;font-weight:600;">🛒 Bảo Vệ Nhạc Khi Gắn Giỏ Hàng Vàng TikTok Shop (Vi chỉnh tần số +1.8% giữ nguyên giọng &amp; nhịp để tránh bị tắt tiếng nhạc thương mại)</span>
-        </label>
+        <!-- BẢO VỆ NHẠC KHI GẮN GIỎ HÀNG VÀNG TIKTOK SHOP & CHẾ ĐỘ CHUYỂN ĐỘNG THẬT -->
+        <div class="grid-2-gap" style="margin-top:10px;">
+          <label class="check-item" style="padding:9px 12px;border-radius:10px;background:rgba(16,185,129,0.10);border:1px solid rgba(16,185,129,0.38);display:flex;align-items:center;gap:8px;cursor:pointer;">
+            <input type="checkbox" id="shopSafeAudioCheck" checked />
+            <span style="font-size:12.5px;color:#a7f3d0;font-weight:600;">🛒 Bảo Vệ Nhạc Khi Gắn Giỏ Hàng Vàng TikTok Shop (+1.8% vi chỉnh chống tắt tiếng)</span>
+          </label>
+          <label class="check-item" style="padding:9px 12px;border-radius:10px;background:rgba(245,158,11,0.10);border:1px solid rgba(245,158,11,0.40);display:flex;align-items:center;gap:8px;cursor:pointer;">
+            <input type="checkbox" id="danceStrictMotionCheck" />
+            <span style="font-size:12.5px;color:#fde68a;font-weight:600;">🎬 Bắt Buộc Chuyển Động 3D Thật 100% (Múa Tay • Uốn Eo — Báo ngay nếu GPU hết lượt)</span>
+          </label>
+        </div>
+
+        <div id="danceMotionCapBanner" style="margin-top:9px;padding:8px 12px;border-radius:10px;background:rgba(15,23,42,0.85);border:1px solid rgba(56,189,248,0.4);font-size:12.5px;color:#bae6fd;">
+          ⏳ Đang kiểm tra trạng thái động cơ chuyển động người thật 3D (Wan 2.2 / Kling / Veo 3)...
+        </div>
 
         <!-- SẢN XUẤT HÀNG LOẠT NHIỀU BÀI NHẠC CHO CÙNG 1 BỘ QUẦN ÁO -->
         <details class="advanced-panel" id="batchDancePanel" style="margin-top:10px;border-color:rgba(245,158,11,0.45);">
@@ -2557,7 +2568,7 @@
           </div>
         </details>
 
-        <details class="advanced-panel" style="margin-top:10px;border-color:rgba(56,189,248,0.4);">
+        <details class="advanced-panel" id="danceGpuTokensPanel" style="margin-top:10px;border-color:rgba(56,189,248,0.4);">
           <summary style="color:#7dd3fc;font-weight:700;">🚀 Tăng x10 Lượt Tạo Video Nhảy GPU Miễn Phí Mỗi Ngày (HuggingFace Token Miễn Phí / Kling Fal Key — Tuỳ chọn)</summary>
           <div class="grid-2-gap" style="margin-top:8px;">
             <div class="form-group">
@@ -2579,6 +2590,123 @@
 
         <button type="button" class="btn-primary" id="createDanceBtn" style="margin-top:12px;background:linear-gradient(135deg,#e11d48,#f59e0b);font-size:14px;">
           🛍️💃 Tạo Video Người Mẫu Giống Thật Mặc Đồ Shop &amp; Nhảy Theo Nhạc (Full HD 9:16 • 30fps)
+        </button>
+      </div>
+
+      <!-- 5B-2: PHÒNG TẠO VLOG NẤU ĂN DÀI 30-90S (CHUẨN LINK FACEBOOK REELS KIM ANH) -->
+      <div class="ctab-pane card hidden" id="c-cooking">
+        <div class="dl-hero-head">
+          <div>
+            <h3>🍳 Phòng Tạo Video Vlog Nấu Ăn Dài (30–90s) — Chuẩn Phong Cách Facebook Reels Kim Anh</h3>
+            <p class="field-hint">Tự động dựng trọn bộ <strong>5–9 cảnh nối tiếp Jump-Cut thực tế</strong> (xới cơm, múc canh, gắp thịt rắc tiêu, xếp rau, cận cảnh 4 hộp 2×2, đậy nắp, cho vào cặp lồng &amp; túi giữ nhiệt, kết thúc khung máy quay <code>● REC</code>) với <strong>người mẫu Việt Nam giống thật 100%</strong> và chuyển động nấu ăn tự nhiên!</p>
+          </div>
+        </div>
+
+        <!-- BƯỚC 0: 4 MẪU BẾP VIỆT & XEM TRƯỚC BẾP NGƯỜI THẬT -->
+        <div class="subpanel" style="margin-top:10px;border-color:rgba(16,185,129,0.50);background:linear-gradient(135deg,rgba(16,185,129,0.12),rgba(245,158,11,0.09));">
+          <strong style="font-size:13px;color:#6ee7b7;display:block;margin-bottom:7px;">⚡ 1 Chạm Chọn Kịch Bản Vlog Nấu Ăn Dài (Giống Y Link Facebook Mẫu &amp; 3 Không Gian Bếp Việt):</strong>
+          <div style="display:flex;gap:6px;flex-wrap:wrap;">
+            <button type="button" class="btn-ghost-sm cook-preset-btn active" data-cookpreset="kim_anh_lunchbox" data-cookdur="39" style="border-color:#34d399;color:#a7f3d0;">🍱 Mẫu #1 Chuẩn FB Kim Anh (Cơm Hộp 4 Ngăn • Bếp Trắng • 39s)</button>
+            <button type="button" class="btn-ghost-sm cook-preset-btn" data-cookpreset="cozy_viet_dinner" data-cookdur="42" style="border-color:#fbbf24;color:#fef08a;">🍲 Mẫu #2 Bếp Nhà Ấm Cúng (Thịt Kho • Canh Chua • 42s)</button>
+            <button type="button" class="btn-ghost-sm cook-preset-btn" data-cookpreset="countryside_woodfire" data-cookdur="42" style="border-color:#fb923c;color:#fed7aa;">🔥 Mẫu #3 Bếp Quê Bếp Củi (Cá Kho Tộ • Rau Vườn • 42s)</button>
+            <button type="button" class="btn-ghost-sm cook-preset-btn" data-cookpreset="cafe_brunch_healthy" data-cookdur="36" style="border-color:#38bdf8;color:#bae6fd;">🥗 Mẫu #4 Bếp Eat Clean Bento (Ức Gà • Bơ • Trứng • 36s)</button>
+          </div>
+
+          <div style="margin-top:10px;padding:10px 12px;border-radius:11px;background:rgba(15,23,42,0.88);border:1px solid rgba(52,211,153,0.45);display:flex;gap:14px;align-items:center;flex-wrap:wrap;">
+            <img id="cookPresetPreviewImg" src="/api/creator/cooking-preview/kim_anh_lunchbox" alt="Bếp nấu ăn người thật" style="width:124px;height:220px;object-fit:cover;border-radius:10px;border:2px solid #34d399;background:#0f172a;" />
+            <div style="flex:1;min-width:220px;">
+              <div style="font-size:13px;font-weight:800;color:#6ee7b7;margin-bottom:5px;">📷 Phong Cách Quay Thực Tế Chuẩn Kim Anh (Chân Máy Tĩnh Góc 3/4 + Cận Cảnh 4 Hộp + Khung ● REC)</div>
+              <p class="small-note" style="color:#cbd5e1;line-height:1.45;margin:0 0 8px 0;">Mỗi cảnh kéo dài 3.5–5.5 giây cắt nhịp vlog mượt mà, giữ nguyên 1 nhân vật &amp; 1 gian bếp xuyên suốt từ đầu đến cuối video 30–90 giây.</p>
+              <div id="cookMotionCapBanner" style="padding:7px 10px;border-radius:8px;background:rgba(30,41,59,0.85);border:1px solid rgba(56,189,248,0.35);font-size:12px;color:#bae6fd;">
+                ⏳ Đang kiểm tra động cơ chuyển động nấu ăn 3D thật...
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div class="grid-2-gap" style="margin-top:12px;">
+          <div class="form-group">
+            <label class="field-label">1. Chọn Mẫu Vlog Bếp &amp; Thực Đơn</label>
+            <select id="cookPresetSelect"></select>
+          </div>
+          <div class="form-group">
+            <label class="field-label">⏱️ 2. Độ Dài Video Vlog Nấu Ăn (<strong id="cookDurLabel">39s</strong> — Chuẩn 35–60s Facebook Reels)</label>
+            <input type="range" id="cookDurRange" min="24" max="90" value="39" />
+          </div>
+          <div class="form-group" style="grid-column:1/-1;">
+            <label class="field-label">🍽️ 3. Món Ăn / Thực Đơn Cần Nấu (Có thể đổi món tuỳ ý bằng Tiếng Việt)</label>
+            <input type="text" id="cookDishInput" value="Cơm trắng dẻo, canh bí đỏ cà rốt, gà áp chảo rắc tiêu đen, bắp cải luộc dưa leo cà chua bi" placeholder="VD: Thịt kho tàu trứng cút, canh bí đao sườn non, dưa leo muối..." />
+          </div>
+          <div class="form-group">
+            <label class="field-label">🔊 4. Chế Độ Âm Thanh Vlog</label>
+            <select id="cookAudioModeSelect">
+              <option value="voiceover_bgm" selected>🎙️ Giọng Thuyết Minh Tiếng Việt Tự Nhiên + Nhạc Bếp Chill (Khuyên dùng)</option>
+              <option value="bgm_only">🎵 Chỉ Nhạc Bếp Acoustic Chill (Không giọng đọc • Không bản quyền)</option>
+              <option value="music_url">🔗 Lấy Nhạc Từ Link Facebook / TikTok / YouTube (Hoặc File MP3)</option>
+            </select>
+          </div>
+          <div class="form-group">
+            <label class="field-label">🗣️ Giọng Đọc Thuyết Minh Vlog</label>
+            <select id="cookVoiceSelect"></select>
+          </div>
+          <div class="form-group">
+            <label class="field-label">🔗 Link Nhạc Nền TikTok / FB / YouTube (khi chọn chế độ Lấy Nhạc Từ Link)</label>
+            <input type="text" id="cookMusicUrlInput" placeholder="Dán link Facebook Reels / TikTok / YouTube muốn lấy nhạc nền..." />
+          </div>
+          <div class="form-group">
+            <label class="field-label">🎵 Hoặc Tải File Nhạc MP3/WAV Từ Máy (tuỳ chọn)</label>
+            <input type="file" id="cookMusicFileInput" accept="audio/*" />
+          </div>
+          <div class="form-group">
+            <label class="field-label">📷 Tải Ảnh Người Nấu Thật Của Bạn (tuỳ chọn — bỏ trống dùng mẫu người thật)</label>
+            <input type="file" id="cookPhotoInput" accept="image/*" />
+          </div>
+          <div class="form-group">
+            <label class="field-label">🧠 Động Cơ Chuyển Động Nấu Ăn 3D Thật</label>
+            <select id="cookMotionEngineSelect">
+              <option value="auto" selected>🚀 Tự Động Tốt Nhất (Kling Fal / Veo 3 → Wan 2.2 14B Miễn Phí)</option>
+              <option value="wan">⚡ Wan 2.2 14B ZeroGPU (Miễn Phí — Dán HF Token để x10 lượt)</option>
+              <option value="kling">💎 Kling AI 1.6 Pro Cloud (Fal.ai Key — Nấu Ăn Mượt Nhất)</option>
+              <option value="veo3">🎬 Google Veo 3 API (Gemini Key)</option>
+            </select>
+          </div>
+          <div class="form-group" style="grid-column:1/-1;">
+            <label class="field-label">✍️ Tuỳ biến thêm ngoại hình người nấu hoặc trang phục (bỏ trống để giữ chuẩn mẫu)</label>
+            <input type="text" id="cookCustomPersonInput" placeholder="VD: Cô gái Việt 25 tuổi búi tóc kẹp càng cua mặc áo thun đen và chân váy xếp ly đỏ đô..." />
+          </div>
+        </div>
+
+        <div class="quick-row-3" style="margin-top:10px;gap:8px;">
+          <label class="check-item" style="padding:8px 10px;border-radius:9px;background:rgba(239,68,68,0.10);border:1px solid rgba(239,68,68,0.35);cursor:pointer;">
+            <input type="checkbox" id="cookRecOverlayCheck" checked />
+            <span style="font-size:12px;color:#fecaca;font-weight:600;">🔴 Khung máy quay ● REC đoạn kết (Chuẩn Kim Anh)</span>
+          </label>
+          <label class="check-item" style="padding:8px 10px;border-radius:9px;background:rgba(56,189,248,0.08);border:1px solid rgba(56,189,248,0.30);cursor:pointer;">
+            <input type="checkbox" id="cookBurnSubCheck" />
+            <span style="font-size:12px;color:#bae6fd;font-weight:600;">💬 Gắn phụ đề lên video (Bỏ tick = khung sạch)</span>
+          </label>
+          <label class="check-item" style="padding:8px 10px;border-radius:9px;background:rgba(245,158,11,0.10);border:1px solid rgba(245,158,11,0.35);cursor:pointer;">
+            <input type="checkbox" id="cookStrictMotionCheck" />
+            <span style="font-size:12px;color:#fde68a;font-weight:600;">🎬 Bắt buộc 100% cử động 3D thật (không fallback)</span>
+          </label>
+        </div>
+
+        <details class="advanced-panel" style="margin-top:10px;border-color:rgba(148,163,184,0.35);">
+          <summary style="color:#cbd5e1;font-weight:700;">✍️ Tuỳ Chỉnh Từng Cảnh Nấu &amp; Lời Thuyết Minh Riêng (Tuỳ chọn — Bỏ trống AI tự dàn đủ 6–9 cảnh)</summary>
+          <div class="grid-2-gap" style="margin-top:8px;">
+            <div class="form-group">
+              <label class="field-label">Danh sách từng bước nấu (mỗi dòng 1 cảnh, VD: Mở nồi xới cơm...)</label>
+              <textarea id="cookCustomStepsInput" rows="4" placeholder="Bỏ trống để dùng đúng 9 cảnh chuẩn Kim Anh, hoặc tự gõ từng cảnh (mỗi dòng 1 cảnh)..."></textarea>
+            </div>
+            <div class="form-group">
+              <label class="field-label">Lời thuyết minh tiếng Việt tương ứng từng cảnh (mỗi dòng 1 cảnh)</label>
+              <textarea id="cookVoiceoverScriptInput" rows="4" placeholder="Bỏ trống để AI tự viết lời dẫn vui vẻ đời thường kiểu Kim Anh..."></textarea>
+            </div>
+          </div>
+        </details>
+
+        <button type="button" class="btn-primary" id="createCookingBtn" style="margin-top:12px;background:linear-gradient(135deg,#059669,#f59e0b);font-size:14px;">
+          🍳 Tạo Video Vlog Nấu Ăn Dài (Full HD 9:16 • 30fps • Người Thật Chuyển Động)
         </button>
       </div>
 
@@ -2651,18 +2779,20 @@
         </div>
         <div class="progress-bar-track"><div class="progress-bar-fill" id="aiJobFill" style="width:0%"></div></div>
         <div id="aiCompletedArea" class="hidden" style="margin-top:14px;">
+          <div id="aiMotionStatusBanner" class="hidden" style="margin-bottom:10px;padding:9px 12px;border-radius:10px;font-size:12.5px;font-weight:600;line-height:1.45;"></div>
           <video id="aiResVideo" controls playsinline style="width:100%;max-height:480px;border-radius:12px;background:#000;"></video>
           <div class="download-actions" style="flex-wrap:wrap;">
             <a class="btn-download-main" id="aiDlMp4" href="#" download>⬇️ Tải Video (.MP4)</a>
             <button type="button" class="btn-probe" id="aiSaveMacBtn">💾 Lưu Về Downloads Máy Mac</button>
             <button type="button" class="btn-send-tr hidden" id="aiDanceAnotherSongBtn">🎵 Đổi Nhạc Khác &amp; Nhảy Tiếp Bộ Đồ Này</button>
             <button type="button" class="btn-send-tr" id="aiSendToEditorBtn">✂️ Gắn Thêm Logo / Khung Bán Hàng</button>
+            <a class="btn-download-sub hidden" id="aiDlSrt" href="#" download>💬 Tải Phụ Đề (.SRT)</a>
             <a class="btn-download-sub hidden" id="aiDlThumb" href="#" download>🖼️ Tải Ảnh Bìa Thumbnail</a>
             <button type="button" class="btn-ghost" id="aiRevealBtn">📂 Mở Tệp Trong Finder</button>
           </div>
           <div id="aiShopCaptionBox" class="subpanel hidden" style="margin-top:12px;border-color:rgba(250,204,21,0.45);background:rgba(15,23,42,0.82);">
             <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:6px;">
-              <strong style="font-size:13px;color:#fde68a;">🛒 Bộ Caption &amp; Hashtag Đăng Bán Quần Áo TikTok Shop / Affiliate:</strong>
+              <strong id="aiShopCaptionTitle" style="font-size:13px;color:#fde68a;">🛒 Bộ Caption &amp; Hashtag Đăng Bán Quần Áo TikTok Shop / Affiliate:</strong>
               <button type="button" class="btn-ghost-sm" id="copyShopCaptionBtn" style="border-color:#34d399;color:#6ee7b7;">📋 Copy Trọn Bộ Caption + Hashtag</button>
             </div>
             <textarea id="aiShopCaptionText" rows="4" style="font-size:12.5px;line-height:1.45;"></textarea>
@@ -3226,6 +3356,6 @@
     </div>
   </div>
 
-  <script src="/app.js?v=9.4"></script>
+  <script src="/app.js?v=9.5"></script>
 </body>
 </html>
