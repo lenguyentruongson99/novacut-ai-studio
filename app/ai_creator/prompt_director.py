@@ -43,7 +43,15 @@ def _translate_to_en(text: str) -> str:
     clean = (text or "").strip()
     if not clean:
         return ""
-    for eng in ("alibaba", "bing", "sogou"):
+    try:
+        from deep_translator import GoogleTranslator
+
+        g_out = GoogleTranslator(source="auto", target="en").translate(clean)
+        if g_out and g_out.strip():
+            return g_out.strip()
+    except Exception:
+        pass
+    for eng in ("bing", "alibaba"):
         try:
             out = ts.translate_text(clean, translator=eng, from_language="auto", to_language="en")
             if out and out.strip():
@@ -56,7 +64,16 @@ def _translate_to_en(text: str) -> str:
 def _translate_from_vi(text: str, target_lang: str) -> str:
     if target_lang == "vi" or not text.strip():
         return text.strip()
-    for eng in ("alibaba", "bing", "sogou"):
+    try:
+        from deep_translator import GoogleTranslator
+
+        t_code = "zh-CN" if target_lang == "zh" else target_lang
+        g_out = GoogleTranslator(source="vi", target=t_code).translate(text.strip())
+        if g_out and g_out.strip():
+            return g_out.strip()
+    except Exception:
+        pass
+    for eng in ("bing", "alibaba"):
         try:
             to_code = "zh" if (target_lang == "zh" and eng == "alibaba") else target_lang
             out = ts.translate_text(text, translator=eng, from_language="vi", to_language=to_code)

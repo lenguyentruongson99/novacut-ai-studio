@@ -6058,6 +6058,60 @@
     batchClipCountLbl.textContent = `${sceneCountRange.value} video/cảnh`;
   });
 
+  const hyperDurRange = document.getElementById("hyperDurRange");
+  const hyperDurLbl = document.getElementById("hyperDurLbl");
+  hyperDurRange.addEventListener("input", () => {
+    hyperDurLbl.textContent = `${hyperDurRange.value}s`;
+  });
+
+  document.getElementById("genHyperThousandScenesBtn").addEventListener("click", async (e) => {
+    const btn = e.currentTarget;
+    const orig = btn.textContent;
+    btn.disabled = true;
+    btn.textContent = "⏳ Đang rút hàng chục cảnh chuyển mỗi 1 giây từ Kho 7.000+ Cảnh Người Thật...";
+    try {
+      const charParts = [
+        document.getElementById("storyCharInput").value.trim(),
+        document.getElementById("storyOutfitInput").value.trim(),
+      ].filter(Boolean);
+      const r = await fetch("/api/creator/hypercut-plan", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          domain: document.getElementById("hyperDomainSelect").value || "cooking",
+          cut_cadence: document.getElementById("hyperCadenceSelect").value || "rapid_1_0s",
+          duration_seconds: parseFloat(hyperDurRange.value || "30"),
+          character_desc: charParts.join(", "),
+          topic_vi: document.getElementById("storyIdeaInput").value.trim(),
+          seed: Math.floor(2000 + Math.random() * 90000),
+        }),
+      });
+      const d = await r.json();
+      if (!r.ok) throw new Error(parseApiError(d, "Không thể sinh kịch bản siêu dựng 1 giây."));
+      state.aiScenes = d.scenes || [];
+      document.getElementById("characterBibleInput").value = d.character_bible || "";
+      document.getElementById("storyAspectSelect").value = "9:16";
+      const banner = document.getElementById("memoryMatchBanner");
+      banner.textContent = `⚡ Đã rút ${d.shot_count} cảnh cắt nhanh (${d.avg_shot_seconds}s/cảnh • 60fps 3D Parallax) từ Kho ${d.total_library_combinations.toLocaleString("vi-VN")}+ tổ hợp cảnh người thật! Bấm nút 🎬 Dựng Phim bên dưới để xuất ngay!`;
+      banner.classList.remove("hidden");
+      const clipCards = state.aiScenes.map((sc, idx) => ({
+        clip_title: `Cảnh #${idx + 1} (${sc.duration_hint}s) • ${sc.title}`,
+        speaker_role: "60fps Real-Human",
+        narration: sc.narration || "",
+        veo3_prompt: sc.veo3_prompt,
+        entry_bridge: idx === 0 ? "Mở đầu góc rộng thực tế" : `Cắt nhanh 50ms whip-cut từ Cảnh #${idx}`,
+        exit_bridge: `Chuyển góc sang Cảnh #${idx + 2}`,
+      }));
+      renderSceneCardsFromClips(clipCards);
+      showAppToast(`⚡ Đã sinh ${d.shot_count} cảnh chuyển liên tục mỗi ~${d.avg_shot_seconds}s từ Kho 7.000+ cảnh người thật!`);
+    } catch (err) {
+      showAppToast(err.message, true);
+    } finally {
+      btn.disabled = false;
+      btn.textContent = orig;
+    }
+  });
+
   async function loadMemoryProfiles() {
     const r = await fetch("/api/memory/profiles");
     if (!r.ok) return;
@@ -6699,6 +6753,7 @@
       dance_style_id: document.getElementById("danceStyleSelect").value,
       motion_mode: document.getElementById("danceMotionModeSelect").value || "wan22_realistic_dance",
       camera_cut_mode: document.getElementById("danceCamCutSelect").value || "locked_tiktok_static",
+      target_fps: document.getElementById("dance60FpsCheck")?.checked ? 60 : 30,
       framing_mode: document.getElementById("danceFramingSelect").value || "auto_preset",
       stage_particles: stagePart,
       shop_tag_text: document.getElementById("shopTagTextInput").value.trim(),
@@ -7051,9 +7106,23 @@
       document.getElementById("cookDurRange").value = dur;
       document.getElementById("cookDurLabel").textContent = `${dur}s`;
       syncCookingPresetUi(pid);
+      updateCookLiveShotCounter();
       showAppToast("🍳 Đã nạp mẫu Vlog Nấu Ăn Dài! Bạn có thể đổi tên món hoặc bấm Tạo Video ngay.");
     });
   });
+
+  function updateCookLiveShotCounter() {
+    const el = document.getElementById("cookLiveShotCounter");
+    if (!el) return;
+    const dur = parseFloat(document.getElementById("cookDurRange").value || "39");
+    const cad = document.getElementById("cookCutCadenceSelect").value || "rapid_1_0s";
+    const fps = parseInt(document.getElementById("cookFpsSelect").value || "60", 10);
+    const secPerShot = cad === "hyper_0_6s" ? 0.65 : cad === "rapid_1_0s" ? 1.0 : cad === "lively_1_8s" ? 1.8 : 4.2;
+    const estShots = Math.max(6, Math.round(dur / secPerShot));
+    const totalFrames = Math.round(dur * fps).toLocaleString("vi-VN");
+    const libSize = (state.cfg.hypercut_library_size || 7000).toLocaleString("vi-VN");
+    el.textContent = `⚡ ~${estShots} cảnh chuyển liên tục (${secPerShot}s/cảnh • ${totalFrames} khung hình ${fps}fps • Kho ${libSize}+ cảnh người thật)`;
+  }
 
   document.getElementById("cookPresetSelect").addEventListener("change", (e) => {
     syncCookingPresetUi(e.target.value);
@@ -7063,7 +7132,10 @@
   });
   document.getElementById("cookDurRange").addEventListener("input", (e) => {
     document.getElementById("cookDurLabel").textContent = `${e.target.value}s`;
+    updateCookLiveShotCounter();
   });
+  document.getElementById("cookCutCadenceSelect").addEventListener("change", updateCookLiveShotCounter);
+  document.getElementById("cookFpsSelect").addEventListener("change", updateCookLiveShotCounter);
 
   const cookStepPhotosInput = document.getElementById("cookStepPhotosInput");
   const clearCookStepPhotosBtn = document.getElementById("clearCookStepPhotosBtn");
@@ -7114,6 +7186,8 @@
         kitchen_asmr: Boolean(document.getElementById("cookAsmrCheck").checked),
         burn_subtitles: Boolean(document.getElementById("cookBurnSubCheck").checked),
         ending_rec_overlay: Boolean(document.getElementById("cookRecOverlayCheck").checked),
+        cut_cadence: document.getElementById("cookCutCadenceSelect").value || "rapid_1_0s",
+        target_fps: parseInt(document.getElementById("cookFpsSelect").value || "60", 10) >= 50 ? 60 : 30,
         motion_engine: document.getElementById("cookMotionEngineSelect").value || "auto",
         require_real_motion: Boolean(document.getElementById("cookStrictMotionCheck").checked),
         seed: 2029,

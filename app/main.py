@@ -28,13 +28,20 @@ from .ai_creator.config import (
 )
 from .ai_creator.cooking_studio import create_long_cooking_vlog_video, get_cooking_assets_dir
 from .ai_creator.dance_studio import create_female_dance_video, prepare_fashion_model_portrait
+from .ai_creator.hypercut_engine import (
+    cadence_target_seconds,
+    count_total_combinatorial_scenes,
+    generate_thousand_scene_plan,
+)
 from .ai_creator.motion_engine import motion_capabilities
 from .ai_creator.prompt_director import _translate_to_en, build_storyboard_prompts
 from .ai_creator.schemas import (
     CookingVlogRequest,
     DanceGenerateRequest,
+    HyperCutPlanRequest,
     PromptDirectorRequest,
     PromptDirectorResponse,
+    ScenePlan,
     StoryVideoRequest,
     StudioJobStatus,
     TalkingAvatarRequest,
@@ -262,6 +269,7 @@ async def get_config() -> dict:
         "color_grades": COLOR_GRADES,
         "cooking_presets": COOKING_VLOG_PRESETS,
         "motion_capabilities": motion_capabilities(),
+        "hypercut_library_size": count_total_combinatorial_scenes(),
     }
 
 
@@ -1341,6 +1349,45 @@ async def api_creator_prompts(req: PromptDirectorRequest):
         for i, sc in enumerate(res.scenes):
             sc.speaker_role = roles[i % len(roles)]  # type: ignore[assignment]
     return res
+
+
+@app.post("/api/creator/hypercut-plan")
+async def api_creator_hypercut_plan(req: HyperCutPlanRequest):
+    char_en = await asyncio.to_thread(_translate_to_en, req.character_desc.strip()) if req.character_desc.strip() else ""
+    topic_en = await asyncio.to_thread(_translate_to_en, req.topic_vi.strip()) if req.topic_vi.strip() else ""
+    raw_plan = await asyncio.to_thread(
+        generate_thousand_scene_plan,
+        req.domain,
+        req.duration_seconds,
+        req.cut_cadence,
+        char_en,
+        "",
+        req.topic_vi,
+        topic_en,
+        req.seed,
+    )
+    cam_cycle = ["zoom_in", "pan_right", "zoom_out", "pan_left", "drift_up"]
+    scenes = [
+        ScenePlan(
+            scene_number=item["shot_index"],
+            title=f"{item['scene_code']} • {item['title_vi']}",
+            narration="",
+            veo3_prompt=item["image_prompt"],
+            muse_prompt=item["motion_prompt"],
+            camera_motion=cam_cycle[idx % len(cam_cycle)],  # type: ignore[arg-type]
+            duration_hint=float(item["dur"]),
+        )
+        for idx, item in enumerate(raw_plan)
+    ]
+    return {
+        "ok": True,
+        "total_library_combinations": count_total_combinatorial_scenes(),
+        "shot_count": len(scenes),
+        "avg_shot_seconds": cadence_target_seconds(req.cut_cadence),
+        "story_title": (req.topic_vi.strip() or f"Siêu Dựng {len(scenes)} Cảnh Nhịp 1 Giây")[:56],
+        "character_bible": char_en or "Real 23-year-old Vietnamese protagonist, candid smartphone skin texture & sharp room background",
+        "scenes": scenes,
+    }
 
 
 @app.get("/api/memory/profiles")

@@ -486,19 +486,21 @@ def _try_gradio_hyper_flux(clean_prompt: str, req_w: int, req_h: int, seed: int,
 
 def _try_pollinations_flux(short_prompt: str, req_w: int, req_h: int, seed: int, headers: dict) -> Optional[Image.Image]:
     import re as _re
+    from PIL import ImageEnhance
 
     with _POLLINATIONS_LOCK:
         encoded = urllib.parse.quote(short_prompt, safe="")
         with httpx.Client(timeout=28.0, follow_redirects=True, headers=headers) as client:
-            for model_name in ("sana", "flux"):
+            for model_name in ("flux", "sana"):
                 url = (
                     f"https://image.pollinations.ai/prompt/{encoded}"
-                    f"?width={req_w}&height={req_h}&seed={seed}&model={model_name}&nologo=true"
+                    f"?width={req_w}&height={req_h}&seed={seed}&model={model_name}&nologo=true&enhance=false"
                 )
                 resp = client.get(url)
                 if resp.status_code == 200 and len(resp.content) > 5000:
                     im = Image.open(io.BytesIO(resp.content)).convert("RGB")
-                    return im.crop((0, 0, im.width, int(im.height * 0.93)))
+                    cropped = im.crop((0, 0, im.width, int(im.height * 0.92)))
+                    return ImageEnhance.Sharpness(cropped).enhance(1.30)
                 if resp.status_code == 402:
                     m = _re.search(r"Retry after (\d+)s", resp.text)
                     wait_s = min(46, int(m.group(1)) + 1) if m else 18
@@ -506,7 +508,8 @@ def _try_pollinations_flux(short_prompt: str, req_w: int, req_h: int, seed: int,
                     resp2 = client.get(url)
                     if resp2.status_code == 200 and len(resp2.content) > 5000:
                         im2 = Image.open(io.BytesIO(resp2.content)).convert("RGB")
-                        return im2.crop((0, 0, im2.width, int(im2.height * 0.93)))
+                        cropped2 = im2.crop((0, 0, im2.width, int(im2.height * 0.92)))
+                        return ImageEnhance.Sharpness(cropped2).enhance(1.30)
     return None
 
 

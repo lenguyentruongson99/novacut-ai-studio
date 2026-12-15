@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>NovaCut AI Studio — Tải 4K • Dịch Đa Ngữ • Giọng Đọc TTS • Edit Logo & Làm Mờ • Tạo Phim AI</title>
-  <link rel="stylesheet" href="/style.css?v=9.7" />
+  <link rel="stylesheet" href="/style.css?v=9.8" />
 </head>
 <body>
   <div class="bg-glow bg-glow-pink"></div>
@@ -2287,10 +2287,38 @@
           <div class="form-group">
             <label class="field-label">Số lượng Prompt Video Hàng Loạt (<strong id="batchClipCountLbl">5 video/cảnh</strong>) & Ngôn ngữ</label>
             <div class="clip-range-pair">
-              <input type="range" id="sceneCountSelect" min="2" max="16" value="5" />
+              <input type="range" id="sceneCountSelect" min="2" max="60" value="5" />
               <select id="storyLangSelect"><option value="vi" selected>Tiếng Việt</option><option value="en">English</option><option value="th">Tiếng Thái</option><option value="es">Tây Ban Nha</option><option value="zh">Tiếng Trung</option></select>
             </div>
           </div>
+        </div>
+
+        <!-- KHO 7.000+ CẢNH THỰC TẾ CHUYỂN CẢNH NHANH MỖI 1 GIÂY (HYPER-CUT 60FPS) -->
+        <div class="subpanel" style="margin-top:11px;border-color:rgba(245,158,11,0.55);background:linear-gradient(135deg,rgba(245,158,11,0.12),rgba(16,185,129,0.10));">
+          <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:7px;">
+            <strong style="font-size:13px;color:#fde68a;">⚡ Siêu Dựng Chuyển Cảnh Mỗi 1 Giây Từ Kho 7.000+ Cảnh Người Thật Sống Động (60fps 3D Parallax):</strong>
+            <span class="small-note" style="color:#6ee7b7;font-weight:700;">Mỗi giây 1 góc quay mới • Không trùng lặp • Chân thực như quay iPhone</span>
+          </div>
+          <div class="quick-row-3" style="gap:8px;">
+            <select id="hyperDomainSelect">
+              <option value="cooking" selected>🍳 Kho 1.800+ Cảnh Bếp &amp; Nấu Ăn Thực Tế</option>
+              <option value="fashion">👗 Kho 2.000+ Cảnh Thời Trang &amp; Khoe Đồ Đa Góc</option>
+              <option value="lifestyle">🌿 Kho 1.600+ Cảnh Đời Thường Phố Xá / Cafe KOC</option>
+              <option value="custom">✨ Phân Tách Ý Tưởng Đang Gõ Ở Trên Thành Chục Cảnh</option>
+            </select>
+            <select id="hyperCadenceSelect">
+              <option value="rapid_1_0s" selected>🔥 Mỗi ~1.0 Giây Chuyển 1 Cảnh Mới (Chuẩn Thực Tế)</option>
+              <option value="hyper_0_6s">⚡ Siêu Tốc 0.65 Giây/Cảnh (2 Cảnh Mỗi Giây!)</option>
+              <option value="lively_1_8s">🎬 Nhịp Nhanh 1.8 Giây/Cảnh</option>
+            </select>
+            <div style="display:flex;align-items:center;gap:8px;">
+              <span class="small-note" style="white-space:nowrap;color:#fef08a;">Độ dài: <strong id="hyperDurLbl">30s</strong></span>
+              <input type="range" id="hyperDurRange" min="10" max="90" value="30" style="flex:1;" />
+            </div>
+          </div>
+          <button type="button" class="btn-probe" id="genHyperThousandScenesBtn" style="margin-top:8px;width:100%;border-color:#fbbf24;color:#fef08a;padding:10px;font-weight:800;">
+            ⚡ Sinh Ngay 30–90+ Cảnh Chuyển Mỗi ~1 Giây (Kho 7.000+ Cảnh Người Thật • 60fps Sống Động)
+          </button>
         </div>
 
         <div style="display:flex;gap:10px;flex-wrap:wrap;margin-top:12px;">
@@ -2508,6 +2536,8 @@
               </select>
               <select id="danceCamCutSelect">
                 <option value="locked_tiktok_static" selected>📱 Camera Tĩnh Khóa Cứng 1 Góc (Chuẩn 7 Link Mẫu)</option>
+                <option value="hypercut_1s_lookbook">🔥 Chuyển Cảnh Mỗi ~1 Giây Đa Góc Khoe Đồ (Toàn Thân • Cận Vải • Nụ Cười • 60fps)</option>
+                <option value="hypercut_beat_0_6s">⚡ Cắt Nháy Siêu Tốc Theo Tiếng Bass (0.6s/cảnh • Hàng Chục Góc Quay 60fps)</option>
                 <option value="steady_full">🎥 Toàn thân cố định</option>
                 <option value="multicam_mv">🎬 Đảo Đa Góc Máy MV</option>
               </select>
@@ -2543,14 +2573,18 @@
         </div>
 
         <!-- BẢO VỆ NHẠC KHI GẮN GIỎ HÀNG VÀNG TIKTOK SHOP & CHẾ ĐỘ CHUYỂN ĐỘNG THẬT -->
-        <div class="grid-2-gap" style="margin-top:10px;">
+        <div class="quick-row-3" style="margin-top:10px;gap:8px;">
           <label class="check-item" style="padding:9px 12px;border-radius:10px;background:rgba(16,185,129,0.10);border:1px solid rgba(16,185,129,0.38);display:flex;align-items:center;gap:8px;cursor:pointer;">
             <input type="checkbox" id="shopSafeAudioCheck" checked />
-            <span style="font-size:12.5px;color:#a7f3d0;font-weight:600;">🛒 Bảo Vệ Nhạc Khi Gắn Giỏ Hàng Vàng TikTok Shop (+1.8% vi chỉnh chống tắt tiếng)</span>
+            <span style="font-size:12.5px;color:#a7f3d0;font-weight:600;">🛒 Bảo Vệ Nhạc Giỏ Hàng Vàng (+1.8%)</span>
+          </label>
+          <label class="check-item" style="padding:9px 12px;border-radius:10px;background:rgba(56,189,248,0.10);border:1px solid rgba(56,189,248,0.40);display:flex;align-items:center;gap:8px;cursor:pointer;">
+            <input type="checkbox" id="dance60FpsCheck" checked />
+            <span style="font-size:12.5px;color:#bae6fd;font-weight:600;">🎞️ Siêu Mượt 60fps Sống Động Như Thật</span>
           </label>
           <label class="check-item" style="padding:9px 12px;border-radius:10px;background:rgba(245,158,11,0.10);border:1px solid rgba(245,158,11,0.40);display:flex;align-items:center;gap:8px;cursor:pointer;">
             <input type="checkbox" id="danceStrictMotionCheck" />
-            <span style="font-size:12.5px;color:#fde68a;font-weight:600;">🎬 Bắt Buộc Chuyển Động 3D Thật 100% (Múa Tay • Uốn Eo — Báo ngay nếu GPU hết lượt)</span>
+            <span style="font-size:12.5px;color:#fde68a;font-weight:600;">🎬 Bắt Buộc 3D GPU Thật 100%</span>
           </label>
         </div>
 
@@ -2644,6 +2678,23 @@
           <div class="form-group">
             <label class="field-label">⏱️ 2. Độ Dài Video Vlog Nấu Ăn (<strong id="cookDurLabel">39s</strong> — Chuẩn 35–60s Facebook Reels)</label>
             <input type="range" id="cookDurRange" min="24" max="90" value="39" />
+            <div id="cookLiveShotCounter" class="small-note" style="margin-top:4px;color:#fde047;font-weight:700;">⚡ ~39 cảnh chuyển liên tục (1.0s/cảnh • 2.340 khung hình 60fps • Kho 7.000+ cảnh người thật)</div>
+          </div>
+          <div class="form-group">
+            <label class="field-label">⚡ Tốc Độ Chuyển Cảnh Đa Góc Quay (Sống Động Từng Giây)</label>
+            <select id="cookCutCadenceSelect">
+              <option value="rapid_1_0s" selected>🔥 Mỗi ~1 Giây Chuyển 1 Cảnh Mới (Toàn Cảnh → Cận Tay → Cận Món Khói Bay → Nụ Cười)</option>
+              <option value="hyper_0_6s">⚡ Siêu Tốc 0.65 Giây/Cảnh (60–120 Cảnh Dồn Dập Cực Cuốn)</option>
+              <option value="lively_1_8s">🎬 Nhịp Nhanh Vlog 1.8 Giây/Cảnh (20–35 Cảnh Tự Nhiên)</option>
+              <option value="classic_4_2s">🌿 Nhịp Chậm Truyền Thống 4.2 Giây/Cảnh (9 Cảnh Dài)</option>
+            </select>
+          </div>
+          <div class="form-group">
+            <label class="field-label">🎞️ Độ Mượt Khung Hình &amp; Chiều Sâu 3D</label>
+            <select id="cookFpsSelect">
+              <option value="60" selected>🎞️ 60fps Siêu Mượt Sống Động Như iPhone 15 Pro (3D Parallax + Khói Bếp Thật)</option>
+              <option value="30">📱 30fps Tiêu Chuẩn</option>
+            </select>
           </div>
           <div class="form-group" style="grid-column:1/-1;">
             <label class="field-label">🍽️ 3. Món Ăn / Thực Đơn Cần Nấu (Có thể đổi món tuỳ ý bằng Tiếng Việt)</label>
@@ -3381,6 +3432,6 @@
     </div>
   </div>
 
-  <script src="/app.js?v=9.7"></script>
+  <script src="/app.js?v=9.8"></script>
 </body>
 </html>

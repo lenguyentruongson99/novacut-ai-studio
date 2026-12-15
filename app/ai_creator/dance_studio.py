@@ -770,6 +770,7 @@ def assemble_realistic_tiktok_dance_mp4(
     bpm: float,
     shop_tag_text: str = "",
     shop_safe_audio: bool = True,
+    target_fps: int = 60,
 ) -> Path:
     """
     Assembles 1 or more real Wan 2.2 / Kling AI dance clips into a crisp Full-HD 1080x1920 30fps
@@ -819,11 +820,13 @@ def assemble_realistic_tiktok_dance_mp4(
     enc = "h264_videotoolbox" if ffmpeg_has_videotoolbox() else "libx264"
     enc_args = ["-c:v", enc, "-b:v", "9M", "-pix_fmt", "yuv420p", "-tag:v", "avc1"] if enc == "h264_videotoolbox" else ["-c:v", "libx264", "-preset", "fast", "-crf", "18", "-pix_fmt", "yuv420p", "-tag:v", "avc1"]
 
+    fps_int = 60 if int(target_fps) >= 50 else 30
+    fps_flt = f"minterpolate=fps={fps_int}:mi_mode=blend" if fps_int == 60 else "fps=30"
     unit_mp4 = proj_dir / "wan_boomerang_unit.mp4"
     if need_boomerang:
         # Trim 1 frame at turnaround so motion never pauses at peak
         fc_unit = (
-            f"[0:v]setpts={pts_mul:.4f}*PTS,fps=30,scale={width}:{height}:force_original_aspect_ratio=increase,"
+            f"[0:v]setpts={pts_mul:.4f}*PTS,{fps_flt},scale={width}:{height}:force_original_aspect_ratio=increase,"
             f"crop={width}:{height},unsharp=5:5:0.45:3:3:0.0,split=2[vf][vr0];"
             f"[vr0]trim=start_frame=1,reverse,setpts=PTS-STARTPTS[vr];"
             f"[vf][vr]concat=n=2:v=1:a=0,format=yuv420p[vunit]"
@@ -840,11 +843,11 @@ def assemble_realistic_tiktok_dance_mp4(
             stderr=subprocess.PIPE,
         )
         loop_input = ["-stream_loop", "-1", "-t", f"{target_dur:.3f}", "-i", str(unit_mp4)]
-        base_v_chain = "[0:v]fps=30"
+        base_v_chain = f"[0:v]fps={fps_int}"
     else:
         loop_input = ["-t", f"{target_dur:.3f}", "-i", str(joined_raw)]
         base_v_chain = (
-            f"[0:v]setpts={pts_mul:.4f}*PTS,fps=30,scale={width}:{height}:force_original_aspect_ratio=increase,"
+            f"[0:v]setpts={pts_mul:.4f}*PTS,{fps_flt},scale={width}:{height}:force_original_aspect_ratio=increase,"
             f"crop={width}:{height},unsharp=5:5:0.45:3:3:0.0"
         )
 
@@ -885,6 +888,113 @@ def assemble_realistic_tiktok_dance_mp4(
     subprocess.run(cmd, check=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
     unit_mp4.unlink(missing_ok=True)
     return out_mp4
+
+
+def render_hypercut_60fps_fashion_video(
+    pose_image_paths: list[Path],
+    music_wav: Path,
+    out_mp4: Path,
+    width: int,
+    height: int,
+    cut_mode: str = "hypercut_1s_lookbook",
+    target_fps: int = 60,
+    shop_tag_text: str = "",
+    shop_safe_audio: bool = True,
+    seed: int = 2026,
+    progress_cb: Optional[Callable[[int, str], None]] = None,
+) -> tuple[float, int]:
+    """
+    Renders a rapid-fire 0.6s-1.0s multi-angle 60fps fashion lookbook & dance montage synced to music beats,
+    combining 3D foreground/background binocular depth parallax, physiological iPhone handheld IMU drift,
+    articulated waist/shoulder/head groove, and 50ms beat-whip shutter motion blur!
+    """
+    from .hypercut_engine import render_lifelike_60fps_human_shot
+
+    ffmpeg, _ = ensure_ffmpeg()
+    proj_dir = out_mp4.parent.resolve()
+    fps_int = 60 if int(target_fps) >= 50 else 30
+    beat_data = analyze_music_beats(music_wav, fps=24)
+    bpm = float(beat_data["bpm"])
+    total_dur = max(4.0, float(beat_data["duration"]))
+    beat_sec = 60.0 / max(75.0, min(170.0, bpm))
+
+    if cut_mode == "hypercut_beat_0_6s":
+        shot_target = max(0.50, min(0.78, beat_sec))
+    else:
+        shot_target = max(0.85, min(1.12, beat_sec * 2.0))
+
+    n_shots = max(6, min(90, int(round(total_dur / shot_target))))
+    base_dur = total_dur / n_shots
+    framing_cycle = ["wide_24mm", "action_macro_50mm", "face_reaction_85mm", "medium_35mm"]
+
+    shot_clips: list[Path] = []
+    for si in range(n_shots):
+        if progress_cb and si % 3 == 0:
+            pct = 58 + int((si / max(1, n_shots)) * 32)
+            progress_cb(pct, f"⚡ Đang dựng cảnh #{si + 1}/{n_shots} ({shot_target:.2f}s/cảnh • {fps_int}fps 3D Parallax sống động)...")
+        src_img = pose_image_paths[si % len(pose_image_paths)]
+        framing = framing_cycle[si % len(framing_cycle)]
+        clip_p = proj_dir / f"hc_fash_{si + 1:03d}.mp4"
+        render_lifelike_60fps_human_shot(
+            image_path=src_img,
+            out_mp4=clip_p,
+            duration=base_dur,
+            width=width,
+            height=height,
+            fps=fps_int,
+            framing=framing,
+            has_steam=False,
+            whip_entry=(si > 0),
+            rec_overlay_rgba=None,
+            seed=seed + si * 13,
+        )
+        shot_clips.append(clip_p)
+
+    concat_txt = proj_dir / "hc_fash_concat.txt"
+    concat_txt.write_text("\n".join(f"file '{c.name}'" for c in shot_clips), encoding="utf-8")
+    vid_only = proj_dir / "hc_fash_vid.mp4"
+    subprocess.run(
+        [ffmpeg, "-y", "-f", "concat", "-safe", "0", "-i", str(concat_txt), "-c:v", "copy", str(vid_only)],
+        cwd=str(proj_dir),
+        check=True,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+    )
+
+    overlay_png = _make_shop_tag_overlay_png(width, height, shop_tag_text, proj_dir / "shop_tag_ov.png")
+    a_filter = (
+        "asetrate=44100*1.018,aresample=44100,atempo=0.9823,alimiter=limit=0.96"
+        if shop_safe_audio
+        else "aresample=44100"
+    )
+    enc = "h264_videotoolbox" if ffmpeg_has_videotoolbox() else "libx264"
+    enc_args = (
+        ["-c:v", enc, "-q:v", "74", "-pix_fmt", "yuv420p", "-tag:v", "avc1"]
+        if enc == "h264_videotoolbox"
+        else ["-c:v", "libx264", "-preset", "veryfast", "-crf", "18", "-pix_fmt", "yuv420p", "-tag:v", "avc1"]
+    )
+
+    if overlay_png and overlay_png.exists():
+        subprocess.run(
+            [
+                ffmpeg, "-y", "-i", str(vid_only), "-t", f"{total_dur:.3f}", "-i", str(music_wav), "-i", str(overlay_png),
+                "-filter_complex", f"[0:v][2:v]overlay=0:0,fps={fps_int},format=yuv420p[vout];[1:a]{a_filter}[aout]",
+                "-map", "[vout]", "-map", "[aout]", *enc_args,
+                "-c:a", "aac", "-b:a", "192k", "-shortest", "-movflags", "+faststart", str(out_mp4),
+            ],
+            check=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+        )
+    else:
+        subprocess.run(
+            [
+                ffmpeg, "-y", "-i", str(vid_only), "-t", f"{total_dur:.3f}", "-i", str(music_wav),
+                "-filter_complex", f"[1:a]{a_filter}[aout]",
+                "-map", "0:v:0", "-map", "[aout]", "-c:v", "copy",
+                "-c:a", "aac", "-b:a", "192k", "-shortest", "-movflags", "+faststart", str(out_mp4),
+            ],
+            check=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+        )
+    return bpm, n_shots
 
 
 async def prepare_fashion_model_portrait(
@@ -1168,6 +1278,7 @@ async def create_female_dance_video(
                 bpm,
                 req.shop_tag_text,
                 req.shop_safe_audio,
+                req.target_fps,
             )
             thumb = await asyncio.to_thread(
                 generate_viral_thumbnail,
@@ -1367,19 +1478,35 @@ async def create_female_dance_video(
         progress_cb(60, "Đã tạo xong hình nhân vật! Đang dựng MV đa góc máy bắt nhịp 24fps...")
 
     out_mp4 = proj_dir / "output.mp4"
-    bpm = await asyncio.to_thread(
-        render_beat_choreography_video,
-        pose_paths,
-        music_wav,
-        out_mp4,
-        width,
-        height,
-        req.beat_effects,
-        req.motion_mode == "single_photo_groove" or fallback_single_groove,
-        "locked_tiktok_static" if fallback_single_groove else req.camera_cut_mode,
-        req.stage_particles,
-        progress_cb,
-    )
+    if req.camera_cut_mode in ("hypercut_1s_lookbook", "hypercut_beat_0_6s"):
+        bpm, n_cuts = await asyncio.to_thread(
+            render_hypercut_60fps_fashion_video,
+            pose_paths,
+            music_wav,
+            out_mp4,
+            width,
+            height,
+            req.camera_cut_mode,
+            req.target_fps,
+            req.shop_tag_text,
+            req.shop_safe_audio,
+            req.seed,
+            progress_cb,
+        )
+    else:
+        bpm = await asyncio.to_thread(
+            render_beat_choreography_video,
+            pose_paths,
+            music_wav,
+            out_mp4,
+            width,
+            height,
+            req.beat_effects,
+            req.motion_mode == "single_photo_groove" or fallback_single_groove,
+            "locked_tiktok_static" if fallback_single_groove else req.camera_cut_mode,
+            req.stage_particles,
+            progress_cb,
+        )
 
     thumb = await asyncio.to_thread(
         generate_viral_thumbnail,

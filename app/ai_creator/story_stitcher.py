@@ -10,10 +10,13 @@ import edge_tts
 import numpy as np
 import soundfile as sf
 
-from .config import ensure_ffmpeg, voice_for_lang_and_gender
+from .config import BASE_DIR, ensure_ffmpeg, voice_for_lang_and_gender
+from .hypercut_engine import render_lifelike_60fps_human_shot
 from .schemas import ScenePlan, StoryVideoRequest
 from .thumbnail_gen import generate_viral_thumbnail
 from .video_engines import (
+    _fit_cover,
+    _resolve_hf_token,
     extract_last_frame,
     fetch_photorealistic_image,
     ffmpeg_has_videotoolbox,
@@ -249,7 +252,9 @@ async def create_seamless_story_movie(
 
     vo_wavs: list[Optional[Path]] = []
     scene_durs: list[float] = []
-    td = min(req.transition_duration, 1.2) if n_scenes > 1 else 0.0
+    is_hyper_rapid = n_scenes > 12 or min(float(s.duration_hint or 5.5) for s in scenes) <= 1.85
+    td = 0.0 if is_hyper_rapid else (min(req.transition_duration, 1.2) if n_scenes > 1 else 0.0)
+    story_fps = 60 if is_hyper_rapid else 24
 
     for idx, sc in enumerate(scenes):
         vo_path = proj_dir / f"vo_{idx + 1:02d}.wav"
@@ -264,33 +269,55 @@ async def create_seamless_story_movie(
             vo_wavs.append(vo_path)
         else:
             vo_wavs.append(None)
-        # Pad enough headroom for smooth xfade transitions so narration never overlaps transition seams
-        min_dur = max(sc.duration_hint, vo_dur + td + 0.85, 3.8)
-        scene_durs.append(round(min_dur, 2))
+        if is_hyper_rapid:
+            min_dur = max(0.50, float(sc.duration_hint or 1.0), vo_dur + 0.20 if vo_dur > 0 else 0.0)
+        else:
+            min_dur = max(sc.duration_hint, vo_dur + td + 0.85, 3.8)
+        scene_durs.append(round(min_dur, 3))
 
     # Step 2: Acquire or generate visual clips for every scene with continuity chaining
     conformed_clips: list[Path] = []
     preview_imgs: list[str] = []
     prev_last_frame: Optional[Path] = None
 
-    # Pre-fetch photorealistic keyframes IN PARALLEL when using free_cinema mode (4x faster!)
+    # Pre-fetch photorealistic keyframes IN PARALLEL when using free_cinema mode
     if not uploaded_clips and req.video_engine == "free_cinema":
         from concurrent.futures import ThreadPoolExecutor
         import re as _re
+        from PIL import Image
+
+        has_hf = bool(_resolve_hf_token(None))
+        # Build domain-aware local 100% real-human asset bank for zero-wait 30-120 scene hyper-cut runs!
+        cook_bank = sorted((BASE_DIR / "static" / "realistic_cooking").rglob("*.jpg")) + sorted((BASE_DIR / "static" / "realistic_hypercut").glob("hc_cook_*.jpg"))
+        fash_bank = sorted((BASE_DIR / "static" / "realistic_hypercut").glob("hc_fashion_*.jpg")) + sorted((BASE_DIR / "static" / "realistic_models").glob("*.jpg"))
+        life_bank = sorted((BASE_DIR / "static" / "realistic_hypercut").glob("*.jpg")) + fash_bank + cook_bank
 
         if progress_cb:
-            progress_cb(18, f"AI đang vẽ đồng loạt {n_scenes} khung hình phân cảnh đồng nhất nhân vật...")
+            progress_cb(18, f"AI đang chuẩn bị {n_scenes} khung hình người thật sắc nét ({story_fps}fps)...")
 
-        def _prefetch_one(pair: tuple[int, ScenePlan]) -> None:
-            i_sc, s_obj = pair
-            f_img = proj_dir / f"preview_{i_sc + 1:02d}.jpg"
-            sm = _re.search(r"seed:(\d+)", s_obj.veo3_prompt)
-            b_seed = int(sm.group(1)) if sm else 2026
-            fetch_photorealistic_image(s_obj.veo3_prompt, f_img, width, height, b_seed + i_sc)
+        if is_hyper_rapid and not has_hf and n_scenes >= 8:
+            for i_sc, s_obj in enumerate(scenes):
+                f_img = proj_dir / f"preview_{i_sc + 1:02d}.jpg"
+                p_low = s_obj.veo3_prompt.lower()
+                if any(w in p_low for w in ("kitchen", "cook", "rice", "soup", "skillet", "chop", "bento", "lunch")):
+                    bank = cook_bank or life_bank
+                elif any(w in p_low for w in ("fashion", "outfit", "dress", "mirror", "skirt", "boutique", "garment")):
+                    bank = fash_bank or life_bank
+                else:
+                    bank = life_bank
+                src_b = bank[i_sc % len(bank)]
+                _fit_cover(Image.open(src_b), width, height).save(f_img, format="JPEG", quality=93)
+        else:
+            def _prefetch_one(pair: tuple[int, ScenePlan]) -> None:
+                i_sc, s_obj = pair
+                f_img = proj_dir / f"preview_{i_sc + 1:02d}.jpg"
+                sm = _re.search(r"seed:(\d+)", s_obj.veo3_prompt)
+                b_seed = int(sm.group(1)) if sm else 2026
+                fetch_photorealistic_image(s_obj.veo3_prompt, f_img, width, height, b_seed + i_sc)
 
-        await asyncio.to_thread(
-            lambda: list(ThreadPoolExecutor(max_workers=4).map(_prefetch_one, enumerate(scenes)))
-        )
+            await asyncio.to_thread(
+                lambda: list(ThreadPoolExecutor(max_workers=4).map(_prefetch_one, enumerate(scenes)))
+            )
 
     for idx, sc in enumerate(scenes):
         pct_base = 15 + int(idx * 55 / n_scenes)
@@ -361,6 +388,30 @@ async def create_seamless_story_movie(
                     height,
                     base_seed + idx,
                 )
+            if is_hyper_rapid:
+                framings = ["wide_24mm", "action_macro_50mm", "face_reaction_85mm", "medium_35mm", "overhead_showcase"]
+                p_low = sc.veo3_prompt.lower()
+                has_st = any(w in p_low for w in ("steaming", "sizzling", "soup", "rice", "coffee", "skillet"))
+                norm_clip = proj_dir / f"norm_scene_{idx + 1:03d}.mp4"
+                await asyncio.to_thread(
+                    render_lifelike_60fps_human_shot,
+                    frame_img,
+                    norm_clip,
+                    scene_durs[idx],
+                    width,
+                    height,
+                    story_fps,
+                    framings[idx % len(framings)],
+                    has_st,
+                    idx > 0,
+                    None,
+                    base_seed + idx * 13,
+                )
+                if frame_img.exists():
+                    preview_imgs.append(frame_img.name)
+                conformed_clips.append(norm_clip)
+                continue
+
             await asyncio.to_thread(
                 render_cinematic_motion_clip,
                 frame_img,
@@ -398,6 +449,25 @@ async def create_seamless_story_movie(
         stitched_visual = conformed_clips[0]
         scene_offsets = [0.0]
         total_visual_dur = scene_durs[0]
+    elif is_hyper_rapid or td <= 0.01:
+        proj_abs = proj_dir.resolve()
+        concat_txt = proj_abs / "story_hyper_concat.txt"
+        concat_txt.write_text("\n".join(f"file '{c.name}'" for c in conformed_clips), encoding="utf-8")
+        stitched_visual = proj_abs / "stitched_visual.mp4"
+        await asyncio.to_thread(
+            subprocess.run,
+            [ffmpeg, "-y", "-f", "concat", "-safe", "0", "-i", str(concat_txt), "-c:v", "copy", str(stitched_visual)],
+            cwd=str(proj_abs),
+            check=True,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+        )
+        scene_offsets = []
+        acc_s = 0.0
+        for d_s in scene_durs:
+            scene_offsets.append(acc_s)
+            acc_s += d_s
+        total_visual_dur = acc_s
     else:
         inputs: list[str] = []
         for cp in conformed_clips:

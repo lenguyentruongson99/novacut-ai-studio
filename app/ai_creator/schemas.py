@@ -81,7 +81,14 @@ class DanceGenerateRequest(BaseModel):
         "veo3_dance",
         "musepose_cloud",
     ] = "wan22_realistic_dance"
-    camera_cut_mode: Literal["locked_tiktok_static", "multicam_mv", "steady_full"] = "locked_tiktok_static"
+    camera_cut_mode: Literal[
+        "locked_tiktok_static",
+        "hypercut_1s_lookbook",
+        "hypercut_beat_0_6s",
+        "multicam_mv",
+        "steady_full",
+    ] = "locked_tiktok_static"
+    target_fps: Literal[30, 60] = 60
     framing_mode: Literal["auto_preset", "three_quarter_thigh", "full_body_shoes"] = "auto_preset"
     stage_particles: Literal["none", "sparkles", "sakura", "lasers"] = "none"
     shop_tag_text: str = ""  # Optional subtle corner product/shop badge (empty = 100% clean canvas like the 7 TikTok refs)
@@ -133,6 +140,8 @@ class CookingVlogRequest(BaseModel):
     kitchen_asmr: bool = True  # Realistic action-matched kitchen Foley (sizzle, ladle pour, lid snap, zipper)
     burn_subtitles: bool = False
     ending_rec_overlay: bool = True
+    cut_cadence: Literal["hyper_0_6s", "rapid_1_0s", "lively_1_8s", "classic_4_2s"] = "rapid_1_0s"
+    target_fps: Literal[30, 60] = 60
     motion_engine: Literal["auto", "wan", "kling", "veo3"] = "auto"
     require_real_motion: bool = False
     seed: int = 2029
@@ -140,6 +149,15 @@ class CookingVlogRequest(BaseModel):
     hf_token: Optional[str] = None
     gemini_api_key: Optional[str] = None
     muse_api_key: Optional[str] = None
+
+
+class HyperCutPlanRequest(BaseModel):
+    domain: Literal["cooking", "fashion", "lifestyle", "custom"] = "cooking"
+    duration_seconds: float = Field(default=30.0, ge=6.0, le=120.0)
+    cut_cadence: Literal["hyper_0_6s", "rapid_1_0s", "lively_1_8s", "classic_4_2s"] = "rapid_1_0s"
+    character_desc: str = ""
+    topic_vi: str = ""
+    seed: int = 2030
 
 
 class StudioJobStatus(BaseModel):

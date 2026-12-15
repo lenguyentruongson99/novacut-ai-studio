@@ -12,6 +12,7 @@ import soundfile as sf
 
 from .config import BASE_DIR, COOKING_VLOG_PRESETS, ensure_ffmpeg
 from .dance_studio import _prepare_static_room_fg_layers, download_music_from_url, prepare_uploaded_music
+from .hypercut_engine import cadence_target_seconds, get_hypercut_assets_dir, render_lifelike_60fps_human_shot
 from .motion_engine import NO_MOTION_WARNING, animate_real_human_clip, motion_capabilities
 from .prompt_director import _translate_to_en
 from .schemas import CookingVlogRequest
@@ -410,10 +411,12 @@ def _fit_clip_to_duration_30fps(
     width: int,
     height: int,
     rec_overlay_png: Optional[Path] = None,
+    fps: int = 30,
 ) -> Path:
-    """Scales any AI/fallback video clip cleanly to exact 1080x1920 30fps and target_dur (smooth boomerang if shorter)."""
+    """Scales any AI/fallback video clip cleanly to exact 1080x1920 target FPS (30 or 60fps) and target_dur."""
     ffmpeg, _ = ensure_ffmpeg()
-    src_dur = max(0.8, _probe_duration(in_mp4))
+    fps_int = 60 if int(fps) >= 50 else 30
+    src_dur = max(0.4, _probe_duration(in_mp4))
     enc = "h264_videotoolbox" if ffmpeg_has_videotoolbox() else "libx264"
     enc_args = (
         ["-c:v", "h264_videotoolbox", "-q:v", "72", "-pix_fmt", "yuv420p", "-tag:v", "avc1"]
@@ -421,7 +424,8 @@ def _fit_clip_to_duration_30fps(
         else ["-c:v", "libx264", "-preset", "veryfast", "-crf", "18", "-pix_fmt", "yuv420p", "-tag:v", "avc1"]
     )
 
-    scale_f = f"scale={width}:{height}:force_original_aspect_ratio=increase,crop={width}:{height},setsar=1,fps=30"
+    fps_interp = f"minterpolate=fps={fps_int}:mi_mode=blend" if fps_int == 60 else "fps=30"
+    scale_f = f"scale={width}:{height}:force_original_aspect_ratio=increase,crop={width}:{height},setsar=1,{fps_interp}"
 
     # If clip is slightly shorter than target_dur, gently slow-stretch up to 1.25x or loop smoothly forward-reverse
     if src_dur < target_dur - 0.15:
@@ -442,7 +446,7 @@ def _fit_clip_to_duration_30fps(
                 check=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
             )
             in_args = ["-stream_loop", "-1", "-t", f"{target_dur:.3f}", "-i", str(unit)]
-            v_core = f"[0:v]fps=30,trim=duration={target_dur:.3f},setpts=PTS-STARTPTS"
+            v_core = f"[0:v]fps={fps_int},trim=duration={target_dur:.3f},setpts=PTS-STARTPTS"
     else:
         in_args = ["-i", str(in_mp4)]
         v_core = f"[0:v]{scale_f},trim=duration={target_dur:.3f},setpts=PTS-STARTPTS"
@@ -450,14 +454,14 @@ def _fit_clip_to_duration_30fps(
     if rec_overlay_png and rec_overlay_png.exists():
         cmd = [
             ffmpeg, "-y", *in_args, "-i", str(rec_overlay_png),
-            "-filter_complex", f"{v_core}[vb];[vb][1:v]overlay=0:0,fps=30,format=yuv420p[vout]",
-            "-map", "[vout]", "-an", "-r", "30", *enc_args, str(out_mp4),
+            "-filter_complex", f"{v_core}[vb];[vb][1:v]overlay=0:0,fps={fps_int},format=yuv420p[vout]",
+            "-map", "[vout]", "-an", "-r", str(fps_int), *enc_args, str(out_mp4),
         ]
     else:
         cmd = [
             ffmpeg, "-y", *in_args,
-            "-filter_complex", f"{v_core},fps=30,format=yuv420p[vout]",
-            "-map", "[vout]", "-an", "-r", "30", *enc_args, str(out_mp4),
+            "-filter_complex", f"{v_core},fps={fps_int},format=yuv420p[vout]",
+            "-map", "[vout]", "-an", "-r", str(fps_int), *enc_args, str(out_mp4),
         ]
     subprocess.run(cmd, check=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
     unit_p = out_mp4.with_name(out_mp4.stem + "_unit.mp4")
@@ -587,8 +591,16 @@ async def create_long_cooking_vlog_video(
     cam_motions = ["zoom_in", "pan_right", "zoom_out", "pan_left", "drift_up"]
 
     rec_png: Optional[Path] = None
+    rec_rgba_arr: Optional[np.ndarray] = None
     if req.ending_rec_overlay:
         rec_png = _make_camcorder_rec_overlay_png(width, height, proj_dir / "rec_overlay.png")
+        rec_rgba_arr = np.asarray(Image.open(rec_png).convert("RGBA"), dtype=np.uint8)
+
+    fps_int = 60 if int(req.target_fps) >= 50 else 30
+    is_rapid_cut = req.cut_cadence != "classic_4_2s"
+    shot_target_sec = cadence_target_seconds(req.cut_cadence)
+    hc_assets = get_hypercut_assets_dir()
+    total_visual_cuts = 0
 
     caps = motion_capabilities(req.hf_token, req.muse_api_key, req.gemini_api_key)
     has_any_gpu_key = any(caps.values())
@@ -651,24 +663,14 @@ async def create_long_cooking_vlog_video(
         if dish_en:
             motion_p = f"{motion_p} Dish being cooked: {dish_en}."
 
+        got_real_3d = False
         if not has_custom_visual and cached_3d_mp4.exists() and cached_3d_mp4.stat().st_size > 25_000:
             raw_clip.write_bytes(cached_3d_mp4.read_bytes())
             real_motion_count += 1
+            got_real_3d = True
             if "Wan 2.2 14B 3D" not in engines_used:
                 engines_used.append("Wan 2.2 14B 3D")
-        elif is_overhead and not has_any_gpu_key and not req.require_real_motion:
-            # Conserve precious anonymous 3D human GPU slots for the human scenes; food-only flat-lay gets smooth handheld hover
-            await asyncio.to_thread(
-                render_cinematic_motion_clip,
-                kf_path,
-                raw_clip,
-                step_dur,
-                "zoom_in",
-                width,
-                height,
-                30,
-            )
-        else:
+        elif not (is_overhead and not has_any_gpu_key and not req.require_real_motion):
             try:
                 if not has_any_gpu_key and consecutive_anon_failures >= 1:
                     raise RuntimeError("ANON_ZEROGPU_COOLDOWN")
@@ -685,6 +687,7 @@ async def create_long_cooking_vlog_video(
                     aspect_ratio=req.aspect_ratio,
                 )
                 real_motion_count += 1
+                got_real_3d = True
                 consecutive_anon_failures = 0
                 if eng_name not in engines_used:
                     engines_used.append(eng_name)
@@ -698,45 +701,124 @@ async def create_long_cooking_vlog_video(
                     raise RuntimeError(NO_MOTION_WARNING)
                 if not has_any_gpu_key:
                     consecutive_anon_failures += 1
-                # True static-tripod human foreground motion for person scenes; smooth handheld hover for close-ups
-                if not is_overhead and not is_hands:
-                    await asyncio.to_thread(
-                        render_static_kitchen_human_motion_clip,
-                        kf_path,
-                        raw_clip,
-                        step_dur,
-                        width,
-                        height,
-                        30,
-                        i == n_steps - 1,
-                    )
-                else:
-                    await asyncio.to_thread(
-                        render_cinematic_motion_clip,
-                        kf_path,
-                        raw_clip,
-                        step_dur,
-                        cam_motions[i % len(cam_motions)],
-                        width,
-                        height,
-                        30,
-                    )
 
-        norm_clip = proj_dir / f"cook_norm_{i + 1:02d}.mp4"
         use_rec = rec_png if (i == n_steps - 1 and rec_png is not None) else None
-        await asyncio.to_thread(
-            _fit_clip_to_duration_30fps,
-            raw_clip,
-            norm_clip,
-            step_dur,
-            width,
-            height,
-            use_rec,
-        )
-        norm_clips.append(norm_clip)
+        use_rec_rgba = rec_rgba_arr if (i == n_steps - 1 and rec_rgba_arr is not None) else None
+        blob_k = f"{st.get('key', '')} {st.get('title_vi', '')} {st.get('image_action', '')}".lower()
+        step_has_steam = any(w in blob_k for w in ("rice", "soup", "meat", "sear", "stirfry", "braise", "fire", "cơm", "canh", "áp chảo", "xào", "kho", "nóng"))
+
+        if got_real_3d:
+            if is_rapid_cut and step_dur >= shot_target_sec * 1.6:
+                # Cut real 3D video clip into brisk multi-focal 1s sub-shots at target FPS!
+                n_sub = max(2, min(8, int(round(step_dur / shot_target_sec))))
+                sub_dur = step_dur / n_sub
+                for sub_i in range(n_sub):
+                    sub_out = proj_dir / f"cook_norm_{i + 1:02d}_{sub_i + 1:02d}.mp4"
+                    await asyncio.to_thread(
+                        _fit_clip_to_duration_30fps,
+                        raw_clip,
+                        sub_out,
+                        sub_dur,
+                        width,
+                        height,
+                        use_rec,
+                        fps_int,
+                    )
+                    norm_clips.append(sub_out)
+                    total_visual_cuts += 1
+            else:
+                norm_clip = proj_dir / f"cook_norm_{i + 1:02d}.mp4"
+                await asyncio.to_thread(
+                    _fit_clip_to_duration_30fps,
+                    raw_clip,
+                    norm_clip,
+                    step_dur,
+                    width,
+                    height,
+                    use_rec,
+                    fps_int,
+                )
+                norm_clips.append(norm_clip)
+                total_visual_cuts += 1
+        elif is_rapid_cut:
+            # HYPER-CUT 1-SECOND / SUB-SECOND MULTI-ANGLE 60FPS LIFELIKE MONTAGE!
+            n_sub = max(2, min(10, int(round(step_dur / max(0.45, shot_target_sec)))))
+            sub_dur = round(step_dur / n_sub, 3)
+            if is_overhead:
+                sub_framings = ["wide_24mm", "action_macro_50mm", "overhead_showcase", "medium_35mm"]
+            else:
+                sub_framings = ["wide_24mm", "action_macro_50mm", "face_reaction_85mm", "medium_35mm"]
+
+            # Optional real-human close-up action B-roll frames for ultra-authentic multi-take kitchen cutting!
+            alt_broll: Optional[Path] = None
+            if not has_custom_visual and preset["id"] == "kim_anh_lunchbox":
+                if any(w in blob_k for w in ("meat", "sear", "stirfry", "gà", "xào")) and (hc_assets / "hc_cook_wok_toss.jpg").exists():
+                    alt_broll = hc_assets / "hc_cook_wok_toss.jpg"
+                elif any(w in blob_k for w in ("soup", "canh")) and (hc_assets / "hc_cook_taste_smile.jpg").exists():
+                    alt_broll = hc_assets / "hc_cook_taste_smile.jpg"
+                elif any(w in blob_k for w in ("veg", "prep", "slice", "rau", "thái")) and (hc_assets / "hc_cook_chop_hands.jpg").exists():
+                    alt_broll = hc_assets / "hc_cook_chop_hands.jpg"
+
+            for sub_i in range(n_sub):
+                frm_mode = sub_framings[sub_i % len(sub_framings)]
+                src_for_sub = alt_broll if (sub_i == 1 and alt_broll is not None) else kf_path
+                sub_out = proj_dir / f"cook_norm_{i + 1:02d}_{sub_i + 1:02d}.mp4"
+                await asyncio.to_thread(
+                    render_lifelike_60fps_human_shot,
+                    src_for_sub,
+                    sub_out,
+                    sub_dur,
+                    width,
+                    height,
+                    fps_int,
+                    frm_mode,
+                    step_has_steam and frm_mode in ("action_macro_50mm", "overhead_showcase", "wide_24mm"),
+                    not (i == 0 and sub_i == 0),
+                    use_rec_rgba,
+                    req.seed + i * 31 + sub_i * 7,
+                )
+                norm_clips.append(sub_out)
+                total_visual_cuts += 1
+        else:
+            # Classic slow single-shot-per-step fallback
+            if not is_overhead and not is_hands:
+                await asyncio.to_thread(
+                    render_static_kitchen_human_motion_clip,
+                    kf_path,
+                    raw_clip,
+                    step_dur,
+                    width,
+                    height,
+                    fps_int,
+                    i == n_steps - 1,
+                )
+            else:
+                await asyncio.to_thread(
+                    render_cinematic_motion_clip,
+                    kf_path,
+                    raw_clip,
+                    step_dur,
+                    cam_motions[i % len(cam_motions)],
+                    width,
+                    height,
+                    fps_int,
+                )
+            norm_clip = proj_dir / f"cook_norm_{i + 1:02d}.mp4"
+            await asyncio.to_thread(
+                _fit_clip_to_duration_30fps,
+                raw_clip,
+                norm_clip,
+                step_dur,
+                width,
+                height,
+                use_rec,
+                fps_int,
+            )
+            norm_clips.append(norm_clip)
+            total_visual_cuts += 1
 
     if progress_cb:
-        progress_cb(86, "🎬 Đang ghép nhịp Jump-Cut Vlog, hoà âm nhạc bếp & xuất Full HD 1080×1920 30fps...")
+        progress_cb(86, f"🎬 Đang ghép {total_visual_cuts} cảnh cắt nhanh {fps_int}fps, hoà âm ASMR bếp & xuất Full HD 1080×1920...")
 
     # 3. Concatenate all normalized 30fps clips with crisp authentic vlog jump-cuts
     concat_txt = proj_dir / "cook_concat.txt"
@@ -872,10 +954,11 @@ async def create_long_cooking_vlog_video(
 
     human_step_count = max(1, sum(1 for st in steps_raw if not st["image_action"].startswith("OVERHEAD_ONLY:")))
     is_real_motion = real_motion_count > 0
+    avg_cut_s = round(total_dur / max(1, total_visual_cuts), 2)
     eng_summary = (
-        f"{' + '.join(engines_used)} ({real_motion_count}/{human_step_count} cảnh nhân vật cử động 3D thật)"
+        f"{' + '.join(engines_used)} • {total_visual_cuts} cảnh ({avg_cut_s}s/cảnh • {fps_int}fps)"
         if engines_used
-        else "Chân máy tĩnh người thật (Chờ kích hoạt GPU Token)"
+        else f"Hyper-Cut 3D Parallax {fps_int}fps • {total_visual_cuts} cảnh ({avg_cut_s}s/cảnh)"
     )
     if real_motion_count >= human_step_count:
         mot_warn = None
