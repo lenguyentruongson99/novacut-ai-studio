@@ -123,12 +123,14 @@ class CookingVlogRequest(BaseModel):
     dish_name: str = "Cơm trắng, canh bí đỏ, gà áp chảo tiêu đen, rau củ luộc đóng hộp 4 ngăn"
     custom_cook_prompt: str = ""
     custom_steps_vi: str = ""  # Optional line-by-line custom cooking steps
+    precomputed_cook_path: str = ""  # Optional KOC model portrait bridged from Dance Studio
     duration_seconds: float = Field(default=39.0, ge=20.0, le=95.0)
     aspect_ratio: AspectRatioType = "9:16"
     audio_mode: Literal["bgm_only", "voiceover_bgm", "music_url"] = "voiceover_bgm"
     voice_id: str = "vi-VN-HoaiMyNeural"
     voiceover_script_vi: str = ""
     music_url: str = ""
+    kitchen_asmr: bool = True  # Realistic action-matched kitchen Foley (sizzle, ladle pour, lid snap, zipper)
     burn_subtitles: bool = False
     ending_rec_overlay: bool = True
     motion_engine: Literal["auto", "wan", "kling", "veo3"] = "auto"

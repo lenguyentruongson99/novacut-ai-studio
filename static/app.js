@@ -6317,11 +6317,22 @@
       }
     };
     const againBtn = document.getElementById("aiDanceAnotherSongBtn");
+    const toCookBtn = document.getElementById("aiSendModelToCookingBtn");
     if (j.kind === "dance" && j.dressed_model_path) {
       againBtn.classList.remove("hidden");
       againBtn.onclick = () => lockDressedModelFromJob(j);
+      toCookBtn.classList.remove("hidden");
+      toCookBtn.onclick = () => {
+        const previewUrl = (j.preview_images && j.preview_images[0]) || j.thumbnail_url || "";
+        bridgeFashionModelToCooking({
+          modelPath: j.dressed_model_path,
+          previewUrl,
+          label: j.title || "Người mẫu KOC từ video nhảy",
+        });
+      };
     } else {
       againBtn.classList.add("hidden");
+      toCookBtn.classList.add("hidden");
     }
 
     const capBox = document.getElementById("aiShopCaptionBox");
@@ -6391,7 +6402,8 @@
               : `<div class="small-note" style="color:${stColor};">${escapeHtml(j.message || j.error || j.status)}</div>`;
           const reuseBtn =
             j.status === "completed" && j.kind === "dance" && j.dressed_model_path
-              ? `<button type="button" class="btn-ghost-sm ai-hist-reuse-btn" data-jid="${escapeHtml(j.job_id)}" style="border-color:#facc15;color:#fef08a;">🎵 Đổi Nhạc Nhảy Tiếp</button>`
+              ? `<button type="button" class="btn-ghost-sm ai-hist-reuse-btn" data-jid="${escapeHtml(j.job_id)}" style="border-color:#facc15;color:#fef08a;">🎵 Đổi Nhạc Nhảy Tiếp</button>
+                 <button type="button" class="btn-ghost-sm ai-hist-cook-btn" data-jid="${escapeHtml(j.job_id)}" style="border-color:#34d399;color:#6ee7b7;">🍳 Quay Vlog Nấu Ăn</button>`
               : "";
           const openBtn =
             j.status === "completed"
@@ -6426,6 +6438,18 @@
         b.addEventListener("click", () => {
           const item = jobMap.get(b.dataset.jid);
           if (item) lockDressedModelFromJob(item);
+        });
+      });
+      listEl.querySelectorAll(".ai-hist-cook-btn").forEach((b) => {
+        b.addEventListener("click", () => {
+          const item = jobMap.get(b.dataset.jid);
+          if (item) {
+            bridgeFashionModelToCooking({
+              modelPath: item.dressed_model_path || "",
+              previewUrl: (item.preview_images && item.preview_images[0]) || item.thumbnail_url || "",
+              label: item.title || "Người mẫu KOC",
+            });
+          }
         });
       });
       listEl.querySelectorAll(".ai-hist-del-btn").forEach((b) => {
@@ -6945,6 +6969,61 @@
     } catch (_) {}
   }
 
+  function bridgeFashionModelToCooking({ modelPath = "", previewUrl = "", label = "" } = {}) {
+    const pid = document.getElementById("dancerPresetSelect").value || "tt_shop_hallway_camisole";
+    const dPresets = state.cfg.dancer_presets || [];
+    const dp = dPresets.find((it) => it.id === pid);
+    const customChar = document.getElementById("customDancerInput").value.trim();
+    const customOutfit = document.getElementById("danceOutfitPromptInput").value.trim();
+
+    let cookDesc = customChar;
+    if (!cookDesc && dp) {
+      const baseP = (dp.base_person_prompt || "")
+        .replace(/^Unedited candid.*?of\s+/i, "")
+        .replace(/,\s*(3\/4 thigh-up framing|entire body from head to high heels visible).*$/i, "")
+        .trim();
+      const outP = customOutfit || dp.default_outfit_prompt || "";
+      cookDesc = [baseP, outP].filter(Boolean).join(", ");
+    } else if (customOutfit) {
+      cookDesc = `${cookDesc}, ${customOutfit}`;
+    }
+
+    state.precomputedCookModelPath = modelPath || state.precomputedTryOnModelPath || "";
+    state.bridgedCookPreviewUrl =
+      previewUrl ||
+      document.getElementById("realHumanPresetImg")?.getAttribute("src") ||
+      `/api/creator/realistic-model-preview/${encodeURIComponent(pid)}`;
+
+    if (cookDesc) {
+      document.getElementById("cookCustomPersonInput").value = cookDesc;
+    }
+    if (state.bridgedCookPreviewUrl) {
+      document.getElementById("cookPresetPreviewImg").src = state.bridgedCookPreviewUrl;
+    }
+    const bar = document.getElementById("cookLockedModelBar");
+    const lbl = document.getElementById("cookLockedModelLbl");
+    if (bar && lbl) {
+      lbl.textContent = `✅ Đang đồng bộ Người Mẫu KOC: ${label || (dp ? dp.name.split(":")[0] : "Mẫu Thời Trang")}`;
+      bar.classList.remove("hidden");
+    }
+    switchCreatorTab("c-cooking", true);
+    document.getElementById("c-cooking").scrollIntoView({ behavior: "smooth", block: "start" });
+    showAppToast("🍳 Đã đưa Người Mẫu KOC sang phòng Vlog Nấu Ăn Dài — Giữ đồng nhất 1 nhân vật cho cả kênh bán đồ & vlog đời thường!");
+  }
+
+  document.getElementById("sendModelToCookingBtn").addEventListener("click", () => {
+    bridgeFashionModelToCooking({});
+  });
+
+  document.getElementById("clearCookLockedModelBtn").addEventListener("click", () => {
+    state.precomputedCookModelPath = "";
+    state.bridgedCookPreviewUrl = "";
+    document.getElementById("cookCustomPersonInput").value = "";
+    document.getElementById("cookLockedModelBar").classList.add("hidden");
+    syncCookingPresetUi(document.getElementById("cookPresetSelect").value);
+    showAppToast("🔄 Đã quay về nhân vật mẫu gốc của phòng bếp!");
+  });
+
   function syncCookingPresetUi(presetId) {
     const list = state.cfg.cooking_presets || [];
     const p = list.find((it) => it.id === presetId) || list[0];
@@ -6955,6 +7034,8 @@
     const pf = document.getElementById("cookPhotoInput")?.files?.[0];
     if (pf) {
       imgEl.src = URL.createObjectURL(pf);
+    } else if (state.bridgedCookPreviewUrl) {
+      imgEl.src = state.bridgedCookPreviewUrl;
     } else {
       imgEl.src = `/api/creator/cooking-preview/${encodeURIComponent(p.id)}?v=${Date.now()}`;
     }
@@ -6984,6 +7065,29 @@
     document.getElementById("cookDurLabel").textContent = `${e.target.value}s`;
   });
 
+  const cookStepPhotosInput = document.getElementById("cookStepPhotosInput");
+  const clearCookStepPhotosBtn = document.getElementById("clearCookStepPhotosBtn");
+  const cookStepPhotosInfo = document.getElementById("cookStepPhotosInfo");
+  cookStepPhotosInput.addEventListener("change", () => {
+    const cnt = cookStepPhotosInput.files?.length || 0;
+    if (cnt > 0) {
+      cookStepPhotosInfo.textContent = `✓ Đã chọn ${cnt} ảnh món ăn / bước nấu thực tế (sẽ dựng thành ${Math.min(10, cnt)} cảnh nối tiếp)`;
+      cookStepPhotosInfo.classList.remove("hidden");
+      clearCookStepPhotosBtn.classList.remove("hidden");
+      document.getElementById("cookPresetPreviewImg").src = URL.createObjectURL(cookStepPhotosInput.files[0]);
+    } else {
+      cookStepPhotosInfo.classList.add("hidden");
+      clearCookStepPhotosBtn.classList.add("hidden");
+      syncCookingPresetUi(document.getElementById("cookPresetSelect").value);
+    }
+  });
+  clearCookStepPhotosBtn.addEventListener("click", () => {
+    cookStepPhotosInput.value = "";
+    cookStepPhotosInfo.classList.add("hidden");
+    clearCookStepPhotosBtn.classList.add("hidden");
+    syncCookingPresetUi(document.getElementById("cookPresetSelect").value);
+  });
+
   document.getElementById("createCookingBtn").addEventListener("click", async (e) => {
     const btn = e.currentTarget;
     btn.disabled = true;
@@ -7000,12 +7104,14 @@
         dish_name: document.getElementById("cookDishInput").value.trim(),
         custom_cook_prompt: document.getElementById("cookCustomPersonInput").value.trim(),
         custom_steps_vi: document.getElementById("cookCustomStepsInput").value.trim(),
+        precomputed_cook_path: state.precomputedCookModelPath || "",
         duration_seconds: parseFloat(document.getElementById("cookDurRange").value || "39"),
         aspect_ratio: "9:16",
         audio_mode: document.getElementById("cookAudioModeSelect").value || "voiceover_bgm",
         voice_id: document.getElementById("cookVoiceSelect").value || "vi-VN-HoaiMyNeural",
         voiceover_script_vi: document.getElementById("cookVoiceoverScriptInput").value.trim(),
         music_url: document.getElementById("cookMusicUrlInput").value.trim(),
+        kitchen_asmr: Boolean(document.getElementById("cookAsmrCheck").checked),
         burn_subtitles: Boolean(document.getElementById("cookBurnSubCheck").checked),
         ending_rec_overlay: Boolean(document.getElementById("cookRecOverlayCheck").checked),
         motion_engine: document.getElementById("cookMotionEngineSelect").value || "auto",
@@ -7019,6 +7125,8 @@
       fd.append("request_json", JSON.stringify(payload));
       const pf = document.getElementById("cookPhotoInput").files?.[0];
       if (pf) fd.append("photo", pf);
+      const spFiles = Array.from(cookStepPhotosInput.files || []).slice(0, 10);
+      spFiles.forEach((f) => fd.append("step_photos", f));
       const mf = document.getElementById("cookMusicFileInput").files?.[0];
       if (mf) fd.append("music", mf);
       const r = await fetch("/api/creator/cooking", { method: "POST", body: fd });

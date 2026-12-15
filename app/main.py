@@ -1664,6 +1664,7 @@ async def api_creator_cooking(
     request_json: str = Form(...),
     photo: Optional[UploadFile] = File(default=None),
     music: Optional[UploadFile] = File(default=None),
+    step_photos: Optional[list[UploadFile]] = File(default=None),
 ):
     req = CookingVlogRequest.model_validate_json(request_json)
     job_id = f"ai-{int(time.time() * 1000)}-{uuid.uuid4().hex[:4]}"
@@ -1675,6 +1676,15 @@ async def api_creator_cooking(
         with photo_path.open("wb") as f_out:
             shutil.copyfileobj(photo.file, f_out)
         await asyncio.to_thread(save_to_output_folder, photo_path, "uploads", f"NguoiNau_{Path(photo.filename).stem}")
+
+    step_photo_paths: list[Path] = []
+    if step_photos:
+        for s_idx, sp in enumerate(step_photos[:10]):
+            if sp and sp.filename:
+                sp_path = pdir / f"user_step_{s_idx + 1:02d}{Path(sp.filename).suffix.lower() or '.jpg'}"
+                with sp_path.open("wb") as f_out:
+                    shutil.copyfileobj(sp.file, f_out)
+                step_photo_paths.append(sp_path)
 
     music_path: Optional[Path] = None
     if music and music.filename:
@@ -1706,6 +1716,7 @@ async def api_creator_cooking(
                 uploaded_cook_photo=photo_path,
                 uploaded_music=music_path,
                 progress_cb=_cb,
+                uploaded_step_photos=step_photo_paths,
             )
             saved_disk = await asyncio.to_thread(save_to_output_folder, res["output_mp4"], "ai_created", req.title)
             job.saved_disk_path = str(saved_disk)

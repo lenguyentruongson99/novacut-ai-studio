@@ -11,7 +11,7 @@ from PIL import Image, ImageDraw, ImageFont
 import soundfile as sf
 
 from .config import BASE_DIR, COOKING_VLOG_PRESETS, ensure_ffmpeg
-from .dance_studio import download_music_from_url, prepare_uploaded_music
+from .dance_studio import _prepare_static_room_fg_layers, download_music_from_url, prepare_uploaded_music
 from .motion_engine import NO_MOTION_WARNING, animate_real_human_clip, motion_capabilities
 from .prompt_director import _translate_to_en
 from .schemas import CookingVlogRequest
@@ -32,6 +32,219 @@ def get_cooking_assets_dir() -> Path:
     d = BASE_DIR / "static" / "realistic_cooking"
     d.mkdir(parents=True, exist_ok=True)
     return d
+
+
+def get_cooking_3d_cache_dir() -> Path:
+    d = BASE_DIR / "workspace" / "cooking_3d_cache"
+    d.mkdir(parents=True, exist_ok=True)
+    return d
+
+
+def _resolve_safe_local_image(raw_path: str) -> Optional[Path]:
+    raw = (raw_path or "").strip()
+    if not raw:
+        return None
+    try:
+        cand = Path(raw).expanduser().resolve()
+        allowed_roots = (
+            BASE_DIR.resolve(),
+            (BASE_DIR / "Output_Files").resolve(),
+            (BASE_DIR / "workspace").resolve(),
+            (BASE_DIR / "static").resolve(),
+        )
+        if not any(cand == root or root in cand.parents for root in allowed_roots):
+            return None
+        if cand.is_file() and cand.suffix.lower() in (".jpg", ".jpeg", ".png", ".webp") and cand.stat().st_size > 5_000:
+            return cand
+    except Exception:
+        return None
+    return None
+
+
+def _synthesize_step_kitchen_asmr(step_meta: dict, duration_sec: float, seed: int = 2029) -> np.ndarray:
+    """
+    Synthesizes realistic action-matched stereo kitchen Foley (pan sizzle, soup ladle pour,
+    wooden chopping / lid snaps, thermos/bag zipper rustle) so cooking vlogs sound genuinely alive.
+    """
+    n_samples = max(1024, int(round(duration_sec * SAMPLE_RATE)))
+    rng = np.random.default_rng(abs(int(seed)) % 2_147_483_647)
+    t = np.arange(n_samples, dtype=np.float32) / SAMPLE_RATE
+    left = np.zeros(n_samples, dtype=np.float32)
+    right = np.zeros(n_samples, dtype=np.float32)
+
+    blob = " ".join(
+        str(step_meta.get(k, "")).lower() for k in ("key", "title_vi", "narration_vi", "image_action")
+    )
+
+    is_sizzle = any(k in blob for k in ("meat", "sear", "stirfry", "braise", "fire", "season", "áp chảo", "xào", "kho", "lửa"))
+    is_liquid = any(k in blob for k in ("soup", "garden", "canh", "rửa", "múc"))
+    is_chop_snap = any(k in blob for k in ("prep", "slice", "lids", "thermos", "seal", "thớt", "cắt", "thái", "đậy nắp", "cặp lồng"))
+    is_zip_bag = any(k in blob for k in ("bag", "túi", "kéo khoá", "zip"))
+
+    if is_sizzle:
+        # Crisp high-frequency oil micro-crackle + random tiny sizzle pops
+        white_l = rng.normal(0.0, 1.0, n_samples + 2).astype(np.float32)
+        white_r = rng.normal(0.0, 1.0, n_samples + 2).astype(np.float32)
+        hp_l = np.diff(white_l, n=2)
+        hp_r = np.diff(white_r, n=2)
+        mod = 0.68 + 0.32 * np.sin(2.0 * np.pi * 1.35 * t)
+        left += 0.14 * hp_l * mod
+        right += 0.14 * hp_r * mod
+        n_pops = max(10, int(duration_sec * 16))
+        for _ in range(n_pops):
+            p0 = int(rng.integers(0, max(1, n_samples - 900)))
+            plen = min(750, n_samples - p0)
+            pt = np.arange(plen, dtype=np.float32) / SAMPLE_RATE
+            freq = float(rng.uniform(2400.0, 5600.0))
+            pop = float(rng.uniform(0.10, 0.26)) * np.sin(2.0 * np.pi * freq * pt) * np.exp(-pt * 130.0)
+            pan = float(rng.uniform(0.3, 0.7))
+            left[p0 : p0 + plen] += pop * (1.0 - pan) * 1.4
+            right[p0 : p0 + plen] += pop * pan * 1.4
+
+    elif is_liquid:
+        # Gentle broth ladle / garden water splash droplets
+        n_drops = max(6, int(duration_sec * 3.8))
+        for di in range(n_drops):
+            center_s = 0.25 + (di + float(rng.uniform(-0.18, 0.18))) * ((duration_sec - 0.5) / max(1, n_drops))
+            p0 = max(0, min(n_samples - 2400, int(round(center_s * SAMPLE_RATE))))
+            plen = min(int(0.16 * SAMPLE_RATE), n_samples - p0)
+            if plen <= 32:
+                continue
+            pt = np.arange(plen, dtype=np.float32) / SAMPLE_RATE
+            f0 = float(rng.uniform(380.0, 760.0))
+            sweep = f0 * (1.0 + 1.15 * (pt / max(0.02, pt[-1])))
+            drop = 0.24 * np.sin(2.0 * np.pi * sweep * pt) * np.exp(-pt * 24.0)
+            left[p0 : p0 + plen] += drop * 0.92
+            right[p0 : p0 + plen] += drop * 1.05
+        # Soft water stream bed
+        flow = np.convolve(rng.normal(0.0, 0.05, n_samples).astype(np.float32), np.ones(18, dtype=np.float32) / 18.0, mode="same")
+        left += flow * 0.85
+        right += flow * 0.95
+
+    elif is_chop_snap:
+        # Crisp wooden board chops or container lid snap clicks
+        interval = 0.52 if ("prep" in blob or "slice" in blob or "thớt" in blob or "thái" in blob) else 0.78
+        cur = 0.28
+        while cur < duration_sec - 0.22:
+            p0 = int(round(cur * SAMPLE_RATE))
+            plen = min(int(0.09 * SAMPLE_RATE), n_samples - p0)
+            if plen > 24:
+                pt = np.arange(plen, dtype=np.float32) / SAMPLE_RATE
+                thud = 0.28 * np.sin(2.0 * np.pi * 290.0 * pt) * np.exp(-pt * 75.0)
+                click = 0.22 * np.sin(2.0 * np.pi * 1680.0 * pt) * np.exp(-pt * 170.0)
+                burst = 0.12 * rng.normal(0.0, 1.0, plen).astype(np.float32) * np.exp(-pt * 210.0)
+                hit = thud + click + burst
+                left[p0 : p0 + plen] += hit * 0.96
+                right[p0 : p0 + plen] += hit * 0.88
+            cur += interval + float(rng.uniform(-0.08, 0.11))
+
+    else:
+        # Gentle scoop / plating ceramic taps + optional lunch-bag zipper glide
+        for tap_t in np.arange(0.35, max(0.5, duration_sec - 0.3), 0.95):
+            p0 = int(round(float(tap_t) * SAMPLE_RATE))
+            plen = min(int(0.08 * SAMPLE_RATE), n_samples - p0)
+            if plen > 20:
+                pt = np.arange(plen, dtype=np.float32) / SAMPLE_RATE
+                clink = 0.17 * (
+                    np.sin(2.0 * np.pi * 920.0 * pt) * np.exp(-pt * 85.0)
+                    + 0.45 * np.sin(2.0 * np.pi * 2180.0 * pt) * np.exp(-pt * 140.0)
+                )
+                left[p0 : p0 + plen] += clink * 0.9
+                right[p0 : p0 + plen] += clink * 1.0
+        if is_zip_bag and duration_sec > 1.6:
+            z0 = int(round(min(duration_sec * 0.45, duration_sec - 1.0) * SAMPLE_RATE))
+            zlen = min(int(0.68 * SAMPLE_RATE), n_samples - z0)
+            if zlen > 200:
+                zt = np.arange(zlen, dtype=np.float32) / SAMPLE_RATE
+                teeth = 0.5 + 0.5 * np.sin(2.0 * np.pi * (82.0 + 38.0 * zt) * zt)
+                zsig = 0.18 * np.diff(rng.normal(0.0, 1.0, zlen + 1).astype(np.float32)) * teeth * np.hanning(zlen)
+                left[z0 : z0 + zlen] += zsig
+                right[z0 : z0 + zlen] += zsig * 0.92
+
+    # Smooth edge fades to guarantee zero click at jump-cuts
+    fade_n = min(int(0.14 * SAMPLE_RATE), n_samples // 5)
+    if fade_n > 8:
+        ramp = np.linspace(0.0, 1.0, fade_n, dtype=np.float32)
+        left[:fade_n] *= ramp
+        right[:fade_n] *= ramp
+        left[-fade_n:] *= ramp[::-1]
+        right[-fade_n:] *= ramp[::-1]
+
+    stereo = np.column_stack([left, right])
+    pk = float(np.max(np.abs(stereo))) if stereo.size else 1.0
+    if pk > 0.55:
+        stereo *= 0.55 / pk
+    return stereo
+
+
+def render_static_kitchen_human_motion_clip(
+    image_path: Path,
+    out_mp4: Path,
+    duration: float,
+    width: int,
+    height: int,
+    fps: int = 30,
+    wave_ending: bool = False,
+) -> Path:
+    """
+    Keeps the indoor kitchen cabinets, stove, and counter 100% locked-still (true tripod camera!)
+    while applying subtle natural upper-body & arm working rhythm ONLY to the isolated foreground cook.
+    """
+    import cv2
+
+    iso = _prepare_static_room_fg_layers(Image.open(image_path), width, height)
+    if iso is None:
+        return render_cinematic_motion_clip(image_path, out_mp4, duration, "zoom_in", width, height, fps)
+
+    fg_rgba, static_bg = iso
+    ffmpeg, _ = ensure_ffmpeg()
+    total_frames = max(24, int(round(duration * fps)))
+    enc = "h264_videotoolbox" if ffmpeg_has_videotoolbox() else "libx264"
+    cmd = [
+        ffmpeg, "-y", "-f", "rawvideo", "-pix_fmt", "rgb24",
+        "-s", f"{width}x{height}", "-r", str(fps), "-i", "-",
+        "-c:v", enc, "-pix_fmt", "yuv420p", "-tag:v", "avc1",
+    ]
+    cmd += ["-q:v", "72"] if enc == "h264_videotoolbox" else ["-preset", "veryfast", "-crf", "18"]
+    cmd.append(str(out_mp4))
+
+    proc = subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
+    assert proc.stdin is not None
+
+    grid_x, grid_y = np.meshgrid(np.arange(width, dtype=np.float32), np.arange(height, dtype=np.float32))
+    norm_y = np.linspace(0.0, 1.0, height, dtype=np.float32)
+    arm_torso_bell = np.exp(-((norm_y - 0.44) / 0.22) ** 2)
+    shoulder_bell = np.exp(-((norm_y - 0.28) / 0.16) ** 2)
+    head_bell = np.exp(-((norm_y - 0.16) / 0.12) ** 2)
+    upper_weight = np.clip(1.0 - (norm_y - 0.12) / 0.86, 0.0, 1.0)
+
+    amp_mul = 1.35 if wave_ending else 1.0
+    bg_u16 = static_bg.astype(np.uint16)
+    for f_idx in range(total_frames):
+        t_sec = f_idx / float(fps)
+        ph1 = 2.0 * math.pi * 0.72 * t_sec
+        ph2 = 2.0 * math.pi * 1.38 * t_sec
+        dx = amp_mul * (
+            (width * 0.010) * math.sin(ph1) * arm_torso_bell
+            + (width * 0.006) * math.sin(ph2 + 0.5) * shoulder_bell
+            + (width * 0.005) * math.sin(ph1 - 0.35) * head_bell
+        )
+        dy = amp_mul * (height * (0.006 * (0.5 + 0.5 * math.sin(ph2)))) * upper_weight
+        map_x = (grid_x - dx[:, None]).astype(np.float32)
+        map_y = (grid_y - dy[:, None]).astype(np.float32)
+        warped = cv2.remap(
+            fg_rgba, map_x, map_y, interpolation=cv2.INTER_LINEAR,
+            borderMode=cv2.BORDER_CONSTANT, borderValue=(0, 0, 0, 0),
+        )
+        a16 = warped[:, :, 3:4].astype(np.uint16)
+        comp = ((warped[:, :, :3].astype(np.uint16) * a16 + bg_u16 * (255 - a16) + 127) // 255).astype(np.uint8)
+        proc.stdin.write(comp.tobytes())
+
+    proc.stdin.close()
+    err = proc.stderr.read().decode("utf-8", errors="replace") if proc.stderr else ""
+    if proc.wait() != 0:
+        raise RuntimeError(f"Lỗi dựng chuyển động bếp tĩnh: {err[-260:]}")
+    return out_mp4
 
 
 def build_cooking_caption_pack(req: CookingVlogRequest) -> dict:
@@ -259,6 +472,7 @@ async def create_long_cooking_vlog_video(
     uploaded_cook_photo: Optional[Path] = None,
     uploaded_music: Optional[Path] = None,
     progress_cb: Optional[Callable[[int, str], None]] = None,
+    uploaded_step_photos: Optional[list[Path]] = None,
 ) -> dict:
     """
     Creates a full 30-90s multi-scene real-human vertical Vietnamese cooking vlog (modeled 1:1 on Kim Anh's
@@ -266,10 +480,15 @@ async def create_long_cooking_vlog_video(
     Real-Motion Engine (Kling Fal / Google Veo 3 / Wan 2.2 14B ZeroGPU).
     """
     ffmpeg, _ = ensure_ffmpeg()
+    proj_dir = proj_dir.resolve()
     width, height = target_dimensions(req.aspect_ratio)
     preset = next((p for p in COOKING_VLOG_PRESETS if p["id"] == req.preset_id), COOKING_VLOG_PRESETS[0])
 
-    # Build steps list (preset steps, or user's custom line-by-line Vietnamese steps)
+    # Build steps list (preset steps, user's custom line-by-line Vietnamese steps, or uploaded multi-photo sequence)
+    valid_step_photos = [p for p in (uploaded_step_photos or []) if p and p.exists() and p.stat().st_size > 4_000][:10]
+    bridged_koc_photo = _resolve_safe_local_image(req.precomputed_cook_path)
+    primary_cook_photo = uploaded_cook_photo if (uploaded_cook_photo and uploaded_cook_photo.exists()) else bridged_koc_photo
+
     steps_raw = list(preset["steps"])
     custom_step_lines = [ln.strip() for ln in (req.custom_steps_vi or "").splitlines() if ln.strip()]
     if len(custom_step_lines) >= 2:
@@ -291,6 +510,23 @@ async def create_long_cooking_vlog_video(
                     "dur": max(3.5, round(req.duration_seconds / len(custom_step_lines), 1)),
                 }
             )
+    elif len(valid_step_photos) >= 2:
+        # Match scene count cleanly to the user's real uploaded step photos (preserving preset narration style where available)
+        if len(valid_step_photos) <= len(steps_raw):
+            steps_raw = steps_raw[: len(valid_step_photos)]
+        else:
+            extra_n = len(valid_step_photos) - len(steps_raw)
+            for ex_i in range(extra_n):
+                steps_raw.append(
+                    {
+                        "key": f"user_photo_{len(steps_raw) + 1:02d}",
+                        "title_vi": f"Cảnh món ăn thực tế #{len(steps_raw) + 1}",
+                        "narration_vi": "Hoàn thiện từng món gọn gàng, nóng hổi thơm lừng cả căn bếp nhỏ.",
+                        "image_action": "standing at the kitchen counter finishing plating the dish",
+                        "motion_prompt": "Natural everyday Vietnamese kitchen cooking movement, warm rising steam, static tripod smartphone camera.",
+                        "dur": 4.5,
+                    }
+                )
 
     # Optional custom narration lines override
     custom_vo_lines = [ln.strip() for ln in (req.voiceover_script_vi or "").splitlines() if ln.strip()]
@@ -311,10 +547,13 @@ async def create_long_cooking_vlog_video(
         req.custom_cook_prompt.strip()
         or custom_step_lines
         or dish_en
-        or (uploaded_cook_photo and uploaded_cook_photo.exists())
+        or (primary_cook_photo and primary_cook_photo.exists())
+        or valid_step_photos
         or int(req.seed) != 2029
     )
     assets_dir = get_cooking_assets_dir() / preset["id"]
+    cache_3d_dir = get_cooking_3d_cache_dir() / preset["id"]
+    cache_3d_dir.mkdir(parents=True, exist_ok=True)
 
     # 1. Optional Voiceover synthesis per scene first so clips match voice timing cleanly
     n_steps = len(steps_raw)
@@ -353,7 +592,7 @@ async def create_long_cooking_vlog_video(
 
     caps = motion_capabilities(req.hf_token, req.muse_api_key, req.gemini_api_key)
     has_any_gpu_key = any(caps.values())
-    anon_motion_exhausted = False
+    consecutive_anon_failures = 0
 
     for i, st in enumerate(steps_raw):
         step_dur = step_durs[i]
@@ -363,10 +602,13 @@ async def create_long_cooking_vlog_video(
 
         kf_path = proj_dir / f"cook_kf_{i + 1:02d}.jpg"
         cached_step = assets_dir / f"{st['key']}.jpg"
+        cached_3d_mp4 = cache_3d_dir / f"{st['key']}_3d.mp4"
         is_overhead = st["image_action"].startswith("OVERHEAD_ONLY:")
         is_hands = st["image_action"].startswith("HANDS_CLOSEUP:")
 
-        if not has_custom_visual and cached_step.exists() and cached_step.stat().st_size > 15_000:
+        if i < len(valid_step_photos):
+            _fit_cover(Image.open(valid_step_photos[i]), width, height).save(kf_path, format="JPEG", quality=94)
+        elif not has_custom_visual and cached_step.exists() and cached_step.stat().st_size > 15_000:
             _fit_cover(Image.open(cached_step), width, height).save(kf_path, format="JPEG", quality=94)
         elif uploaded_cook_photo and uploaded_cook_photo.exists() and i == 0 and not is_overhead:
             _fit_cover(Image.open(uploaded_cook_photo), width, height).save(kf_path, format="JPEG", quality=94)
@@ -394,52 +636,91 @@ async def create_long_cooking_vlog_video(
                 "",
                 False,
             )
-            # If this step had a verified preset image and fetch fell back to default dance model, prefer the real kitchen photo!
-            if cached_step.exists() and cached_step.stat().st_size > 15_000 and kf_path.stat().st_size < 12_000:
-                _fit_cover(Image.open(cached_step), width, height).save(kf_path, format="JPEG", quality=94)
+            # If this step had a verified preset/bridged image and fetch fell back, prefer the real human kitchen/model photo!
+            if kf_path.stat().st_size < 12_000:
+                if bridged_koc_photo and bridged_koc_photo.exists() and not is_overhead:
+                    _fit_cover(Image.open(bridged_koc_photo), width, height).save(kf_path, format="JPEG", quality=94)
+                elif cached_step.exists() and cached_step.stat().st_size > 15_000:
+                    _fit_cover(Image.open(cached_step), width, height).save(kf_path, format="JPEG", quality=94)
 
         preview_files.append(kf_path.name)
 
-        # Animate scene via unified Real-Motion Engine (Kling Fal -> Veo 3 -> Wan 2.2 / Wan 2.1 / LTX ZeroGPU)
+        # Animate scene via unified Real-Motion Engine (with cached 3D reuse on unaltered preset scenes + smart overhead conservation)
         raw_clip = proj_dir / f"cook_raw_{i + 1:02d}.mp4"
         motion_p = st["motion_prompt"]
         if dish_en:
             motion_p = f"{motion_p} Dish being cooked: {dish_en}."
 
-        try:
-            if anon_motion_exhausted:
-                raise RuntimeError("ANON_ZEROGPU_COOLDOWN")
-            _, eng_name = await animate_real_human_clip(
-                image_path=kf_path,
-                motion_prompt=motion_p,
-                out_mp4=raw_clip,
-                duration_sec=min(5.0, step_dur),
-                seed=req.seed + i * 11,
-                hf_token=req.hf_token,
-                fal_key=req.muse_api_key,
-                gemini_key=req.gemini_api_key,
-                preferred=req.motion_engine,
-                aspect_ratio=req.aspect_ratio,
-            )
+        if not has_custom_visual and cached_3d_mp4.exists() and cached_3d_mp4.stat().st_size > 25_000:
+            raw_clip.write_bytes(cached_3d_mp4.read_bytes())
             real_motion_count += 1
-            if eng_name not in engines_used:
-                engines_used.append(eng_name)
-        except Exception:
-            if req.require_real_motion:
-                raise RuntimeError(NO_MOTION_WARNING)
-            if not has_any_gpu_key:
-                anon_motion_exhausted = True
-            # Graceful vlog motion fallback on the real-human kitchen frame
+            if "Wan 2.2 14B 3D" not in engines_used:
+                engines_used.append("Wan 2.2 14B 3D")
+        elif is_overhead and not has_any_gpu_key and not req.require_real_motion:
+            # Conserve precious anonymous 3D human GPU slots for the human scenes; food-only flat-lay gets smooth handheld hover
             await asyncio.to_thread(
                 render_cinematic_motion_clip,
                 kf_path,
                 raw_clip,
                 step_dur,
-                cam_motions[i % len(cam_motions)],
+                "zoom_in",
                 width,
                 height,
                 30,
             )
+        else:
+            try:
+                if not has_any_gpu_key and consecutive_anon_failures >= 1:
+                    raise RuntimeError("ANON_ZEROGPU_COOLDOWN")
+                _, eng_name = await animate_real_human_clip(
+                    image_path=kf_path,
+                    motion_prompt=motion_p,
+                    out_mp4=raw_clip,
+                    duration_sec=min(5.0, step_dur),
+                    seed=req.seed + i * 11,
+                    hf_token=req.hf_token,
+                    fal_key=req.muse_api_key,
+                    gemini_key=req.gemini_api_key,
+                    preferred=req.motion_engine,
+                    aspect_ratio=req.aspect_ratio,
+                )
+                real_motion_count += 1
+                consecutive_anon_failures = 0
+                if eng_name not in engines_used:
+                    engines_used.append(eng_name)
+                if not has_custom_visual and raw_clip.exists() and raw_clip.stat().st_size > 25_000:
+                    try:
+                        cached_3d_mp4.write_bytes(raw_clip.read_bytes())
+                    except Exception:
+                        pass
+            except Exception:
+                if req.require_real_motion:
+                    raise RuntimeError(NO_MOTION_WARNING)
+                if not has_any_gpu_key:
+                    consecutive_anon_failures += 1
+                # True static-tripod human foreground motion for person scenes; smooth handheld hover for close-ups
+                if not is_overhead and not is_hands:
+                    await asyncio.to_thread(
+                        render_static_kitchen_human_motion_clip,
+                        kf_path,
+                        raw_clip,
+                        step_dur,
+                        width,
+                        height,
+                        30,
+                        i == n_steps - 1,
+                    )
+                else:
+                    await asyncio.to_thread(
+                        render_cinematic_motion_clip,
+                        kf_path,
+                        raw_clip,
+                        step_dur,
+                        cam_motions[i % len(cam_motions)],
+                        width,
+                        height,
+                        30,
+                    )
 
         norm_clip = proj_dir / f"cook_norm_{i + 1:02d}.mp4"
         use_rec = rec_png if (i == n_steps - 1 and rec_png is not None) else None
@@ -504,6 +785,12 @@ async def create_long_cooking_vlog_video(
         srt_lines: list[str] = []
         srt_idx = 1
         for i, dur_i in enumerate(step_durs):
+            if req.kitchen_asmr:
+                a0 = int(round(cursor_s * SAMPLE_RATE))
+                foley = _synthesize_step_kitchen_asmr(steps_raw[i], dur_i, req.seed + i * 19)
+                a1 = min(total_samples, a0 + foley.shape[0])
+                if a1 > a0:
+                    mix[a0:a1] += foley[: a1 - a0] * 0.18
             w_p = vo_wavs[i]
             if w_p and w_p.exists():
                 v_sig, _ = sf.read(str(w_p), dtype="float32")
@@ -512,8 +799,8 @@ async def create_long_cooking_vlog_video(
                 s0 = int(round((cursor_s + 0.15) * SAMPLE_RATE))
                 s1 = min(total_samples, s0 + v_sig.size)
                 if s1 > s0:
-                    # Duck BGM slightly while speaking
-                    mix[s0:s1] *= 0.55
+                    # Duck BGM+Foley slightly while speaking
+                    mix[s0:s1] *= 0.58
                     mix[s0:s1, 0] += v_sig[: s1 - s0] * 0.96
                     mix[s0:s1, 1] += v_sig[: s1 - s0] * 0.96
                 if vo_texts[i]:
@@ -527,7 +814,16 @@ async def create_long_cooking_vlog_video(
             srt_path = proj_dir / "cooking.srt"
             srt_path.write_text("\n".join(srt_lines), encoding="utf-8")
     else:
-        mix = bgm_arr * 0.85
+        mix = bgm_arr * 0.82
+        if req.kitchen_asmr:
+            cursor_s = 0.0
+            for i, dur_i in enumerate(step_durs):
+                a0 = int(round(cursor_s * SAMPLE_RATE))
+                foley = _synthesize_step_kitchen_asmr(steps_raw[i], dur_i, req.seed + i * 19)
+                a1 = min(total_samples, a0 + foley.shape[0])
+                if a1 > a0:
+                    mix[a0:a1] += foley[: a1 - a0] * 0.24
+                cursor_s += dur_i
 
     peak = float(np.max(np.abs(mix))) if mix.size else 1.0
     if peak > 0.94:
@@ -574,12 +870,22 @@ async def create_long_cooking_vlog_video(
         height,
     )
 
+    human_step_count = max(1, sum(1 for st in steps_raw if not st["image_action"].startswith("OVERHEAD_ONLY:")))
     is_real_motion = real_motion_count > 0
     eng_summary = (
-        f"{' + '.join(engines_used)} ({real_motion_count}/{n_steps} cảnh cử động thật)"
+        f"{' + '.join(engines_used)} ({real_motion_count}/{human_step_count} cảnh nhân vật cử động 3D thật)"
         if engines_used
-        else "Khung ảnh người thật (Chờ kích hoạt GPU Token)"
+        else "Chân máy tĩnh người thật (Chờ kích hoạt GPU Token)"
     )
+    if real_motion_count >= human_step_count:
+        mot_warn = None
+    elif real_motion_count > 0:
+        mot_warn = (
+            f"ℹ️ Đã tạo chuyển động người thật 3D cho {real_motion_count}/{human_step_count} cảnh nhân vật "
+            f"(các cảnh còn lại giữ chân máy tĩnh vì hết lượt GPU miễn phí ẩn danh — dán mã hf_... hoặc Fal/Gemini để chạy 3D 100% tất cả các cảnh)."
+        )
+    else:
+        mot_warn = NO_MOTION_WARNING
 
     return {
         "output_mp4": out_mp4,
@@ -590,5 +896,5 @@ async def create_long_cooking_vlog_video(
         "shop_caption_pack": build_cooking_caption_pack(req),
         "is_real_motion": is_real_motion,
         "motion_engine_used": eng_summary,
-        "motion_warning": None if real_motion_count == n_steps else NO_MOTION_WARNING,
+        "motion_warning": mot_warn,
     }

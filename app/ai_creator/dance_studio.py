@@ -412,31 +412,52 @@ def _draw_stage_beat_fx(
     return Image.alpha_composite(frame.convert("RGBA"), overlay).convert("RGB")
 
 
+_REMBG_SESSION = None
+_REMBG_LOCK = None
+
+
+def _get_cached_rembg_session():
+    global _REMBG_SESSION, _REMBG_LOCK
+    import os
+    import threading
+    from rembg import new_session
+
+    u2_dir = BASE_DIR / "workspace" / "u2net_models"
+    u2_dir.mkdir(parents=True, exist_ok=True)
+    os.environ.setdefault("U2NET_HOME", str(u2_dir))
+
+    if _REMBG_LOCK is None:
+        _REMBG_LOCK = threading.Lock()
+    with _REMBG_LOCK:
+        if _REMBG_SESSION is None:
+            _REMBG_SESSION = new_session("u2netp")
+        return _REMBG_SESSION
+
+
 def _prepare_static_room_fg_layers(pose_img: Image.Image, width: int, height: int) -> Optional[tuple[np.ndarray, np.ndarray]]:
     """
-    Separates the real human foreground from the indoor room background ONCE using rembg + OpenCV inpaint,
-    so even when free cloud GPUs hit anonymous quota cooldown, the room stays 100% locked-still while
-    only the person performs smooth rhythmic hip-sway / waist-wave (uốn eo) & shoulder bounce.
+    Separates the real human foreground from the indoor room background ONCE using a cached rembg u2net
+    session + OpenCV inpaint, so even when free cloud GPUs hit anonymous quota cooldown, the room stays
+    100% locked-still while only the person performs smooth rhythmic hip-sway / waist-wave (uốn eo) or cooking motion.
     """
     try:
         import cv2
         from rembg import remove
 
         base = _fit_cover(pose_img, width, height).convert("RGB")
-        rgba = remove(base).convert("RGBA")
-        fg_arr = np.array(rgba, dtype=np.uint8, copy=True)
-        alpha = fg_arr[:, :, 3]
+        bg_rgb = np.asarray(base, dtype=np.uint8)
+        sess = _get_cached_rembg_session()
+        small_in = base.resize((max(320, width // 2), max(320, height // 2)), Image.Resampling.BILINEAR)
+        mask_im = remove(small_in, session=sess, only_mask=True)
+        alpha = cv2.resize(np.asarray(mask_im, dtype=np.uint8), (width, height), interpolation=cv2.INTER_LINEAR)
         # Verify reasonable person mask (between 8% and 88% of frame)
         fg_ratio = float(np.mean(alpha > 128))
         if fg_ratio < 0.08 or fg_ratio > 0.88:
             return None
 
         # Feather alpha edges slightly for natural hair/shoulder blending
-        alpha_f = cv2.GaussianBlur(alpha.astype(np.float32), (5, 5), 0)
-        fg_arr[:, :, 3] = np.clip(alpha_f, 0, 255).astype(np.uint8)
-
-        # Inpaint clean static room background at dilated silhouette so swaying exposes real wall/wardrobe, not ghosts!
-        bg_rgb = np.asarray(base, dtype=np.uint8)
+        alpha_f = np.clip(cv2.GaussianBlur(alpha.astype(np.float32), (7, 7), 0), 0, 255).astype(np.uint8)
+        fg_arr = np.dstack([bg_rgb, alpha_f])
         small_w, small_h = width // 3, height // 3
         bg_small = cv2.resize(bg_rgb, (small_w, small_h), interpolation=cv2.INTER_AREA)
         mask_small = cv2.resize((alpha > 60).astype(np.uint8) * 255, (small_w, small_h), interpolation=cv2.INTER_NEAREST)

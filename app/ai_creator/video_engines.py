@@ -1183,7 +1183,8 @@ def _try_wan22_faster_space(
     duration_sec: float,
     seed: int,
     headers: dict[str, str],
-    preview_schema: bool = False,
+    schema_kind: str = "faster",
+    timeout_sec: float = 150.0,
 ) -> Optional[bytes]:
     neg_zh = (
         "色调艳丽, 过曝, 静态, 细节模糊不清, 字幕, 风格, 作品, 画作, 画面, 静止, 整体发灰, 最差质量, 低质量, "
@@ -1192,17 +1193,23 @@ def _try_wan22_faster_space(
     )
     safe_dur = max(2.5, min(5.0, round(float(duration_sec), 1)))
     safe_seed = max(0, int(seed) % 2147483647)
-    with httpx.Client(timeout=150.0, follow_redirects=True, headers=headers) as c:
+    with httpx.Client(timeout=timeout_sec, follow_redirects=True, headers=headers) as c:
         with image_path.open("rb") as f:
             up = c.post(f"{base_url}/gradio_api/upload", files={"files": ("model.jpg", f, "image/jpeg")})
         if up.status_code != 200:
             return None
         u_path = up.json()[0]
         fd = {"path": u_path, "orig_name": "model.jpg", "mime_type": "image/jpeg", "meta": {"_type": "gradio.FileData"}}
-        if preview_schema:
+        if schema_kind == "preview19":
             payload_data = [
                 fd, None, prompt, 6, neg_zh, safe_dur, 1.0, 1.0, safe_seed, False,
-                85, "UniPCMultistep", 5.0, "16", True, False, False,
+                6, "UniPCMultistep", 3.0, 16, "2xNomosUni_compact_otf_medium", 1.0,
+                True, True, False,
+            ]
+        elif schema_kind == "preview17":
+            payload_data = [
+                fd, None, prompt, 6, neg_zh, safe_dur, 1.0, 1.0, safe_seed, False,
+                6, "UniPCMultistep", 3.0, 16, True, True, False,
             ]
         else:
             payload_data = [fd, prompt, 6, neg_zh, safe_dur, 1.0, 1.0, safe_seed, False]
@@ -1213,9 +1220,12 @@ def _try_wan22_faster_space(
         if not ev_id:
             return None
         vid_url = ""
+        t_start = time.monotonic()
         with c.stream("GET", f"{base_url}/gradio_api/call/generate_video/{ev_id}") as s:
             last_ev = ""
             for line in s.iter_lines():
+                if time.monotonic() - t_start > timeout_sec:
+                    return None
                 if line.startswith("event:"):
                     last_ev = line.split(":", 1)[1].strip()
                 elif line.startswith("data:") and last_ev == "complete":
@@ -1347,21 +1357,23 @@ def _try_framepack_f1_space(
     duration_sec: float,
     seed: int,
     headers: dict[str, str],
+    timeout_sec: float = 160.0,
 ) -> Optional[bytes]:
-    """Illyasviel FramePack-F1 I2V Space (fluid continuous human dancing & cooking motion)."""
+    """Illyasviel FramePack-F1 I2V Space (fluid continuous human dancing & cooking motion; uses Gradio ImageEditor dict)."""
     base = "https://linoyts-framepack-f1.hf.space"
     neg_en = "Missing arm, deformed hands, extra fingers, unrealistic contortion, blurry, static, frozen, camera shake"
     sec_len = max(2, min(5, int(round(duration_sec))))
-    with httpx.Client(timeout=160.0, follow_redirects=True, headers=headers) as c:
+    with httpx.Client(timeout=timeout_sec, follow_redirects=True, headers=headers) as c:
         with image_path.open("rb") as f:
             up = c.post(f"{base}/gradio_api/upload", files={"files": ("model.jpg", f, "image/jpeg")})
         if up.status_code != 200:
             return None
         u_path = up.json()[0]
         fd = {"path": u_path, "orig_name": "model.jpg", "mime_type": "image/jpeg", "meta": {"_type": "gradio.FileData"}}
+        editor_val = {"background": fd, "layers": [], "composite": fd}
         cr = c.post(
             f"{base}/gradio_api/call/process",
-            json={"data": [fd, prompt, False, neg_en, int(seed) % 2147483647, sec_len, 9, 25, 1.0, 10.0, 0.0, 6, True, 16]},
+            json={"data": [editor_val, prompt, False, neg_en, int(seed) % 2147483647, sec_len, 9, 25, 1.0, 10.0, 0.0, 6, True, 16]},
         )
         if cr.status_code != 200:
             return None
@@ -1369,9 +1381,12 @@ def _try_framepack_f1_space(
         if not ev_id:
             return None
         vid_url = ""
+        t_start = time.monotonic()
         with c.stream("GET", f"{base}/gradio_api/call/process/{ev_id}") as s:
             last_ev = ""
             for line in s.iter_lines():
+                if time.monotonic() - t_start > timeout_sec:
+                    return None
                 if line.startswith("event:"):
                     last_ev = line.split(":", 1)[1].strip()
                 elif line.startswith("data:") and last_ev == "complete":
@@ -1388,6 +1403,10 @@ def _try_framepack_f1_space(
     return None
 
 
+_VIDEO_PROVIDER_LOCK = threading.Lock()
+_VIDEO_PROVIDER_COUNTER = 0
+
+
 def generate_wan_realistic_dance_clip(
     init_image_path: Path,
     prompt: str,
@@ -1397,19 +1416,35 @@ def generate_wan_realistic_dance_clip(
     hf_token: Optional[str] = None,
 ) -> tuple[Path, str]:
     """
-    Generates a REAL photorealistic 3D-consistent human dance video clip (moving arms, hands, hips,
-    hair, smile, and clothing fabric folds on a 100% locked static camera) via free ZeroGPU Wan 2.2 / Wan 2.1 / LTX-Video!
+    Generates a REAL photorealistic 3D-consistent human dance/cooking video clip (moving arms, hands, hips,
+    hair, smile, and clothing fabric folds on a 100% locked static camera) via free ZeroGPU Wan 2.2 / FramePack / Wan 2.1 / LTX-Video!
     """
+    global _VIDEO_PROVIDER_COUNTER
     headers = _gradio_headers(hf_token)
     has_hf_tok = bool(_resolve_hf_token(hf_token))
-    providers = [
-        ("Wan 2.2 14B AOTI Faster", lambda: _try_wan22_faster_space("https://zerogpu-aoti-wan2-2-fp8da-aoti-faster.hf.space", init_image_path, prompt, duration_sec, seed, headers, False)),
-        ("Wan 2.2 14B Preview", lambda: _try_wan22_faster_space("https://r3gm-wan2-2-fp8da-aoti-preview.hf.space", init_image_path, prompt, duration_sec, seed, headers, True)),
-        ("FramePack-F1 Human Motion", lambda: _try_framepack_f1_space(init_image_path, prompt, duration_sec, seed, headers)),
-        ("Wan 2.2 14B Preview-2", lambda: _try_wan22_faster_space("https://r3gm-wan2-2-fp8da-aoti-preview2.hf.space", init_image_path, prompt, duration_sec, seed, headers, True)),
-        ("Wan 2.1 Fast I2V", lambda: _try_wan21_fast_space(init_image_path, prompt, duration_sec, seed, headers)),
-        ("LTX-Video Distilled I2V", lambda: _try_ltx_distilled_space(init_image_path, prompt, duration_sec, seed, headers)),
+
+    with _VIDEO_PROVIDER_LOCK:
+        v_idx = _VIDEO_PROVIDER_COUNTER
+        _VIDEO_PROVIDER_COUNTER += 1
+
+    req_timeout = 155.0 if has_hf_tok else 35.0
+    wan22_pool = [
+        ("Wan 2.2 14B AOTI Faster", lambda: _try_wan22_faster_space("https://zerogpu-aoti-wan2-2-fp8da-aoti-faster.hf.space", init_image_path, prompt, duration_sec, seed, headers, "faster", req_timeout)),
+        ("Wan 2.2 14B Preview", lambda: _try_wan22_faster_space("https://r3gm-wan2-2-fp8da-aoti-preview.hf.space", init_image_path, prompt, duration_sec, seed, headers, "preview17", req_timeout)),
+        ("Wan 2.2 14B Preview-2", lambda: _try_wan22_faster_space("https://r3gm-wan2-2-fp8da-aoti-preview2.hf.space", init_image_path, prompt, duration_sec, seed, headers, "preview19", req_timeout)),
     ]
+    framepack_entry = ("FramePack-F1 Human Motion", lambda: _try_framepack_f1_space(init_image_path, prompt, duration_sec, seed, headers, req_timeout))
+    primary_pool = wan22_pool + [framepack_entry] if has_hf_tok else wan22_pool
+    rot = v_idx % len(primary_pool)
+    providers = (
+        primary_pool[rot:]
+        + primary_pool[:rot]
+        + ([] if has_hf_tok else [framepack_entry])
+        + [
+            ("Wan 2.1 Fast I2V", lambda: _try_wan21_fast_space(init_image_path, prompt, duration_sec, seed, headers)),
+            ("LTX-Video Distilled I2V", lambda: _try_ltx_distilled_space(init_image_path, prompt, duration_sec, seed, headers)),
+        ]
+    )
     failures = 0
     for name, fn in providers:
         if not has_hf_tok and failures >= 2:

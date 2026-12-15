@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>NovaCut AI Studio — Tải 4K • Dịch Đa Ngữ • Giọng Đọc TTS • Edit Logo & Làm Mờ • Tạo Phim AI</title>
-  <link rel="stylesheet" href="/style.css?v=9.6" />
+  <link rel="stylesheet" href="/style.css?v=9.7" />
 </head>
 <body>
   <div class="bg-glow bg-glow-pink"></div>
@@ -2392,6 +2392,7 @@
               <div style="display:flex;gap:7px;flex-wrap:wrap;align-items:center;">
                 <button type="button" class="btn-probe" id="randomizeRealFaceBtn" style="padding:6px 11px;font-size:12px;border-color:#38bdf8;color:#bae6fd;">🎲 Tạo Gương Mặt Người Thật Mới</button>
                 <button type="button" class="btn-ghost-sm" id="quickPickRealPhotoBtn" style="border-color:#facc15;color:#fef08a;">📂 Hoặc Chọn Ảnh Người Thật Từ Máy</button>
+                <button type="button" class="btn-ghost-sm" id="sendModelToCookingBtn" style="border-color:#34d399;color:#6ee7b7;" title="Đưa chính người mẫu này sang quay Vlog Nấu Ăn Dài 30-90s để làm kênh KOC thống nhất 1 gương mặt!">🍳 Đưa Mẫu Này Sang Quay Vlog Nấu Ăn</button>
                 <button type="button" class="btn-ghost-sm hidden" id="resetPresetFaceBtn" style="color:#a7f3d0;">🔄 Về Mặt Mẫu Gốc</button>
                 <span id="realHumanSeedLabel" class="small-note" style="color:#94a3b8;">Mã khuôn mặt: Mặc định</span>
               </div>
@@ -2627,6 +2628,10 @@
               <div id="cookMotionCapBanner" style="padding:7px 10px;border-radius:8px;background:rgba(30,41,59,0.85);border:1px solid rgba(56,189,248,0.35);font-size:12px;color:#bae6fd;">
                 ⏳ Đang kiểm tra động cơ chuyển động nấu ăn 3D thật...
               </div>
+              <div id="cookLockedModelBar" class="hidden" style="margin-top:7px;padding:7px 10px;border-radius:8px;background:rgba(16,185,129,0.14);border:1px solid rgba(52,211,153,0.55);display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
+                <span id="cookLockedModelLbl" style="font-size:12px;color:#a7f3d0;font-weight:700;">✅ Đang đồng bộ Người Mẫu KOC từ phòng Thời Trang</span>
+                <button type="button" class="btn-ghost-sm" id="clearCookLockedModelBtn" style="color:#fca5a5;padding:3px 9px;font-size:11.5px;">🔄 Về mẫu bếp gốc</button>
+              </div>
             </div>
           </div>
         </div>
@@ -2669,6 +2674,14 @@
             <input type="file" id="cookPhotoInput" accept="image/*" />
           </div>
           <div class="form-group">
+            <label class="field-label">📸 Hoặc Tải Bộ 2–9 Ảnh Món Ăn / Từng Bước Nấu Thật Để Dựng Vlog (tuỳ chọn)</label>
+            <div style="display:flex;gap:6px;align-items:center;">
+              <input type="file" id="cookStepPhotosInput" accept="image/*" multiple style="flex:1;" />
+              <button type="button" class="btn-ghost-sm hidden" id="clearCookStepPhotosBtn" style="color:#fca5a5;">✖</button>
+            </div>
+            <div id="cookStepPhotosInfo" class="small-note hidden" style="margin-top:4px;color:#6ee7b7;font-weight:600;"></div>
+          </div>
+          <div class="form-group">
             <label class="field-label">🧠 Động Cơ Chuyển Động Nấu Ăn 3D Thật</label>
             <select id="cookMotionEngineSelect">
               <option value="auto" selected>🚀 Tự Động Tốt Nhất (Kling Fal / Veo 3 → Wan 2.2 14B Miễn Phí)</option>
@@ -2677,13 +2690,17 @@
               <option value="veo3">🎬 Google Veo 3 API (Gemini Key)</option>
             </select>
           </div>
-          <div class="form-group" style="grid-column:1/-1;">
-            <label class="field-label">✍️ Tuỳ biến thêm ngoại hình người nấu hoặc trang phục (bỏ trống để giữ chuẩn mẫu)</label>
+          <div class="form-group">
+            <label class="field-label">✍️ Tuỳ biến ngoại hình người nấu hoặc trang phục (bỏ trống giữ chuẩn mẫu)</label>
             <input type="text" id="cookCustomPersonInput" placeholder="VD: Cô gái Việt 25 tuổi búi tóc kẹp càng cua mặc áo thun đen và chân váy xếp ly đỏ đô..." />
           </div>
         </div>
 
-        <div class="quick-row-3" style="margin-top:10px;gap:8px;">
+        <div class="quick-row-4" style="margin-top:10px;gap:8px;">
+          <label class="check-item" style="padding:8px 10px;border-radius:9px;background:rgba(16,185,129,0.10);border:1px solid rgba(16,185,129,0.38);cursor:pointer;">
+            <input type="checkbox" id="cookAsmrCheck" checked />
+            <span style="font-size:12px;color:#a7f3d0;font-weight:600;">🔊 Tiếng bếp ASMR thực tế (xèo chảo, múc canh, đậy nắp)</span>
+          </label>
           <label class="check-item" style="padding:8px 10px;border-radius:9px;background:rgba(239,68,68,0.10);border:1px solid rgba(239,68,68,0.35);cursor:pointer;">
             <input type="checkbox" id="cookRecOverlayCheck" checked />
             <span style="font-size:12px;color:#fecaca;font-weight:600;">🔴 Khung máy quay ● REC đoạn kết (Chuẩn Kim Anh)</span>
@@ -2792,6 +2809,7 @@
             <a class="btn-download-main" id="aiDlMp4" href="#" download>⬇️ Tải Video (.MP4)</a>
             <button type="button" class="btn-probe" id="aiSaveMacBtn">💾 Lưu Về Downloads Máy Mac</button>
             <button type="button" class="btn-send-tr hidden" id="aiDanceAnotherSongBtn">🎵 Đổi Nhạc Khác &amp; Nhảy Tiếp Bộ Đồ Này</button>
+            <button type="button" class="btn-send-tr hidden" id="aiSendModelToCookingBtn">🍳 Đưa Mẫu Này Sang Quay Vlog Nấu Ăn</button>
             <button type="button" class="btn-send-tr" id="aiSendToEditorBtn">✂️ Gắn Thêm Logo / Khung Bán Hàng</button>
             <a class="btn-download-sub hidden" id="aiDlSrt" href="#" download>💬 Tải Phụ Đề (.SRT)</a>
             <a class="btn-download-sub hidden" id="aiDlThumb" href="#" download>🖼️ Tải Ảnh Bìa Thumbnail</a>
@@ -3363,6 +3381,6 @@
     </div>
   </div>
 
-  <script src="/app.js?v=9.6"></script>
+  <script src="/app.js?v=9.7"></script>
 </body>
 </html>
