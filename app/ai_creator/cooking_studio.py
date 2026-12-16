@@ -387,7 +387,7 @@ def _fit_clip_to_duration_30fps(
     src_dur = max(0.4, _probe_duration(in_mp4))
     enc = "h264_videotoolbox" if ffmpeg_has_videotoolbox() else "libx264"
     enc_args = (
-        ["-c:v", "h264_videotoolbox", "-q:v", "72", "-pix_fmt", "yuv420p", "-tag:v", "avc1"]
+        ["-c:v", "h264_videotoolbox", "-realtime", "false", "-allow_sw", "1", "-q:v", "72", "-pix_fmt", "yuv420p", "-tag:v", "avc1"]
         if enc == "h264_videotoolbox"
         else ["-c:v", "libx264", "-preset", "veryfast", "-crf", "18", "-pix_fmt", "yuv420p", "-tag:v", "avc1"]
     )
@@ -538,16 +538,23 @@ async def create_long_cooking_vlog_video(
 
     if req.audio_mode == "voiceover_bgm":
         if progress_cb:
-            progress_cb(6, f"🎙️ Đang thu giọng thuyết minh tiếng Việt tự nhiên cho {n_steps} cảnh nấu ăn...")
-        for i, st in enumerate(steps_raw):
-            txt = custom_vo_lines[i] if i < len(custom_vo_lines) else st.get("narration_vi", "")
-            vo_texts.append(txt)
-            w_path = proj_dir / f"vo_{i + 1:02d}.wav"
-            vo_dur = await _synth_narration_wav(txt, req.voice_id, w_path) if txt else 0.0
-            base_dur = max(3.0, min(9.5, float(st.get("dur", 4.5)) * scale_factor))
-            eff_dur = max(base_dur, vo_dur + 0.45) if vo_dur > 0.2 else base_dur
-            step_durs.append(round(eff_dur, 2))
-            vo_wavs.append(w_path if vo_dur > 0.2 else None)
+            progress_cb(6, f"🎙️ Đang thu song song giọng thuyết minh tiếng Việt cho {n_steps} cảnh nấu ăn...")
+        vo_sem = asyncio.Semaphore(6)
+
+        async def _synth_cook_vo(idx_v: int, st_v: dict) -> tuple[str, Optional[Path], float]:
+            txt_v = custom_vo_lines[idx_v] if idx_v < len(custom_vo_lines) else st_v.get("narration_vi", "")
+            w_p = proj_dir / f"vo_{idx_v + 1:02d}.wav"
+            async with vo_sem:
+                dur_v = await _synth_narration_wav(txt_v, req.voice_id, w_p) if txt_v else 0.0
+            base_d = max(3.0, min(9.5, float(st_v.get("dur", 4.5)) * scale_factor))
+            eff_d = max(base_d, dur_v + 0.45) if dur_v > 0.2 else base_d
+            return txt_v, (w_p if dur_v > 0.2 else None), round(eff_d, 2)
+
+        vo_results = await asyncio.gather(*(_synth_cook_vo(idx_v, st_v) for idx_v, st_v in enumerate(steps_raw)))
+        for txt_v, wp_v, ed_v in vo_results:
+            vo_texts.append(txt_v)
+            vo_wavs.append(wp_v)
+            step_durs.append(ed_v)
     else:
         for st in steps_raw:
             vo_texts.append("")
@@ -663,7 +670,7 @@ async def create_long_cooking_vlog_video(
             got_real_3d = True
             if "Wan 2.2 14B 3D" not in engines_used:
                 engines_used.append("Wan 2.2 14B 3D")
-        elif not (is_overhead and not has_any_gpu_key and not req.require_real_motion):
+        elif not ((is_overhead or req.speed_mode == "turbo") and not has_any_gpu_key and not req.require_real_motion):
             try:
                 if not has_any_gpu_key and consecutive_anon_failures >= 1:
                     raise RuntimeError("ANON_ZEROGPU_COOLDOWN")
@@ -791,12 +798,13 @@ async def create_long_cooking_vlog_video(
             else:
                 sub_framings = ["wide_24mm", "action_macro_50mm", "face_reaction_85mm", "medium_35mm"]
 
-            for sub_i in range(n_sub):
+            from concurrent.futures import ThreadPoolExecutor
+
+            def _render_sub_one(sub_i: int) -> Path:
                 frm_mode = sub_framings[sub_i % len(sub_framings)]
                 src_for_sub = step_pose_pool[sub_i % len(step_pose_pool)]
                 sub_out = proj_dir / f"cook_norm_{i + 1:02d}_{sub_i + 1:02d}.mp4"
-                await asyncio.to_thread(
-                    render_lifelike_60fps_human_shot,
+                render_lifelike_60fps_human_shot(
                     src_for_sub,
                     sub_out,
                     sub_dur,
@@ -811,8 +819,15 @@ async def create_long_cooking_vlog_video(
                     step_motion_style,
                     118.0,
                 )
-                norm_clips.append(sub_out)
-                total_visual_cuts += 1
+                return sub_out
+
+            def _run_step_pool() -> list[Path]:
+                with ThreadPoolExecutor(max_workers=min(3, n_sub)) as ex:
+                    return list(ex.map(_render_sub_one, range(n_sub)))
+
+            step_subs = await asyncio.to_thread(_run_step_pool)
+            norm_clips.extend(step_subs)
+            total_visual_cuts += len(step_subs)
         else:
             # Classic multi-pose 4s tripod shot with 17-joint MoveNet arm/hand/waist kinematics
             if not is_overhead and not is_hands:
@@ -958,7 +973,7 @@ async def create_long_cooking_vlog_video(
     out_mp4 = proj_dir / "output.mp4"
     enc = "h264_videotoolbox" if ffmpeg_has_videotoolbox() else "libx264"
     enc_args = (
-        ["-c:v", "h264_videotoolbox", "-q:v", "72", "-pix_fmt", "yuv420p", "-tag:v", "avc1"]
+        ["-c:v", "h264_videotoolbox", "-realtime", "false", "-allow_sw", "1", "-q:v", "72", "-pix_fmt", "yuv420p", "-tag:v", "avc1"]
         if enc == "h264_videotoolbox"
         else ["-c:v", "libx264", "-preset", "veryfast", "-crf", "18", "-pix_fmt", "yuv420p", "-tag:v", "avc1"]
     )

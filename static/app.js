@@ -97,7 +97,7 @@
     el.classList.toggle("error", Boolean(isError));
     el.classList.remove("hidden");
     if (_toastTimer) clearTimeout(_toastTimer);
-    _toastTimer = setTimeout(() => el.classList.add("hidden"), 2800);
+    _toastTimer = setTimeout(() => el.classList.add("hidden"), isError ? 4200 : 3000);
   }
 
   // Lazy metadata loader so 40-80 cards in Vault/Downloader never saturate TCP connections!
@@ -207,7 +207,7 @@
   }
 
   async function saveToMacDownloads(pathStr, btnEl = null) {
-    if (!pathStr) return alert("Chưa có đường dẫn tệp để lưu.");
+    if (!pathStr) return showAppToast("Chưa có đường dẫn tệp để lưu.", true);
     const orig = btnEl ? btnEl.textContent : "";
     if (btnEl) btnEl.textContent = "⏳ Đang lưu...";
     try {
@@ -224,7 +224,7 @@
       }
     } catch (err) {
       if (btnEl) btnEl.textContent = orig;
-      alert(err.message);
+      showAppToast(err.message || "Đã xảy ra lỗi xử lý.", true);
     }
   }
 
@@ -349,7 +349,11 @@
         refreshVaultData();
       }
     } catch (_) {
-      const manual = prompt("Nhập đường dẫn thư mục lưu tệp trên máy Mac:", state.outputRoot);
+      const manual = await openCustomPromptModal(
+        "📁 Đổi thư mục lưu tệp trên máy Mac",
+        state.outputRoot,
+        "Nhập đường dẫn thư mục lưu tệp (VD: /Users/Truongson/Movies/NovaCut):"
+      );
       if (manual && manual.trim()) {
         const r2 = await fetch("/api/storage/set-folder", {
           method: "POST",
@@ -368,6 +372,55 @@
     }
   });
   openFolderBtn.addEventListener("click", () => revealPathInFinder(null));
+
+  const quickCleanCacheTopBtn = document.getElementById("quickCleanCacheTopBtn");
+  if (quickCleanCacheTopBtn) {
+    quickCleanCacheTopBtn.addEventListener("click", async () => {
+      quickCleanCacheTopBtn.disabled = true;
+      const origTxt = quickCleanCacheTopBtn.textContent;
+      quickCleanCacheTopBtn.textContent = "⏳ Đang dọn...";
+      try {
+        const r = await fetch("/api/storage/clean-cache", { method: "POST" });
+        const d = await r.json();
+        if (r.ok) {
+          showAppToast(`⚡ Đã dọn sạch tệp tạm (giải phóng ${d.freed_mb ?? 0} MB)!`);
+          refreshVaultData();
+        } else {
+          showAppToast(parseApiError(d), true);
+        }
+      } catch (err) {
+        showAppToast(err.message || "Không thể dọn tệp tạm.", true);
+      } finally {
+        quickCleanCacheTopBtn.textContent = origTxt;
+        quickCleanCacheTopBtn.disabled = false;
+      }
+    });
+  }
+
+  // Phím tắt chuyển nhanh 8 Phòng (Option/Alt + 1..8 trên Mac) & Escape đóng hộp thoại
+  const _WS_SHORTCUT_ORDER = ["downloader", "translator", "tts", "splicer", "editor", "creator", "livepub", "vault"];
+  window.addEventListener("keydown", (ev) => {
+    if (ev.key === "Escape") {
+      ["aiHubModal", "capcutHubModal"].forEach((mid) => {
+        const m = document.getElementById(mid);
+        if (m && !m.classList.contains("hidden")) m.classList.add("hidden");
+      });
+      const cancelCustom = document.getElementById("appModalCancelBtn");
+      const customWrap = document.getElementById("appCustomModal");
+      if (customWrap && !customWrap.classList.contains("hidden") && cancelCustom) cancelCustom.click();
+      return;
+    }
+    if (ev.altKey && !ev.metaKey && !ev.ctrlKey && /^Digit[1-8]$/.test(ev.code)) {
+      const tag = (document.activeElement?.tagName || "").toUpperCase();
+      if (tag === "INPUT" || tag === "TEXTAREA" || document.activeElement?.isContentEditable) return;
+      const idx = parseInt(ev.code.slice(5), 10) - 1;
+      const targetWs = _WS_SHORTCUT_ORDER[idx];
+      if (targetWs) {
+        ev.preventDefault();
+        switchWorkspace(targetWs, true);
+      }
+    }
+  });
 
   // ===========================================================================
   // VAULT DATA SYNC (VIDEO & AUDIO DROPDOWNS ACROSS ALL ROOMS)
@@ -765,7 +818,7 @@
 
   document.getElementById("dlProbeBtn").addEventListener("click", async (e) => {
     const firstUrl = dlUrlsInput.value.split(/\r?\n/).map((s) => s.trim()).filter(Boolean)[0];
-    if (!firstUrl) return alert("Hãy dán link vào ô trước!");
+    if (!firstUrl) return showAppToast("Hãy dán link vào ô trước!", true);
     const btn = e.target;
     btn.disabled = true;
     btn.textContent = "⏳ Đang dò...";
@@ -787,7 +840,7 @@
       document.getElementById("probeTitle").textContent = d.title;
       document.getElementById("probeMeta").textContent = `${d.uploader ? "Kênh: " + d.uploader + " • " : ""}Thời lượng: ${Math.round(d.duration || 0)}s`;
     } catch (err) {
-      alert(err.message);
+      showAppToast(err.message || "Đã xảy ra lỗi xử lý.", true);
     } finally {
       btn.disabled = false;
       btn.textContent = "🔍 Kiểm tra Độ phân giải";
@@ -796,7 +849,7 @@
 
   document.getElementById("startDownloadBtn").addEventListener("click", async (e) => {
     const urls = dlUrlsInput.value.split(/\r?\n/).map((s) => s.trim()).filter(Boolean);
-    if (!urls.length) return alert("Hãy dán ít nhất 1 đường dẫn!");
+    if (!urls.length) return showAppToast("Hãy dán ít nhất 1 đường dẫn!", true);
     e.target.disabled = true;
     try {
       const r = await fetch("/api/downloader/start", {
@@ -825,7 +878,7 @@
         }, 1200);
       }
     } catch (err) {
-      alert(err.message);
+      showAppToast(err.message || "Đã xảy ra lỗi xử lý.", true);
     } finally {
       e.target.disabled = false;
     }
@@ -3375,10 +3428,18 @@
         </div>
       `;
       d.querySelector(".history-title").textContent = job.title;
-      d.querySelector(".hist-main").addEventListener("click", () => {
-        state.activeJob = job;
-        if (job.status === "completed") showCompletedTranslate(job);
-        else watchTranslateJob(job.job_id);
+      d.querySelector(".hist-main").addEventListener("click", async () => {
+        try {
+          const rf = await fetch(`/api/jobs/${encodeURIComponent(job.job_id)}`);
+          const fullJob = rf.ok ? await rf.json() : job;
+          state.activeJob = fullJob;
+          if (fullJob.status === "completed") showCompletedTranslate(fullJob);
+          else watchTranslateJob(fullJob.job_id);
+        } catch (_) {
+          state.activeJob = job;
+          if (job.status === "completed") showCompletedTranslate(job);
+          else watchTranslateJob(job.job_id);
+        }
       });
       const ccBtn = d.querySelector(".hist-capcut");
       if (ccBtn) {
@@ -3511,12 +3572,12 @@
 
   document.getElementById("startNarratorBtn").addEventListener("click", async (e) => {
     const txt = narScriptInput.value.trim();
-    if (!txt) return alert("Hãy nhập nội dung kịch bản bạn muốn AI đọc lồng vào Video!");
+    if (!txt) return showAppToast("Hãy nhập nội dung kịch bản bạn muốn AI đọc lồng vào Video!", true);
     const upFile = narVideoFileInput.files?.[0];
     const vPath = narVaultVideoSelect.value;
     const vUrl = narVideoUrlInput.value.trim();
     if (!upFile && !vPath && !vUrl) {
-      return alert("Hãy chọn 1 Video từ Kho Tệp, từ máy Mac hoặc dán Link YouTube/TikTok!");
+      return showAppToast("Hãy chọn 1 Video từ Kho Tệp, từ máy Mac hoặc dán Link YouTube/TikTok!", true);
     }
 
     const btn = e.target;
@@ -3596,7 +3657,7 @@
         }
       }, 750);
     } catch (err) {
-      alert(err.message);
+      showAppToast(err.message || "Đã xảy ra lỗi xử lý.", true);
       btn.disabled = false;
     }
   });
@@ -3715,7 +3776,7 @@
 
   document.getElementById("startTtsBtn").addEventListener("click", async (e) => {
     const txt = ttsTextInput.value.trim();
-    if (!txt) return alert("Hãy nhập văn bản cần đọc!");
+    if (!txt) return showAppToast("Hãy nhập văn bản cần đọc!", true);
     const btn = e.target;
     btn.disabled = true;
 
@@ -3759,7 +3820,7 @@
         }
       }, 800);
     } catch (err) {
-      alert(err.message);
+      showAppToast(err.message || "Đã xảy ra lỗi xử lý.", true);
       btn.disabled = false;
     }
   });
@@ -4825,7 +4886,7 @@
       setTimeout(() => (btn.textContent = orig), 2500);
     } catch (err) {
       btn.textContent = orig;
-      alert(err.message);
+      showAppToast(err.message || "Đã xảy ra lỗi xử lý.", true);
     } finally {
       btn.disabled = false;
     }
@@ -4874,7 +4935,7 @@
         d.name
       );
     } catch (err) {
-      alert(err.message);
+      showAppToast(err.message || "Đã xảy ra lỗi xử lý.", true);
     } finally {
       btn.disabled = false;
       btn.textContent = orig;
@@ -4920,7 +4981,7 @@
         });
       }
     } catch (err) {
-      alert(err.message);
+      showAppToast(err.message || "Đã xảy ra lỗi xử lý.", true);
     } finally {
       btn.disabled = false;
       btn.textContent = orig;
@@ -4949,7 +5010,7 @@
         d.name
       );
     } catch (err) {
-      alert(err.message);
+      showAppToast(err.message || "Đã xảy ra lỗi xử lý.", true);
     } finally {
       btn.disabled = false;
       btn.textContent = orig;
@@ -4978,7 +5039,7 @@
         d.name
       );
     } catch (err) {
-      alert(err.message);
+      showAppToast(err.message || "Đã xảy ra lỗi xử lý.", true);
     } finally {
       btn.disabled = false;
       btn.textContent = orig;
@@ -5005,7 +5066,7 @@
       setTimeout(() => (btn.textContent = orig), 2200);
     } catch (err) {
       btn.textContent = orig;
-      alert(err.message);
+      showAppToast(err.message || "Đã xảy ra lỗi xử lý.", true);
     } finally {
       btn.disabled = false;
     }
@@ -5031,7 +5092,7 @@
       setTimeout(() => (btn.textContent = orig), 2200);
     } catch (err) {
       btn.textContent = orig;
-      alert(err.message);
+      showAppToast(err.message || "Đã xảy ra lỗi xử lý.", true);
     } finally {
       btn.disabled = false;
     }
@@ -5039,7 +5100,7 @@
 
   document.getElementById("edGoNarrateBtn").addEventListener("click", async () => {
     const vp = await ensureEditorServerVideoPath();
-    if (!vp) return alert("Hãy chọn 1 Video trước để đưa sang phòng Đọc & Hiện Sub!");
+    if (!vp) return showAppToast("Hãy chọn 1 Video trước để đưa sang phòng Đọc & Hiện Sub!", true);
     sendVideoToNarrator(vp, vp.split("/").pop());
   });
 
@@ -5118,7 +5179,7 @@
         (d.algorithm_secrets || []).join("<br/>") +
         `</div>`;
     } catch (err) {
-      alert(err.message);
+      showAppToast(err.message || "Đã xảy ra lỗi xử lý.", true);
     } finally {
       btn.disabled = false;
       btn.textContent = orig;
@@ -5181,7 +5242,7 @@
       renderLayersList();
       drawEditorCanvas();
     } catch (err) {
-      alert(err.message);
+      showAppToast(err.message || "Đã xảy ra lỗi xử lý.", true);
     } finally {
       edLogoFileInput.value = "";
     }
@@ -5203,7 +5264,7 @@
       renderLayersList();
       drawEditorCanvas();
     } catch (err) {
-      alert(err.message);
+      showAppToast(err.message || "Đã xảy ra lỗi xử lý.", true);
     } finally {
       edReplaceLogoInput.value = "";
     }
@@ -5212,7 +5273,7 @@
   document.querySelectorAll(".lg-snap").forEach((btn) => {
     btn.addEventListener("click", () => {
       let lyr = state.selectedItem?.kind === "logo" ? state.logoLayers.find((x) => x.id === state.selectedItem.id) : state.logoLayers[state.logoLayers.length - 1];
-      if (!lyr) return alert("Hãy bấm '➕ Tải Ảnh Logo Mới Lên Video' trước!");
+      if (!lyr) return showAppToast("Hãy bấm '➕ Tải Ảnh Logo Mới Lên Video' trước!", true);
       pushEditorUndo();
       const wNorm = lyr.scale_pct / 100.0;
       const p = btn.dataset.pos;
@@ -5305,7 +5366,7 @@
       renderLayersList();
       drawEditorCanvas();
     } catch (err) {
-      alert(err.message);
+      showAppToast(err.message || "Đã xảy ra lỗi xử lý.", true);
     } finally {
       btn.disabled = false;
       btn.textContent = orig;
@@ -5951,7 +6012,7 @@
         }
       }, 650);
     } catch (err) {
-      alert(err.message);
+      showAppToast(err.message || "Đã xảy ra lỗi xử lý.", true);
       btn.disabled = false;
     }
   });
@@ -6246,7 +6307,7 @@
       renderSceneCardsFromClips(state.lastBatchClips);
       await loadMemoryProfiles();
     } catch (err) {
-      alert(err.message);
+      showAppToast(err.message || "Đã xảy ra lỗi xử lý.", true);
     } finally {
       btn.disabled = false;
       btn.textContent = origTxt;
@@ -6368,8 +6429,48 @@
       if (j.saved_disk_path) {
         const stUrl = `/api/storage/stream-abs?path=${encodeURIComponent(j.saved_disk_path)}`;
         sendVideoToEditor(j.saved_disk_path, stUrl, j.saved_disk_path.split("/").pop());
+      } else {
+        showAppToast("Chưa tìm thấy đường dẫn tệp video trên ổ đĩa.", true);
       }
     };
+    const sendSplicerBtn = document.getElementById("aiSendToSplicerBtn");
+    if (sendSplicerBtn) {
+      sendSplicerBtn.onclick = () => {
+        if (!j.saved_disk_path) return showAppToast("Chưa có tệp video để đưa sang Phòng 4.", true);
+        sendVideoToSplicer(j.saved_disk_path);
+      };
+    }
+    const sendCapcutBtn = document.getElementById("aiSendToCapcutBtn");
+    if (sendCapcutBtn) {
+      sendCapcutBtn.onclick = (ev) => {
+        if (!j.saved_disk_path) return showAppToast("Chưa có tệp video để đẩy vào CapCut.", true);
+        quickExportToCapcut(
+          {
+            video_path: j.saved_disk_path,
+            draft_title: (j.title || "NovaCut_AI_Video").slice(0, 56),
+            use_clean_source_video: false,
+            open_capcut_after: true,
+          },
+          ev.currentTarget
+        );
+      };
+    }
+    const sendLivePubBtn = document.getElementById("aiSendToLivePubBtn");
+    if (sendLivePubBtn) {
+      sendLivePubBtn.onclick = async () => {
+        if (!j.saved_disk_path) return showAppToast("Chưa có tệp video để đưa sang Phòng 7.", true);
+        await refreshVaultData();
+        switchWorkspace("livepub", true);
+        if (typeof switchLiveSourceMode === "function") switchLiveSourceMode("playlist_files");
+        setTimeout(() => {
+          if (liveVideosSelect) {
+            Array.from(liveVideosSelect.options).forEach((o) => (o.selected = o.value === j.saved_disk_path));
+          }
+          if (pubVideoSelect) pubVideoSelect.value = j.saved_disk_path;
+          showAppToast("📡 Đã nạp Video AI sang Phòng 7 (Live 24/7 & Đăng Kênh / Telegram)!");
+        }, 120);
+      };
+    }
     const againBtn = document.getElementById("aiDanceAnotherSongBtn");
     const toCookBtn = document.getElementById("aiSendModelToCookingBtn");
     if (j.kind === "dance" && j.dressed_model_path) {
@@ -6524,32 +6625,46 @@
 
   document.getElementById("refreshAiHistoryBtn").addEventListener("click", () => loadAiCreatorHistory());
 
+  let _activeAiWatchTimer = null;
   function watchAiJob(jobId) {
+    if (_activeAiWatchTimer) {
+      clearInterval(_activeAiWatchTimer);
+      _activeAiWatchTimer = null;
+    }
     const panel = document.getElementById("aiCreatorResultCard");
     panel.classList.remove("hidden");
     document.getElementById("aiCompletedArea").classList.add("hidden");
     panel.scrollIntoView({ behavior: "smooth", block: "center" });
+    const startedMs = performance.now();
 
-    const tmr = setInterval(async () => {
-      const r = await fetch(`/api/creator/jobs/${jobId}`);
-      if (!r.ok) return;
-      const j = await r.json();
-      document.getElementById("aiJobTitle").textContent = j.title;
-      document.getElementById("aiJobMsg").textContent = j.message;
-      document.getElementById("aiJobPct").textContent = `${j.progress}%`;
-      document.getElementById("aiJobFill").style.width = `${j.progress}%`;
+    _activeAiWatchTimer = setInterval(async () => {
+      try {
+        const r = await fetch(`/api/creator/jobs/${jobId}`, { cache: "no-store" });
+        if (!r.ok) return;
+        const j = await r.json();
+        const elapsedSec = ((performance.now() - startedMs) / 1000).toFixed(1);
+        document.getElementById("aiJobTitle").textContent = j.title;
+        document.getElementById("aiJobMsg").textContent =
+          j.status === "completed"
+            ? `${j.message} (⚡ Hoàn tất sau ${elapsedSec}s)`
+            : `${j.message} • ⏱️ ${elapsedSec}s`;
+        document.getElementById("aiJobPct").textContent = `${j.progress}%`;
+        document.getElementById("aiJobFill").style.width = `${j.progress}%`;
 
-      if (j.status === "completed") {
-        clearInterval(tmr);
-        renderCompletedAiJob(j, false);
-        refreshVaultData();
-        loadAiCreatorHistory();
-      } else if (j.status === "failed") {
-        clearInterval(tmr);
-        document.getElementById("aiJobMsg").textContent = `❌ ${j.error || j.message}`;
-        loadAiCreatorHistory();
-      }
-    }, 1000);
+        if (j.status === "completed") {
+          clearInterval(_activeAiWatchTimer);
+          _activeAiWatchTimer = null;
+          renderCompletedAiJob(j, false);
+          refreshVaultData();
+          loadAiCreatorHistory();
+        } else if (j.status === "failed") {
+          clearInterval(_activeAiWatchTimer);
+          _activeAiWatchTimer = null;
+          document.getElementById("aiJobMsg").textContent = `❌ ${j.error || j.message}`;
+          loadAiCreatorHistory();
+        }
+      } catch (_) {}
+    }, 650);
   }
 
   document.getElementById("createStoryMovieBtn").addEventListener("click", async () => {
@@ -6585,7 +6700,7 @@
     });
     const j = await r.json();
     if (r.ok) watchAiJob(j.job_id);
-    else alert(parseApiError(j));
+    else showAppToast(parseApiError(j), true);
   });
 
   // ===========================================================================
@@ -6767,6 +6882,7 @@
       music_url: document.getElementById("danceMusicUrlInput").value.trim(),
       duration_seconds: parseFloat(document.getElementById("danceDurRange").value || "10"),
       beat_effects: stagePart !== "none",
+      speed_mode: document.getElementById("creatorSpeedModeSelect")?.value || "turbo",
       require_real_motion: Boolean(document.getElementById("danceStrictMotionCheck")?.checked),
       aspect_ratio: "9:16",
       seed: state.danceFaceSeed || 2026,
@@ -7062,8 +7178,8 @@
     });
   });
 
-  const CLIENT_APP_VERSION = "10.0.0";
-  window.addEventListener("focus", async () => {
+  const CLIENT_APP_VERSION = "10.1.0";
+  async function checkServerVersionUpgrade() {
     try {
       const r = await fetch("/api/config", { cache: "no-store" });
       if (!r.ok) return;
@@ -7072,6 +7188,10 @@
         window.location.replace(`/?v=${encodeURIComponent(c.app_version)}`);
       }
     } catch (_) {}
+  }
+  window.addEventListener("focus", checkServerVersionUpgrade);
+  document.addEventListener("visibilitychange", () => {
+    if (!document.hidden) checkServerVersionUpgrade();
   });
 
   async function refreshMotionCapBanners() {
@@ -7273,6 +7393,7 @@
         cut_cadence: document.getElementById("cookCutCadenceSelect").value || "rapid_1_0s",
         target_fps: parseInt(document.getElementById("cookFpsSelect").value || "60", 10) >= 50 ? 60 : 30,
         motion_engine: document.getElementById("cookMotionEngineSelect").value || "auto",
+        speed_mode: document.getElementById("creatorSpeedModeSelect")?.value || "turbo",
         require_real_motion: Boolean(document.getElementById("cookStrictMotionCheck").checked),
         seed: 2029,
         hf_token: hfTok || null,
@@ -7290,7 +7411,7 @@
       const r = await fetch("/api/creator/cooking", { method: "POST", body: fd });
       const j = await r.json();
       if (r.ok) {
-        showAppToast("🍳 Đang dựng Video Vlog Nấu Ăn Dài (Full HD 9:16 • 30fps)...");
+        showAppToast("🍳⚡ Đang dựng Vlog Nấu Ăn Dài (Full HD 9:16 • 60fps Turbo Đa Nhân M1)...");
         watchAiJob(j.job_id);
       } else {
         showAppToast(parseApiError(j), true);
@@ -7318,7 +7439,7 @@
     const r = await fetch("/api/creator/talking", { method: "POST", body: fd });
     const j = await r.json();
     if (r.ok) watchAiJob(j.job_id);
-    else alert(parseApiError(j));
+    else showAppToast(parseApiError(j), true);
   });
 
   document.getElementById("buildFormPromptBtn").addEventListener("click", async () => {
@@ -7355,7 +7476,7 @@
 
   document.getElementById("runStitchBtn").addEventListener("click", async () => {
     const files = Array.from(stitchFilesInput.files || []);
-    if (!files.length) return alert("Hãy chọn các tệp video cần nối!");
+    if (!files.length) return showAppToast("Hãy chọn các tệp video cần nối!", true);
     const narrs = document.querySelectorAll(".st-narr");
     const scenes = files.map((f, idx) => ({
       scene_number: idx + 1,
@@ -7403,7 +7524,7 @@
 
   document.getElementById("liveProbeSourceBtn").addEventListener("click", async (e) => {
     const url = document.getElementById("liveSourceUrlInput").value.trim();
-    if (!url) return alert("Hãy dán đường dẫn Livestream đang phát (Facebook, TikTok, YouTube...) vào ô trước!");
+    if (!url) return showAppToast("Hãy dán đường dẫn Livestream đang phát (Facebook, TikTok, YouTube...) vào ô trước!", true);
     const btn = e.target;
     const orig = btn.textContent;
     btn.disabled = true;
@@ -7426,7 +7547,7 @@
       document.getElementById("liveSrcTitle").textContent = d.title;
       document.getElementById("liveSrcMeta").textContent = d.streamer ? `Kênh gốc: ${d.streamer} — Sẵn sàng tiếp sóng trực tiếp sang Nick của bạn!` : "Sẵn sàng tiếp sóng trực tiếp sang Nick của bạn!";
     } catch (err) {
-      alert(err.message);
+      showAppToast(err.message || "Đã xảy ra lỗi xử lý.", true);
     } finally {
       btn.disabled = false;
       btn.textContent = orig;
@@ -7447,7 +7568,7 @@
       const asset = await uploadLogoAsset(f);
       state.liveUploadedLogoPath = asset.logo_path;
     } catch (err) {
-      alert(err.message);
+      showAppToast(err.message || "Đã xảy ra lỗi xử lý.", true);
     }
   });
 
@@ -7504,9 +7625,9 @@
     const platform = document.getElementById("newNickPlatSelect").value;
     const server_url = document.getElementById("newNickServerInput").value.trim();
     const stream_key = document.getElementById("newNickKeyInput").value.trim();
-    if (!stream_key) return alert("Hãy dán Mã Khoá Luồng (Stream Key) của Nick này!");
+    if (!stream_key) return showAppToast("Hãy dán Mã Khoá Luồng (Stream Key) của Nick này!", true);
     if ((platform === "tiktok" || platform === "custom") && !server_url) {
-      return alert("Với TikTok hoặc RTMP Tuỳ chỉnh, hãy dán thêm cả dòng RTMP Server URL (VD: rtmp://push-...)!");
+      return showAppToast("Với TikTok hoặc RTMP Tuỳ chỉnh, hãy dán thêm cả dòng RTMP Server URL (VD: rtmp://push-...)!", true);
     }
     const r = await fetch("/api/live/accounts", {
       method: "POST",
@@ -7514,7 +7635,7 @@
       body: JSON.stringify({ nickname, platform, server_url, stream_key, enabled: true }),
     });
     const d = await r.json();
-    if (!r.ok) return alert(parseApiError(d));
+    if (!r.ok) return showAppToast(parseApiError(d), true);
     state.savedLiveNicks = d;
     document.getElementById("newNickNameInput").value = "";
     document.getElementById("newNickKeyInput").value = "";
@@ -7596,7 +7717,7 @@
     }
 
     if (!dests.length) {
-      return alert("Chưa có Nick nào được chọn! Hãy lưu & tích chọn ít nhất 1 Nick ở mục (2), hoặc bấm nút '🧪 Test Bắt Sóng & Phát Thử Trên Máy' bên cạnh để kiểm tra ngay!");
+      return showAppToast("Chưa có Nick nào được chọn! Hãy lưu & tích chọn ít nhất 1 Nick ở mục (2), hoặc bấm nút '🧪 Test Bắt Sóng & Phát Thử Trên Máy' bên cạnh để kiểm tra ngay!", true);
     }
 
     const btn = e.target;
@@ -7613,7 +7734,7 @@
       loadLiveSessions();
       if (!state.livePollTimer) state.livePollTimer = setInterval(loadLiveSessions, 2000);
     } catch (err) {
-      alert(err.message);
+      showAppToast(err.message || "Đã xảy ra lỗi xử lý.", true);
     } finally {
       btn.disabled = false;
     }
@@ -7699,7 +7820,7 @@
     try {
       // If in relay mode without URL entered yet, fall back cleanly if playlist videos exist, else prompt
       if (state.liveSourceMode === "live_url_relay" && !document.getElementById("liveSourceUrlInput").value.trim()) {
-        return alert("Hãy dán 1 đường link Livestream đang phát trên YouTube / TikTok / Facebook vào ô số 1 để test bắt sóng & phát thử ngay trên máy!");
+        return showAppToast("Hãy dán 1 đường link Livestream đang phát trên YouTube / TikTok / Facebook vào ô số 1 để test bắt sóng & phát thử ngay trên máy!", true);
       }
       const payload = collectLiveRequestPayload([{ nickname: "Máy Cục Bộ (Test CBR 30fps)", platform: "test_local", enabled: true }]);
       const r = await fetch("/api/live/start", {
@@ -7712,7 +7833,7 @@
       loadLiveSessions();
       if (!state.livePollTimer) state.livePollTimer = setInterval(loadLiveSessions, 2000);
     } catch (err) {
-      alert(err.message);
+      showAppToast(err.message || "Đã xảy ra lỗi xử lý.", true);
     } finally {
       btn.disabled = false;
     }
@@ -7776,7 +7897,7 @@
         webhook_url: document.getElementById("accWebhookUrl").value.trim(),
       }),
     });
-    if (r.ok) alert("✓ Đã lưu cấu hình tài khoản API đăng tự động!");
+    if (r.ok) showAppToast("✓ Đã lưu cấu hình tài khoản API đăng tự động!");
   });
 
   document.getElementById("submitPublishBtn").addEventListener("click", async () => {
@@ -7800,7 +7921,7 @@
       }),
     });
     const d = await r.json();
-    if (!r.ok) return alert(parseApiError(d));
+    if (!r.ok) return showAppToast(parseApiError(d), true);
     setTimeout(loadPubHistory, 1200);
     loadPubHistory();
   });
@@ -7876,11 +7997,11 @@
         btnEl.textContent = "✓ Đã lên Telegram!";
         setTimeout(() => (btnEl.textContent = orig), 2200);
       } else {
-        alert(d.message);
+        showAppToast(d.message || "✅ Đã gửi thành công!");
       }
     } catch (err) {
       if (btnEl) btnEl.textContent = orig;
-      alert(err.message);
+      showAppToast(err.message || "Đã xảy ra lỗi xử lý.", true);
     } finally {
       if (btnEl) btnEl.disabled = false;
     }
@@ -7899,9 +8020,9 @@
       });
       const d = await r.json();
       if (!r.ok) throw new Error(parseApiError(d));
-      alert(`✅ Bot hợp lệ: ${d.name} (${d.username || d.bot_id})`);
+      showAppToast(`✅ Bot hợp lệ: ${d.name} (${d.username || d.bot_id})`);
     } catch (err) {
-      alert(err.message);
+      showAppToast(err.message || "Đã xảy ra lỗi xử lý.", true);
     } finally {
       btn.disabled = false;
       btn.textContent = orig;
@@ -7925,7 +8046,7 @@
       if (!r.ok) throw new Error(parseApiError(d));
       const chats = d.chats || [];
       if (!chats.length) {
-        return alert("Chưa thấy cuộc trò chuyện nào mới! Hãy mở Telegram nhắn 1 chữ 'hi' vào Bot của bạn (hoặc gửi 1 bài trong Kênh đã thêm Bot làm Admin) rồi bấm lại nút này nhé!");
+        return showAppToast("Chưa thấy cuộc trò chuyện nào mới! Hãy mở Telegram nhắn 1 chữ 'hi' vào Bot của bạn (hoặc gửi 1 bài trong Kênh đã thêm Bot làm Admin) rồi bấm lại nút này nhé!", true);
       }
       box.innerHTML = "";
       chats.forEach((c) => {
@@ -7941,7 +8062,7 @@
       document.getElementById("tgChatIdInput").value = chats[0].chat_id;
       box.classList.remove("hidden");
     } catch (err) {
-      alert(err.message);
+      showAppToast(err.message || "Đã xảy ra lỗi xử lý.", true);
     } finally {
       btn.disabled = false;
       btn.textContent = orig;
@@ -7971,7 +8092,7 @@
       await loadTelegramHub();
       setTimeout(() => (btn.textContent = orig), 2000);
     } catch (err) {
-      alert(err.message);
+      showAppToast(err.message || "Đã xảy ra lỗi xử lý.", true);
     } finally {
       btn.disabled = false;
     }
@@ -7994,9 +8115,9 @@
       });
       const d = await r.json();
       if (!r.ok) throw new Error(parseApiError(d));
-      alert(`✅ Đã gửi tin nhắn thử thành công tới Telegram (${d.chat_id})!`);
+      showAppToast(`✅ Đã gửi tin nhắn thử thành công tới Telegram (${d.chat_id})!`);
     } catch (err) {
-      alert(err.message);
+      showAppToast(err.message || "Đã xảy ra lỗi xử lý.", true);
     } finally {
       btn.disabled = false;
       btn.textContent = orig;
@@ -8005,7 +8126,7 @@
 
   document.getElementById("tgSendSelectedVidBtn").addEventListener("click", async (e) => {
     const vPath = pubVideoSelect.value;
-    if (!vPath) return alert("Hãy chọn 1 Video ở mục '1. Chọn Video từ Kho Tệp cần đăng' phía trên!");
+    if (!vPath) return showAppToast("Hãy chọn 1 Video ở mục '1. Chọn Video từ Kho Tệp cần đăng' phía trên!", true);
     const title = document.getElementById("pubTitleInput").value.trim() || vPath.split("/").pop();
     const desc = document.getElementById("pubDescInput").value.trim();
     const tags = document.getElementById("pubTagsInput").value.trim();
@@ -8037,9 +8158,9 @@
       });
       const d = await r.json();
       if (!r.ok) throw new Error(parseApiError(d));
-      alert(d.message);
+      showAppToast(d.message || "✅ Đã gửi thành công!");
     } catch (err) {
-      alert(err.message);
+      showAppToast(err.message || "Đã xảy ra lỗi xử lý.", true);
     } finally {
       btn.disabled = false;
       btn.textContent = orig;
@@ -8435,7 +8556,7 @@
     try {
       await addPathToSplicer(absPath);
     } catch (err) {
-      alert(err.message);
+      showAppToast(err.message || "Đã xảy ra lỗi xử lý.", true);
     }
   }
 
@@ -8479,7 +8600,7 @@
       setTimeout(() => (btn.textContent = orig), 2200);
     } catch (err) {
       btn.textContent = orig;
-      alert(err.message);
+      showAppToast(err.message || "Đã xảy ra lỗi xử lý.", true);
     } finally {
       btn.disabled = false;
     }
@@ -8490,7 +8611,7 @@
     const v1 = ssVid1Select.value || getActiveSpClip()?.path || "";
     const v2 = ssVid2Select.value || state.spClips[1]?.path || "";
     if (!v1 || !v2) {
-      return alert("Hãy chọn đủ Video 1 (Chính) và Video 2 (Phụ / Cam PiP) từ ô chọn hoặc thêm 2 video lên Bàn Cắt Ghép!");
+      return showAppToast("Hãy chọn đủ Video 1 (Chính) và Video 2 (Phụ / Cam PiP) từ ô chọn hoặc thêm 2 video lên Bàn Cắt Ghép!", true);
     }
     const btn = e.currentTarget;
     const orig = btn.textContent;
@@ -8526,7 +8647,7 @@
       outBox.classList.remove("hidden");
       refreshVaultData();
     } catch (err) {
-      alert(err.message);
+      showAppToast(err.message || "Đã xảy ra lỗi xử lý.", true);
     } finally {
       btn.disabled = false;
       btn.textContent = orig;
@@ -8567,7 +8688,7 @@
       banner.classList.remove("hidden");
       refreshVaultData();
     } catch (err) {
-      alert(err.message);
+      showAppToast(err.message || "Đã xảy ra lỗi xử lý.", true);
     } finally {
       btnEl.disabled = false;
       btnEl.textContent = orig;
@@ -8634,7 +8755,7 @@
       resArea.classList.remove("hidden");
       refreshVaultData();
     } catch (err) {
-      alert(err.message);
+      showAppToast(err.message || "Đã xảy ra lỗi xử lý.", true);
     } finally {
       btn.disabled = false;
       btnElReset();
@@ -8669,7 +8790,7 @@
       });
       if (lastId) selectSplicerClip(lastId, true);
     } catch (err) {
-      alert(err.message);
+      showAppToast(err.message || "Đã xảy ra lỗi xử lý.", true);
     } finally {
       btn.disabled = false;
       btn.textContent = orig;
@@ -8692,7 +8813,7 @@
         await addPathToSplicer(d.abs_path);
       }
     } catch (err) {
-      alert(err.message);
+      showAppToast(err.message || "Đã xảy ra lỗi xử lý.", true);
     } finally {
       btn.disabled = false;
     }
@@ -8700,11 +8821,11 @@
 
   // Ingestion 3: Add from Vault Dropdown
   document.getElementById("spAddFromVaultBtn").addEventListener("click", async () => {
-    if (!spVaultSelect.value) return alert("Hãy chọn 1 Video từ Kho Tệp bên trái trước!");
+    if (!spVaultSelect.value) return showAppToast("Hãy chọn 1 Video từ Kho Tệp bên trái trước!", true);
     try {
       await addPathToSplicer(spVaultSelect.value);
     } catch (err) {
-      alert(err.message);
+      showAppToast(err.message || "Đã xảy ra lỗi xử lý.", true);
     }
   });
 
@@ -8712,7 +8833,7 @@
   document.getElementById("spImportUrlBtn").addEventListener("click", async (e) => {
     const inp = document.getElementById("spUrlInput");
     const url = inp.value.trim();
-    if (!url) return alert("Vui lòng dán đường dẫn video (YouTube, TikTok, FB...)!");
+    if (!url) return showAppToast("Vui lòng dán đường dẫn video (YouTube, TikTok, FB...)!", true);
     const btn = e.currentTarget;
     const orig = btn.textContent;
     btn.disabled = true;
@@ -8731,7 +8852,7 @@
       inp.value = "";
       selectSplicerClip(obj.id, true);
     } catch (err) {
-      alert(err.message);
+      showAppToast(err.message || "Đã xảy ra lỗi xử lý.", true);
     } finally {
       btn.disabled = false;
       btn.textContent = orig;
@@ -8741,9 +8862,9 @@
   // Live Scrubber Controls: Set IN, Set OUT, Split at Playhead, Preview Trim, Duplicate
   document.getElementById("spSetInBtn").addEventListener("click", () => {
     const cl = getActiveSpClip();
-    if (!cl || cl.is_image) return alert("Hãy chọn 1 đoạn video để đặt Điểm Đầu (IN)!");
+    if (!cl || cl.is_image) return showAppToast("Hãy chọn 1 đoạn video để đặt Điểm Đầu (IN)!", true);
     const cur = Number((spPreviewVideo.currentTime || 0).toFixed(2));
-    if (cur >= cl.end_sec - 0.15) return alert(`Điểm Đầu (${cur}s) phải nhỏ hơn Điểm Cuối (${cl.end_sec}s)!`);
+    if (cur >= cl.end_sec - 0.15) return showAppToast(`Điểm Đầu (${cur}s) phải nhỏ hơn Điểm Cuối (${cl.end_sec}s)!`, true);
     pushSplicerUndo();
     cl.start_sec = cur;
     renderSplicerUI(false);
@@ -8751,9 +8872,9 @@
 
   document.getElementById("spSetOutBtn").addEventListener("click", () => {
     const cl = getActiveSpClip();
-    if (!cl || cl.is_image) return alert("Hãy chọn 1 đoạn video để đặt Điểm Cuối (OUT)!");
+    if (!cl || cl.is_image) return showAppToast("Hãy chọn 1 đoạn video để đặt Điểm Cuối (OUT)!", true);
     const cur = Number((spPreviewVideo.currentTime || 0).toFixed(2));
-    if (cur <= cl.start_sec + 0.15) return alert(`Điểm Cuối (${cur}s) phải lớn hơn Điểm Đầu (${cl.start_sec}s)!`);
+    if (cur <= cl.start_sec + 0.15) return showAppToast(`Điểm Cuối (${cur}s) phải lớn hơn Điểm Đầu (${cl.start_sec}s)!`, true);
     pushSplicerUndo();
     cl.end_sec = Math.min(cl.duration, cur);
     renderSplicerUI(false);
@@ -8761,13 +8882,13 @@
 
   document.getElementById("spSplitPlayheadBtn").addEventListener("click", () => {
     const cl = getActiveSpClip();
-    if (!cl || cl.is_image) return alert("Hãy chọn 1 đoạn video đang phát để chẻ đôi!");
+    if (!cl || cl.is_image) return showAppToast("Hãy chọn 1 đoạn video đang phát để chẻ đôi!", true);
     let cutAt = Number((spPreviewVideo.currentTime || 0).toFixed(2));
     if (cutAt <= cl.start_sec + 0.2 || cutAt >= cl.end_sec - 0.2) {
       cutAt = Number(((cl.start_sec + cl.end_sec) / 2).toFixed(2));
     }
     if (cutAt <= cl.start_sec + 0.15 || cutAt >= cl.end_sec - 0.15) {
-      return alert("Đoạn hiện tại quá ngắn để chẻ đôi thêm.");
+      return showAppToast("Đoạn hiện tại quá ngắn để chẻ đôi thêm.", true);
     }
     pushSplicerUndo();
     const idx = state.spClips.indexOf(cl);
@@ -8812,14 +8933,14 @@
   });
   document.getElementById("spRunCutoutMiddleBtn").addEventListener("click", () => {
     const cl = getActiveSpClip();
-    if (!cl || cl.is_image) return alert("Hãy chọn 1 đoạn video trên Bàn Cắt Ghép trước!");
+    if (!cl || cl.is_image) return showAppToast("Hãy chọn 1 đoạn video trên Bàn Cắt Ghép trước!", true);
     const mStart = parseFlexibleSecJs(document.getElementById("spCutMidStartInput").value, null);
     const mEnd = parseFlexibleSecJs(document.getElementById("spCutMidEndInput").value, null);
     if (mStart === null || mEnd === null || mEnd <= mStart + 0.1) {
-      return alert("Vui lòng nhập mốc 'Bỏ từ' và 'Đến' hợp lệ (Mốc Đến > Mốc Bỏ từ)!");
+      return showAppToast("Vui lòng nhập mốc 'Bỏ từ' và 'Đến' hợp lệ (Mốc Đến > Mốc Bỏ từ)!", true);
     }
     if (mStart < cl.start_sec || mEnd > cl.end_sec) {
-      return alert(`Khoảng cần khoét bỏ (${mStart.toFixed(2)}s → ${mEnd.toFixed(2)}s) phải nằm trong phạm vi đoạn đang chọn (${cl.start_sec.toFixed(2)}s → ${cl.end_sec.toFixed(2)}s)!`);
+      return showAppToast(`Khoảng cần khoét bỏ (${mStart.toFixed(2)}s → ${mEnd.toFixed(2)}s) phải nằm trong phạm vi đoạn đang chọn (${cl.start_sec.toFixed(2)}s → ${cl.end_sec.toFixed(2)}s)!`, true);
     }
     pushSplicerUndo();
     const idx = state.spClips.indexOf(cl);
@@ -8831,7 +8952,7 @@
       replacements.push({ ...cl, id: uid("spc"), start_sec: Number(mEnd.toFixed(2)), end_sec: cl.end_sec });
     }
     if (!replacements.length) {
-      return alert("Khoảng bỏ đã bao trùm hết cả đoạn — hãy dùng nút 🗑️ Xoá đoạn nếu muốn bỏ toàn bộ!");
+      return showAppToast("Khoảng bỏ đã bao trùm hết cả đoạn — hãy dùng nút 🗑️ Xoá đoạn nếu muốn bỏ toàn bộ!", true);
     }
     state.spClips.splice(idx, 1, ...replacements);
     state.spSelectedId = replacements[0].id;
@@ -8890,7 +9011,7 @@
   });
 
   document.getElementById("spRunMergeBtn").addEventListener("click", async (e) => {
-    if (!state.spClips.length) return alert("Hãy thêm ít nhất 1 đoạn Video hoặc Ảnh vào Bàn Cắt Ghép trước!");
+    if (!state.spClips.length) return showAppToast("Hãy thêm ít nhất 1 đoạn Video hoặc Ảnh vào Bàn Cắt Ghép trước!", true);
     const btn = e.currentTarget;
     btn.disabled = true;
 
@@ -8996,7 +9117,7 @@
         }
       }, 550);
     } catch (err) {
-      alert(err.message);
+      showAppToast(err.message || "Đã xảy ra lỗi xử lý.", true);
       btn.disabled = false;
     }
   });
@@ -9015,7 +9136,7 @@
   document.getElementById("spRunBatchSplitBtn").addEventListener("click", async (e) => {
     const cl = getActiveSpClip();
     const targetPath = (cl && !cl.is_image ? cl.path : "") || spVaultSelect.value;
-    if (!targetPath) return alert("Hãy thêm hoặc chọn 1 đoạn Video trên Bàn Cắt Ghép trước để chia nhỏ thành nhiều tập!");
+    if (!targetPath) return showAppToast("Hãy thêm hoặc chọn 1 đoạn Video trên Bàn Cắt Ghép trước để chia nhỏ thành nhiều tập!", true);
 
     const btn = e.currentTarget;
     const orig = btn.textContent;
@@ -9061,7 +9182,7 @@
       outBox.classList.remove("hidden");
       refreshVaultData();
     } catch (err) {
-      alert(err.message);
+      showAppToast(err.message || "Đã xảy ra lỗi xử lý.", true);
     } finally {
       btn.disabled = false;
       btn.textContent = orig;
@@ -9096,8 +9217,12 @@
   }
 
   async function boot() {
-    const r = await fetch("/api/config");
+    const r = await fetch("/api/config", { cache: "no-store" });
     const cfg = await r.json();
+    if (cfg.app_version && cfg.app_version !== CLIENT_APP_VERSION && !window.location.search.includes(cfg.app_version)) {
+      window.location.replace(`/?v=${encodeURIComponent(cfg.app_version)}`);
+      return;
+    }
     state.cfg = cfg;
     state.outputRoot = cfg.output_root || "";
     outputFolderLabel.textContent = `📂 ${state.outputRoot}`;

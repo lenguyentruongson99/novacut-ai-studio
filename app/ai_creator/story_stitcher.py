@@ -256,7 +256,9 @@ async def create_seamless_story_movie(
     td = 0.0 if is_hyper_rapid else (min(req.transition_duration, 1.2) if n_scenes > 1 else 0.0)
     story_fps = 60 if is_hyper_rapid else 24
 
-    for idx, sc in enumerate(scenes):
+    story_sem = asyncio.Semaphore(6)
+
+    async def _synth_story_vo(idx: int, sc: ScenePlan) -> tuple[Optional[Path], float]:
         vo_path = proj_dir / f"vo_{idx + 1:02d}.wav"
         if sc.speaker_role == "male_lead":
             sc_voice = voice_for_lang_and_gender(req.narration_lang, "male")
@@ -264,16 +266,19 @@ async def create_seamless_story_movie(
             sc_voice = voice_for_lang_and_gender(req.narration_lang, "female")
         else:
             sc_voice = req.voice_id
-        vo_dur = await _synth_narration_wav(sc.narration, sc_voice, vo_path)
-        if vo_dur > 0:
-            vo_wavs.append(vo_path)
-        else:
-            vo_wavs.append(None)
+        async with story_sem:
+            vo_dur = await _synth_narration_wav(sc.narration, sc_voice, vo_path)
+        wp = vo_path if vo_dur > 0 else None
         if is_hyper_rapid:
             min_dur = max(0.50, float(sc.duration_hint or 1.0), vo_dur + 0.20 if vo_dur > 0 else 0.0)
         else:
             min_dur = max(sc.duration_hint, vo_dur + td + 0.85, 3.8)
-        scene_durs.append(round(min_dur, 3))
+        return wp, round(min_dur, 3)
+
+    vo_pairs = await asyncio.gather(*(_synth_story_vo(idx, sc) for idx, sc in enumerate(scenes)))
+    for wp, md in vo_pairs:
+        vo_wavs.append(wp)
+        scene_durs.append(md)
 
     # Step 2: Acquire or generate visual clips for every scene with continuity chaining
     conformed_clips: list[Path] = []

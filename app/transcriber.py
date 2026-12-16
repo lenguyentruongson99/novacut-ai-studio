@@ -7,9 +7,11 @@ import platform
 import re
 import threading
 import unicodedata
-from typing import Any, Callable, Optional
+from typing import TYPE_CHECKING, Any, Callable, Optional
 
-from faster_whisper import BatchedInferencePipeline, WhisperModel
+if TYPE_CHECKING:
+    from faster_whisper import BatchedInferencePipeline, WhisperModel
+
 import numpy as np
 import soundfile as sf
 
@@ -21,14 +23,24 @@ _MODEL_LOCK = threading.RLock()
 _MODEL_CACHE: dict[str, WhisperModel] = {}
 _BATCHED_CACHE: dict[str, BatchedInferencePipeline] = {}
 _MLX_GPU_LOCK = threading.Lock()
+_mlx_whisper: Any = None
+_HAS_MLX_WHISPER = platform.system() == "Darwin" and platform.machine() == "arm64"
 
-try:
-    import mlx_whisper as _mlx_whisper  # type: ignore[import-untyped]
 
-    _HAS_MLX_WHISPER = platform.system() == "Darwin" and platform.machine() == "arm64"
-except Exception:
-    _mlx_whisper = None
-    _HAS_MLX_WHISPER = False
+def _ensure_mlx_whisper() -> bool:
+    global _mlx_whisper, _HAS_MLX_WHISPER
+    if not _HAS_MLX_WHISPER:
+        return False
+    if _mlx_whisper is not None:
+        return True
+    try:
+        import mlx_whisper as _mw  # type: ignore[import-untyped]
+
+        _mlx_whisper = _mw
+        return True
+    except Exception:
+        _HAS_MLX_WHISPER = False
+        return False
 
 MLX_REPO_MAP: dict[str, str] = {
     "large-v3-turbo": "mlx-community/whisper-large-v3-turbo",
@@ -112,10 +124,12 @@ def _skeleton_for_dedup(text: str) -> str:
 
 
 def get_whisper_model(model_name: str) -> WhisperModel:
+    from faster_whisper import WhisperModel as _WM
+
     with _MODEL_LOCK:
         if model_name not in _MODEL_CACHE:
             cpu_threads = max(4, os.cpu_count() or 8)
-            _MODEL_CACHE[model_name] = WhisperModel(
+            _MODEL_CACHE[model_name] = _WM(
                 model_name,
                 device="cpu",
                 compute_type="int8",
@@ -127,10 +141,12 @@ def get_whisper_model(model_name: str) -> WhisperModel:
 
 
 def get_batched_whisper_pipeline(model_name: str) -> BatchedInferencePipeline:
+    from faster_whisper import BatchedInferencePipeline as _BIP
+
     with _MODEL_LOCK:
         if model_name not in _BATCHED_CACHE:
             base_model = get_whisper_model(model_name)
-            _BATCHED_CACHE[model_name] = BatchedInferencePipeline(model=base_model)
+            _BATCHED_CACHE[model_name] = _BIP(model=base_model)
         return _BATCHED_CACHE[model_name]
 
 
@@ -1011,7 +1027,7 @@ def transcribe_audio(
 
     # 1. FASTEST PATH ON APPLE SILICON (M1/M2/M3/M4): Native Metal GPU `mlx-whisper`!
     mlx_repo = MLX_REPO_MAP.get(model_name)
-    if _HAS_MLX_WHISPER and mlx_repo and _mlx_model_is_cached(mlx_repo):
+    if _ensure_mlx_whisper() and mlx_repo and _mlx_model_is_cached(mlx_repo):
         try:
             raw_chunks, detected_lang = _transcribe_via_mlx_metal_gpu(
                 wav_16k_path=wav_16k_path,

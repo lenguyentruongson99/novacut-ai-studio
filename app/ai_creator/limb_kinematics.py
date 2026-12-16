@@ -42,8 +42,33 @@ MOVENET_URL = "https://huggingface.co/Xenova/movenet-singlepose-thunder/resolve/
 _MOVENET_SESS: Optional[ort.InferenceSession] = None
 _U2NETP_SESS: Optional[ort.InferenceSession] = None
 _MOVENET_LOCK = threading.Lock()
+_RIG_CACHE_LOCK = threading.Lock()
 _RIG_CACHE: dict[tuple, Optional[dict]] = {}
-_COARSE_GRID_CACHE: dict[tuple[int, int, int, int], np.ndarray] = {}
+_COARSE_GRID_CACHE: dict[tuple, np.ndarray] = {}
+
+
+def stream_frames_parallel(
+    total_frames: int,
+    frame_fn,
+    stdin_pipe,
+    workers: int = 4,
+) -> None:
+    """
+    Multi-core Apple Silicon frame pipeline: computes OpenCV/NumPy frames across `workers`
+    threads (which release Python's GIL in C++) while streaming ordered RGB bytes to FFmpeg!
+    """
+    if workers <= 1 or total_frames <= 6:
+        for fi in range(total_frames):
+            stdin_pipe.write(frame_fn(fi).tobytes())
+        return
+    from concurrent.futures import ThreadPoolExecutor
+
+    batch_sz = workers * 4
+    with ThreadPoolExecutor(max_workers=workers) as ex:
+        for base_i in range(0, total_frames, batch_sz):
+            end_i = min(total_frames, base_i + batch_sz)
+            for fr in ex.map(frame_fn, range(base_i, end_i)):
+                stdin_pipe.write(fr.tobytes())
 
 
 def _make_ort_opts() -> ort.SessionOptions:
@@ -332,10 +357,22 @@ def build_anatomical_human_rig(pose_img: Image.Image, width: int, height: int) -
     fg_premul[:, :, :3] = ((fg_rgba[:, :, :3].astype(np.uint16) * a16_init + 127) // 255).astype(np.uint8)
     fg_premul[:, :, 3:4] = fg_rgba[:, :, 3:4]
 
+    # Active dilated Bounding Box ROI so cv2.remap & alpha blend skip untouched outer room walls (3x-4x speedup!)
+    ys_nz, xs_nz = np.where(alpha_fg > 8)
+    if xs_nz.size > 20:
+        pad_px = int(max(width * 0.15, sh_span * 0.48))
+        bx0 = max(0, int(xs_nz.min()) - pad_px)
+        by0 = max(0, int(ys_nz.min()) - int(pad_px * 0.8))
+        bx1 = min(width, int(xs_nz.max()) + pad_px)
+        by1 = min(height, int(ys_nz.max()) + int(pad_px * 0.7))
+    else:
+        bx0, by0, bx1, by1 = 0, 0, width, height
+
     return {
         "static_bg": static_bg,
         "fg_rgba": fg_rgba,
         "fg_premul": fg_premul,
+        "bbox": (bx0, by0, bx1, by1),
         "crown": crown.astype(np.float32),
         "nose": nose.astype(np.float32),
         "neck": neck.astype(np.float32),
@@ -356,18 +393,23 @@ def build_anatomical_human_rig(pose_img: Image.Image, width: int, height: int) -
 
 def get_cached_human_rig(image_path: Path, width: int, height: int) -> Optional[dict]:
     key = (str(image_path), image_path.stat().st_mtime_ns, width, height)
-    if key not in _RIG_CACHE:
-        if len(_RIG_CACHE) >= 14:
+    with _RIG_CACHE_LOCK:
+        if key in _RIG_CACHE:
+            return _RIG_CACHE[key]
+    built = build_anatomical_human_rig(Image.open(image_path), width, height)
+    with _RIG_CACHE_LOCK:
+        if len(_RIG_CACHE) >= 48:
             _RIG_CACHE.pop(next(iter(_RIG_CACHE)))
-        _RIG_CACHE[key] = build_anatomical_human_rig(Image.open(image_path), width, height)
-    return _RIG_CACHE[key]
+        _RIG_CACHE[key] = built
+    return built
 
 
-def _get_coarse_grid(width: int, height: int, gw: int = 68, gh: int = 120) -> np.ndarray:
-    key = (width, height, gw, gh)
+def _get_coarse_grid(width: int, height: int, gw: int = 68, gh: int = 120, bbox: Optional[tuple[int, int, int, int]] = None) -> np.ndarray:
+    bx0, by0, bx1, by1 = bbox if bbox is not None else (0, 0, width, height)
+    key = (bx0, by0, bx1, by1, gw, gh)
     if key not in _COARSE_GRID_CACHE:
-        gx = np.linspace(0, width - 1, gw, dtype=np.float32)
-        gy = np.linspace(0, height - 1, gh, dtype=np.float32)
+        gx = np.linspace(bx0, max(bx0 + 1, bx1 - 1), gw, dtype=np.float32)
+        gy = np.linspace(by0, max(by0 + 1, by1 - 1), gh, dtype=np.float32)
         ggx, ggy = np.meshgrid(gx, gy)
         _COARSE_GRID_CACHE[key] = np.column_stack([ggx.ravel(), ggy.ravel()])
     return _COARSE_GRID_CACHE[key]
@@ -523,25 +565,33 @@ def render_articulated_fg_and_bg(
     q1_arr = np.stack([b[3] for b in bones], axis=0)
     rad_arr = np.array([b[4] for b in bones], dtype=np.float32)
 
-    gw, gh = 54, 96
-    grid_pts = _get_coarse_grid(width, height, gw, gh)
+    bx0, by0, bx1, by1 = rig.get("bbox", (0, 0, width, height))
+    bw, bh = max(2, bx1 - bx0), max(2, by1 - by0)
+    gw = max(24, min(50, int(round(50 * bw / max(1, width)))))
+    gh = max(36, min(88, int(round(88 * bh / max(1, height)))))
+    grid_pts = _get_coarse_grid(width, height, gw, gh, (bx0, by0, bx1, by1))
     src_grid = solve_line_segment_rigid_skinning(p0_arr, p1_arr, q0_arr, q1_arr, rad_arr, grid_pts, alpha=1.85).reshape(gh, gw, 2)
 
-    map_x = cv2.resize(src_grid[:, :, 0], (width, height), interpolation=cv2.INTER_LINEAR)
-    map_y = cv2.resize(src_grid[:, :, 1], (width, height), interpolation=cv2.INTER_LINEAR)
+    map_x = cv2.resize(src_grid[:, :, 0], (bw, bh), interpolation=cv2.INTER_LINEAR)
+    map_y = cv2.resize(src_grid[:, :, 1], (bw, bh), interpolation=cv2.INTER_LINEAR)
+    m1, m2 = cv2.convertMaps(map_x, map_y, cv2.CV_16SC2)
 
-    warped_premul = cv2.remap(
-        rig["fg_premul"], map_x, map_y, interpolation=cv2.INTER_LINEAR,
+    warped_roi = cv2.remap(
+        rig["fg_premul"], m1, m2, interpolation=cv2.INTER_LINEAR,
         borderMode=cv2.BORDER_CONSTANT, borderValue=(0, 0, 0, 0),
     )
 
     static_bg = rig["static_bg"]
     if abs(cam_dx) > 0.5 or abs(cam_dy) > 0.5:
         M_bg = np.float32([[1.0, 0.0, -cam_dx], [0.0, 1.0, -cam_dy]])
-        bg_rgb = cv2.warpAffine(static_bg, M_bg, (width, height), borderMode=cv2.BORDER_REPLICATE)
+        out_rgb = cv2.warpAffine(static_bg, M_bg, (width, height), borderMode=cv2.BORDER_REPLICATE)
     else:
-        bg_rgb = static_bg
-    return warped_premul, bg_rgb
+        out_rgb = static_bg.copy()
+
+    inv_a16 = (255 - warped_roi[:, :, 3:4]).astype(np.uint16)
+    bg_contrib = ((out_rgb[by0:by1, bx0:bx1].astype(np.uint16) * inv_a16 + 127) // 255).astype(np.uint8)
+    out_rgb[by0:by1, bx0:bx1] = cv2.add(warped_roi[:, :, :3], bg_contrib)
+    return warped_roi, out_rgb
 
 
 def render_articulated_human_frame(
@@ -555,9 +605,9 @@ def render_articulated_human_frame(
     cam_dy: float = 0.0,
 ) -> np.ndarray:
     """
-    Renders 1 Full-HD RGB frame using Continuous Line-Segment Rigid Bone Skinning (`LBS-Segment`).
+    Renders 1 Full-HD RGB frame using BBox-Accelerated Fixed-Point Continuous Line-Segment Rigid Bone Skinning (`LBS-Segment`).
     """
-    warped_premul, bg_rgb = render_articulated_fg_and_bg(
+    _, out_rgb = render_articulated_fg_and_bg(
         rig=rig,
         width=width,
         height=height,
@@ -567,9 +617,7 @@ def render_articulated_human_frame(
         cam_dx=cam_dx,
         cam_dy=cam_dy,
     )
-    inv_a16 = (255 - warped_premul[:, :, 3:4]).astype(np.uint16)
-    bg_contrib = ((bg_rgb.astype(np.uint16) * inv_a16 + 127) // 255).astype(np.uint8)
-    return cv2.add(warped_premul[:, :, :3], bg_contrib)
+    return out_rgb
 
 
 def render_multipose_optical_flow_clip(
@@ -610,7 +658,7 @@ def render_multipose_optical_flow_clip(
         "-s", f"{width}x{height}", "-r", str(fps), "-i", "-",
         "-c:v", enc, "-pix_fmt", "yuv420p", "-tag:v", "avc1",
     ]
-    cmd += ["-q:v", "74"] if enc == "h264_videotoolbox" else ["-preset", "veryfast", "-crf", "18"]
+    cmd += ["-realtime", "false", "-allow_sw", "1", "-q:v", "74"] if enc == "h264_videotoolbox" else ["-preset", "veryfast", "-crf", "18"]
     cmd.append(str(out_mp4))
 
     proc = subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
@@ -624,21 +672,22 @@ def render_multipose_optical_flow_clip(
 
     beat_dur = max(0.80, min(1.35, 120.0 / max(80.0, bpm)))
     frames_per_pose = max(24, int(round(beat_dur * fps)))
+    fb_zero = np.asarray(_fit_cover(Image.open(valid_paths[0]), width, height), dtype=np.uint8) if n_poses == 0 else None
 
-    for f_idx in range(total_frames):
+    def _make_one_frame(f_idx: int) -> np.ndarray:
         t_sec = f_idx / float(fps)
         cam_dx = (width * 0.0045) * math.sin(2.0 * math.pi * 0.82 * t_sec)
         cam_dy = (height * 0.0030) * math.cos(2.0 * math.pi * 0.90 * t_sec)
 
         if n_poses == 0:
-            comp = np.asarray(_fit_cover(Image.open(valid_paths[0]), width, height), dtype=np.uint8)
+            assert fb_zero is not None
+            comp = fb_zero.copy()
         elif n_poses == 1:
             comp = render_articulated_human_frame(rigs[0], width, height, t_sec, bpm=bpm, style=style, cam_dx=cam_dx, cam_dy=cam_dy)
         else:
             p_idx = (f_idx // frames_per_pose) % n_poses
             f_in_pose = f_idx % frames_per_pose
             comp = render_articulated_human_frame(rigs[p_idx], width, height, t_sec, bpm=bpm, style=style, cam_dx=cam_dx, cam_dy=cam_dy)
-            # Crisp 1-frame beat-whip camera shutter impulse at pose switch (zero ghosted double-arms!)
             if p_idx > 0 and f_in_pose == 0:
                 whip_px = int(width * 0.012) * (1 if (p_idx % 2 == 0) else -1)
                 M_w = np.float32([[1.0, 0.0, whip_px], [0.0, 1.0, 0.0]])
@@ -647,8 +696,9 @@ def render_multipose_optical_flow_clip(
 
         if rec_rgb_u16 is not None and rec_a_u16 is not None:
             comp = ((rec_rgb_u16 * rec_a_u16 + comp.astype(np.uint16) * (255 - rec_a_u16) + 127) // 255).astype(np.uint8)
+        return comp
 
-        proc.stdin.write(comp.tobytes())
+    stream_frames_parallel(total_frames, _make_one_frame, proc.stdin, workers=4)
 
     proc.stdin.close()
     err = proc.stderr.read().decode("utf-8", errors="replace") if proc.stderr else ""

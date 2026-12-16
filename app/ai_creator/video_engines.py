@@ -1408,6 +1408,12 @@ def _try_framepack_f1_space(
 
 _VIDEO_PROVIDER_LOCK = threading.Lock()
 _VIDEO_PROVIDER_COUNTER = 0
+_ANON_ZEROGPU_COOLDOWN_UNTIL = 0.0
+
+
+def reset_anon_zerogpu_cooldown() -> None:
+    global _ANON_ZEROGPU_COOLDOWN_UNTIL
+    _ANON_ZEROGPU_COOLDOWN_UNTIL = 0.0
 
 
 def generate_wan_realistic_dance_clip(
@@ -1422,9 +1428,15 @@ def generate_wan_realistic_dance_clip(
     Generates a REAL photorealistic 3D-consistent human dance/cooking video clip (moving arms, hands, hips,
     hair, smile, and clothing fabric folds on a 100% locked static camera) via free ZeroGPU Wan 2.2 / FramePack / Wan 2.1 / LTX-Video!
     """
-    global _VIDEO_PROVIDER_COUNTER
+    import time
+
+    global _VIDEO_PROVIDER_COUNTER, _ANON_ZEROGPU_COOLDOWN_UNTIL
     headers = _gradio_headers(hf_token)
     has_hf_tok = bool(_resolve_hf_token(hf_token))
+
+    # Fail-fast circuit breaker: if anonymous ZeroGPU quota was already exhausted in the last 15 min, skip 40s dead wait!
+    if not has_hf_tok and time.time() < _ANON_ZEROGPU_COOLDOWN_UNTIL:
+        raise RuntimeError("ZeroGPU_Anonymous_Cooldown_FastSkip")
 
     with _VIDEO_PROVIDER_LOCK:
         v_idx = _VIDEO_PROVIDER_COUNTER
@@ -1461,6 +1473,8 @@ def generate_wan_realistic_dance_clip(
         except Exception:
             failures += 1
             continue
+    if not has_hf_tok:
+        _ANON_ZEROGPU_COOLDOWN_UNTIL = time.time() + 900.0
     raise RuntimeError("ZeroGPU_Dance_Quota_Reached")
 
 

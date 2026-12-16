@@ -115,6 +115,7 @@ class DanceGenerateRequest(BaseModel):
     duration_seconds: float = Field(default=10.0, ge=5.0, le=45.0)
     beat_effects: bool = False
     require_real_motion: bool = False
+    speed_mode: Literal["turbo", "quality"] = "turbo"
     seed: int = 2026
 
     hf_token: Optional[str] = None
@@ -165,6 +166,7 @@ class CookingVlogRequest(BaseModel):
     target_fps: Literal[30, 60] = 60
     motion_engine: Literal["auto", "wan", "kling", "veo3"] = "auto"
     require_real_motion: bool = False
+    speed_mode: Literal["turbo", "quality"] = "turbo"
     seed: int = 2029
 
     hf_token: Optional[str] = None

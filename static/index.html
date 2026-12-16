@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>NovaCut AI Studio — Tải 4K • Dịch Đa Ngữ • Giọng Đọc TTS • Edit Logo & Làm Mờ • Tạo Phim AI</title>
-  <link rel="stylesheet" href="/style.css?v=10.0" />
+  <link rel="stylesheet" href="/style.css?v=10.1" />
 </head>
 <body>
   <div class="bg-glow bg-glow-pink"></div>
@@ -37,6 +37,7 @@
           <button type="button" class="btn-folder" id="chooseFolderBtn">📁 Đổi nơi lưu</button>
           <button type="button" class="btn-folder btn-folder-open" id="openFolderBtn">🔍 Mở Finder</button>
           <button type="button" class="btn-folder" id="openFinishedVaultBtn" style="border-color:rgba(250,204,21,0.55);color:#fef08a;" title="Mở ngay ngăn lưu riêng toàn bộ Video Đã Làm để chỉnh sửa tiếp">⭐ Video Đã Làm</button>
+          <button type="button" class="btn-folder" id="quickCleanCacheTopBtn" style="border-color:rgba(52,211,153,0.45);color:#6ee7b7;" title="Dọn sạch tệp nháp tạm để giải phóng ổ cứng &amp; tăng tốc máy Mac (giữ nguyên 100% Video Đã Làm)">⚡ Dọn Tệp Tạm</button>
         </div>
       </div>
     </div>
@@ -2243,7 +2244,11 @@
       <!-- THANH ĐỘNG CƠ XƯƠNG KHỚP 17 KHỚP MOVENET 60FPS & MỞ KHOÁ NHANH GPU 3D MIỄN PHÍ -->
       <div id="topGpuQuickBar" class="subpanel" style="margin-bottom:14px;padding:9px 12px;border-color:rgba(52,211,153,0.45);background:linear-gradient(135deg,rgba(6,78,59,0.32),rgba(15,23,42,0.72));display:flex;flex-wrap:wrap;gap:8px;align-items:center;justify-content:space-between;">
         <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;font-size:12.5px;color:#d1fae5;">
-          <span style="background:rgba(16,185,129,0.22);border:1px solid rgba(52,211,153,0.55);color:#6ee7b7;padding:3px 9px;border-radius:999px;font-weight:700;">🦴 MoveNet 17-Khớp &amp; Optical Flow 60fps: ĐANG BẬT</span>
+          <span style="background:rgba(16,185,129,0.22);border:1px solid rgba(52,211,153,0.55);color:#6ee7b7;padding:3px 9px;border-radius:999px;font-weight:700;">🦴 MoveNet 17-Khớp &amp; NEON 60fps: ĐANG BẬT</span>
+          <select id="creatorSpeedModeSelect" style="width:auto;min-width:215px;padding:5px 9px;font-size:12px;border-color:rgba(250,204,21,0.55);color:#fef08a;background:rgba(15,23,42,0.88);font-weight:650;" title="Turbo Đa Nhân M1: xuất ngay 60fps bằng 4 nhân NEON không chờ hàng đợi Cloud khi chưa cài hf_ token">
+            <option value="turbo" selected>⚡ Chế Độ Turbo Đa Nhân M1 (Nhanh x8)</option>
+            <option value="quality">🎬 Ưu Tiên Chờ Cloud GPU 3D</option>
+          </select>
           <span id="topGpuQuickStatusText" style="color:#cbd5e1;">Tay • Bàn tay • Eo/Hông • Đầu gối/Chân cử động thật ngay trên máy Mac (0 cần khóa)</span>
         </div>
         <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;flex:1;min-width:250px;max-width:500px;justify-content:flex-end;">
@@ -2927,7 +2932,10 @@
             <button type="button" class="btn-probe" id="aiSaveMacBtn">💾 Lưu Về Downloads Máy Mac</button>
             <button type="button" class="btn-send-tr hidden" id="aiDanceAnotherSongBtn">🎵 Đổi Nhạc Khác &amp; Nhảy Tiếp Bộ Đồ Này</button>
             <button type="button" class="btn-send-tr hidden" id="aiSendModelToCookingBtn">🍳 Đưa Mẫu Này Sang Quay Vlog Nấu Ăn</button>
-            <button type="button" class="btn-send-tr" id="aiSendToEditorBtn">✂️ Gắn Thêm Logo / Khung Bán Hàng</button>
+            <button type="button" class="btn-send-tr" id="aiSendToEditorBtn">🖼️ Gắn Logo / Khung Bán Hàng (Phòng 5)</button>
+            <button type="button" class="btn-send-tr" id="aiSendToSplicerBtn">🎞️ Đưa Sang Phòng 4 Cắt Ghép</button>
+            <button type="button" class="btn-send-tr" id="aiSendToCapcutBtn" style="border-color:rgba(52,211,153,0.55);color:#a7f3d0;">✂️ Đẩy Vào CapCut</button>
+            <button type="button" class="btn-send-tr" id="aiSendToLivePubBtn">📡 Đưa Sang Phòng 7 Live / Đăng Kênh</button>
             <a class="btn-download-sub hidden" id="aiDlSrt" href="#" download>💬 Tải Phụ Đề (.SRT)</a>
             <a class="btn-download-sub hidden" id="aiDlThumb" href="#" download>🖼️ Tải Ảnh Bìa Thumbnail</a>
             <button type="button" class="btn-ghost" id="aiRevealBtn">📂 Mở Tệp Trong Finder</button>
@@ -3498,6 +3506,6 @@
     </div>
   </div>
 
-  <script src="/app.js?v=10.0"></script>
+  <script src="/app.js?v=10.1"></script>
 </body>
 </html>

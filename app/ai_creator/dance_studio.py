@@ -1002,16 +1002,17 @@ def render_hypercut_60fps_fashion_video(
     base_dur = total_dur / n_shots
     framing_cycle = ["wide_24mm", "action_macro_50mm", "face_reaction_85mm", "medium_35mm"]
 
-    shot_clips: list[Path] = []
+    from concurrent.futures import ThreadPoolExecutor
+
     kin_style = (
         "dance_soi_dong"
         if any(k in (dance_style_id or "").lower() for k in ("soi_dong", "mua_may", "shuffle", "energetic", "disco"))
         else "dance_uon_eo_mua_tay"
     )
-    for si in range(n_shots):
-        if progress_cb and si % 3 == 0:
-            pct = 58 + int((si / max(1, n_shots)) * 32)
-            progress_cb(pct, f"⚡ Đang dựng cảnh #{si + 1}/{n_shots} ({shot_target:.2f}s/cảnh • {fps_int}fps xương khớp MoveNet)...")
+    if progress_cb:
+        progress_cb(62, f"⚡ Đang dựng đa nhân {n_shots} cảnh ({shot_target:.2f}s/cảnh • {fps_int}fps xương khớp MoveNet)...")
+
+    def _render_hc_shot(si: int) -> Path:
         src_img = pose_image_paths[si % len(pose_image_paths)]
         framing = framing_cycle[si % len(framing_cycle)]
         clip_p = proj_dir / f"hc_fash_{si + 1:03d}.mp4"
@@ -1030,7 +1031,10 @@ def render_hypercut_60fps_fashion_video(
             motion_style=kin_style,
             bpm=bpm,
         )
-        shot_clips.append(clip_p)
+        return clip_p
+
+    with ThreadPoolExecutor(max_workers=min(3, max(1, n_shots))) as ex:
+        shot_clips = list(ex.map(_render_hc_shot, range(n_shots)))
 
     concat_txt = proj_dir / "hc_fash_concat.txt"
     concat_txt.write_text("\n".join(f"file '{c.name}'" for c in shot_clips), encoding="utf-8")
@@ -1423,10 +1427,17 @@ async def create_female_dance_video(
             "motion_warning": None,
         }
 
+    has_cloud_gpu_key = any(motion_capabilities(req.hf_token, req.muse_api_key, req.gemini_api_key).values())
+    skip_anon_cloud_wait = (
+        req.speed_mode == "turbo"
+        and req.motion_mode == "wan22_realistic_dance"
+        and not has_cloud_gpu_key
+        and not req.require_real_motion
+    )
     # =========================================================================
     # MODE 1 (NEW DEFAULT): REALISTIC WAN 2.2 / VIGGLE MOTION-CLONE / KLING DANCE
     # =========================================================================
-    if req.motion_mode in ("wan22_realistic_dance", "viggle_motion_clone", "kling_fal_cloud"):
+    if (not skip_anon_cloud_wait) and req.motion_mode in ("wan22_realistic_dance", "viggle_motion_clone", "kling_fal_cloud"):
         ref_img, preview_files, vton_used = await prepare_fashion_model_portrait(
             req=req,
             proj_dir=proj_dir,

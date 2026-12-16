@@ -445,9 +445,9 @@ def download_universal_media(
         "extractor_retries": 6,
         "file_access_retries": 6,
         "socket_timeout": 30,
-        "buffersize": 32768,
-        "http_chunk_size": 3 * 1024 * 1024,
-        "concurrent_fragment_downloads": 1,
+        "buffersize": 65536,
+        "http_chunk_size": 4 * 1024 * 1024,
+        "concurrent_fragment_downloads": 6,
         "source_address": "0.0.0.0",
         "retry_sleep_functions": {
             "http": lambda n: min(10.0, 1.4 * n),
@@ -495,6 +495,8 @@ def download_universal_media(
             run_opts = dict(ydl_opts)
             if att >= 1:
                 run_opts["http_chunk_size"] = 1536 * 1024  # 1.5 MB ultra-light kernel socket chunks
+            if att >= 2:
+                run_opts["concurrent_fragment_downloads"] = 2
             if att == 4:
                 run_opts.pop("source_address", None)  # Allow dual-stack fallback if host is IPv6-only
             try:

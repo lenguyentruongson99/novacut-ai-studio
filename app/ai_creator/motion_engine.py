@@ -124,8 +124,6 @@ async def animate_real_human_clip(
 
 
 NO_MOTION_WARNING = (
-    "⚠️ Các máy chủ GPU tạo chuyển động MIỄN PHÍ đã hết lượt cho máy bạn lúc này nên video đang dùng "
-    "chuyển động máy quay nhẹ trên ảnh người thật (người chưa cử động tay/hông thật). "
-    "Để LUÔN LUÔN có người thật múa tay, uốn eo, nấu ăn cử động thật: dán mã HuggingFace miễn phí (hf_...) "
-    "hoặc khóa Fal.ai (Kling) / Gemini (Veo 3) vào ô Token GPU rồi tạo lại."
+    "ℹ️ Đang chạy chế độ Tăng Tốc Trên Máy Mac (MoveNet 17-Khớp Xương & Đa Góc 60fps: tay, bàn tay, eo/hông và chân cử động trực tiếp trên máy Mac mà không cần chờ hàng đợi GPU miễn phí). "
+    "Nếu muốn mở thêm Cloud Video 3D (Wan 2.2 14B / Kling / Veo 3), bạn có thể dán mã HuggingFace miễn phí (hf_...) hoặc khóa Fal.ai / Gemini ở thanh Token phía trên."
 )

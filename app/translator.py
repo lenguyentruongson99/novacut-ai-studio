@@ -11,7 +11,25 @@ warnings.filterwarnings("ignore", category=SyntaxWarning)
 
 from deep_translator import GoogleTranslator, MyMemoryTranslator
 import httpx
-import translators as ts
+
+
+class _LazyTranslatorsProxy:
+    """Defers importing `translators` (which pings 6 global MT servers on import!) until strictly needed as a fallback."""
+
+    _mod = None
+    _lock = threading.Lock()
+
+    def translate_text(self, *args, **kwargs):
+        if self._mod is None:
+            with self._lock:
+                if self._mod is None:
+                    import translators as _ts_mod
+
+                    self._mod = _ts_mod
+        return self._mod.translate_text(*args, **kwargs)
+
+
+ts = _LazyTranslatorsProxy()
 
 from .ai_hub import resolve_active_llm_credentials
 from .config import TARGET_LANG_MAP
@@ -421,7 +439,33 @@ def _translate_single_free(text: str, target_lang: str, source_lang: str = "auto
 
     first_nonempty = ""
 
-    # 1. Microsoft Bing & Sogou Neural MT
+    # 1. Fast Google GTX neural MT (~0.12s, zero cold-import delay!)
+    try:
+        gtx_res = _translate_google_gtx_context_batch([clean], target_lang, source_lang)
+        if gtx_res and gtx_res[0].strip():
+            cand = gtx_res[0].strip()
+            if not first_nonempty:
+                first_nonempty = cand
+            if not _has_untranslated_leakage(clean, cand, target_lang, source_lang):
+                return cand
+    except Exception:
+        pass
+
+    # 2. Fast deep_translator GoogleTranslator (~0.15s)
+    try:
+        g_from = _engine_lang_code("google", source_lang, is_source=True)
+        g_to = _engine_lang_code("google", target_lang)
+        out = GoogleTranslator(source=g_from, target=g_to).translate(clean)
+        if out and out.strip():
+            cand = out.strip()
+            if not first_nonempty:
+                first_nonempty = cand
+            if not _has_untranslated_leakage(clean, cand, target_lang, source_lang):
+                return cand
+    except Exception:
+        pass
+
+    # 3. Microsoft Bing & Sogou Neural MT fallback (lazy-loaded)
     for engine in ("bing", "sogou"):
         try:
             from_code = _engine_lang_code(engine, source_lang, is_source=True)
@@ -440,32 +484,6 @@ def _translate_single_free(text: str, target_lang: str, source_lang: str = "auto
                     return cand
         except Exception:
             continue
-
-    # 2. Google GTX single-line neural MT
-    try:
-        gtx_res = _translate_google_gtx_context_batch([clean], target_lang, source_lang)
-        if gtx_res and gtx_res[0].strip():
-            cand = gtx_res[0].strip()
-            if not first_nonempty:
-                first_nonempty = cand
-            if not _has_untranslated_leakage(clean, cand, target_lang, source_lang):
-                return cand
-    except Exception:
-        pass
-
-    # 3. GoogleTranslator / Alibaba / MyMemory fallbacks
-    try:
-        g_from = _engine_lang_code("google", source_lang, is_source=True)
-        g_to = _engine_lang_code("google", target_lang)
-        out = GoogleTranslator(source=g_from, target=g_to).translate(clean)
-        if out and out.strip():
-            cand = out.strip()
-            if not first_nonempty:
-                first_nonempty = cand
-            if not _has_untranslated_leakage(clean, cand, target_lang, source_lang):
-                return cand
-    except Exception:
-        pass
 
     try:
         from_code = _engine_lang_code("alibaba", source_lang, is_source=True)

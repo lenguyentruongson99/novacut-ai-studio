@@ -339,7 +339,7 @@ def render_lifelike_60fps_human_shot(
         "-s", f"{width}x{height}", "-r", str(fps), "-i", "-",
         "-c:v", enc, "-pix_fmt", "yuv420p", "-tag:v", "avc1",
     ]
-    cmd += ["-q:v", "74"] if enc == "h264_videotoolbox" else ["-preset", "veryfast", "-crf", "18"]
+    cmd += ["-realtime", "false", "-allow_sw", "1", "-q:v", "74"] if enc == "h264_videotoolbox" else ["-preset", "veryfast", "-crf", "18"]
     cmd.append(str(out_mp4))
 
     proc = subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
@@ -354,21 +354,20 @@ def render_lifelike_60fps_human_shot(
     steam_field = _make_steam_wisps_field(width, height, seed) if has_steam else None
 
     bg_pad = None
-    pad_x = pad_y = 0
     if rig is None:
         bg_pad = np.asarray(
             _fit_cover(shot_pil, int(width * 1.10), int(height * 1.10)),
             dtype=np.uint8,
         )
-        pad_x = (bg_pad.shape[1] - width) // 2
-        pad_y = (bg_pad.shape[0] - height) // 2
 
     rec_rgb_u16 = rec_a_u16 = None
     if rec_overlay_rgba is not None:
         rec_rgb_u16 = rec_overlay_rgba[:, :, :3].astype(np.uint16)
         rec_a_u16 = rec_overlay_rgba[:, :, 3:4].astype(np.uint16)
 
-    for f_idx in range(total_frames):
+    from .limb_kinematics import stream_frames_parallel
+
+    def _make_shot_frame(f_idx: int) -> np.ndarray:
         t_sec = f_idx / float(fps)
         u_prog = f_idx / max(1, total_frames - 1)
 
@@ -416,8 +415,9 @@ def render_lifelike_60fps_human_shot(
 
         if rec_rgb_u16 is not None and rec_a_u16 is not None:
             comp = ((rec_rgb_u16 * rec_a_u16 + comp.astype(np.uint16) * (255 - rec_a_u16) + 127) // 255).astype(np.uint8)
+        return comp
 
-        proc.stdin.write(comp.tobytes())
+    stream_frames_parallel(total_frames, _make_shot_frame, proc.stdin, workers=3)
 
     proc.stdin.close()
     err = proc.stderr.read().decode("utf-8", errors="replace") if proc.stderr else ""

@@ -189,8 +189,8 @@ from .yt_reup_studio import (
 )
 
 app = FastAPI(
-    title="NovaCut AI Studio — Tải 4K • Dịch Lồng Tiếng • Giọng TTS • Edit Logo/Làm Mờ • Phim AI Cử Động Tay Chân 60fps",
-    version="10.0.0",
+    title="NovaCut AI Studio — Tải 4K • Dịch Lồng Tiếng • Giọng TTS • Edit Logo/Làm Mờ • Phim AI Cử Động Tay Chân 60fps Turbo",
+    version="10.1.0",
 )
 
 
@@ -253,7 +253,7 @@ async def _on_startup() -> None:
 @app.get("/api/config")
 async def get_config() -> dict:
     return {
-        "app_version": "10.0.0",
+        "app_version": "10.1.0",
         "output_root": str(get_output_root()),
         "voices": SUPPORTED_VOICES,
         "narration_voices": NARRATION_VOICES,
@@ -585,8 +585,11 @@ async def api_translate_downloaded_item(dl_id: str, options: JobOptions = JobOpt
 # 3. AI TRANSLATION, MULTI-VOICE DUBBING & MULTI-SUBTITLE STUDIO
 # ==============================================================================
 @app.get("/api/jobs")
-async def list_jobs() -> list:
-    return job_manager.list_jobs()
+async def list_jobs(include_segments: bool = False) -> list:
+    jobs = job_manager.list_jobs()
+    if include_segments:
+        return jobs
+    return [j.model_copy(update={"segments": []}) for j in jobs]
 
 
 @app.post("/api/jobs/clear")
@@ -1509,6 +1512,12 @@ async def api_creator_save_gpu_tokens(req: SaveGpuTokensRequest):
     if req.fal_api_key is not None:
         cfg.fal_api_key = req.fal_api_key.strip()
     saved = save_ai_connections(cfg)
+    try:
+        from .ai_creator.video_engines import reset_anon_zerogpu_cooldown
+
+        reset_anon_zerogpu_cooldown()
+    except Exception:
+        pass
 
     hf_username = ""
     if saved.hf_token.strip().startswith("hf_"):
@@ -2283,6 +2292,12 @@ async def api_get_ai_hub_config():
 @app.post("/api/ai-hub/config")
 async def api_save_ai_hub_config(cfg: AIConnectionsConfig):
     saved = save_ai_connections(cfg)
+    try:
+        from .ai_creator.video_engines import reset_anon_zerogpu_cooldown
+
+        reset_anon_zerogpu_cooldown()
+    except Exception:
+        pass
     return {
         "config": saved,
         "status": {

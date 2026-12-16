@@ -26,15 +26,15 @@ import numpy as np
 from PIL import Image, ImageDraw, ImageFont
 
 from .config import ensure_ffmpeg
-from .limb_kinematics import get_cached_human_rig, render_articulated_human_frame
+from .limb_kinematics import get_cached_human_rig, render_articulated_human_frame, stream_frames_parallel
 from .video_engines import _fit_cover, ffmpeg_has_videotoolbox
 
 
 def _clean_pil_text(txt: str) -> str:
-    """Strips color emoji codepoints unsupported by TTF vector fonts so Pillow never renders tofu `□` boxes."""
+    """Strips color emoji & technical symbol codepoints unsupported by TTF vector fonts so Pillow never renders tofu `□` boxes."""
     out = "".join(
         ch for ch in (txt or "")
-        if ord(ch) < 0x2500 or ch in ("•", "—", "–", "“", "”", "’", "…")
+        if ord(ch) < 0x2190 or ch in ("•", "—", "–", "“", "”", "‘", "’", "…")
     )
     return " ".join(out.split()).strip()
 
@@ -262,7 +262,7 @@ def render_beat_drop_transformation_video(
         rigs_after = [rig_before]
 
     ov_before = make_fashion_conversion_overlay_rgba(
-        width, height, "comic_set_sparkle", hook_text="Ở nhà giản dị 🏠...", set_label="Trước khi lên đồ ⏳"
+        width, height, "comic_set_sparkle", hook_text="Ở nhà giản dị...", set_label="Trước khi lên đồ..."
     )
     ov_after = make_fashion_conversion_overlay_rgba(
         width, height,
@@ -278,7 +278,7 @@ def render_beat_drop_transformation_video(
         "-s", f"{width}x{height}", "-r", str(fps), "-i", "-",
         "-c:v", enc, "-pix_fmt", "yuv420p", "-tag:v", "avc1",
     ]
-    cmd += ["-q:v", "74"] if enc == "h264_videotoolbox" else ["-preset", "veryfast", "-crf", "18"]
+    cmd += ["-realtime", "false", "-allow_sw", "1", "-q:v", "74"] if enc == "h264_videotoolbox" else ["-preset", "veryfast", "-crf", "18"]
     cmd.append(str(raw_vis))
 
     proc = subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
@@ -291,7 +291,7 @@ def render_beat_drop_transformation_video(
     fallback_before = np.asarray(_fit_cover(Image.open(before_pose_path), width, height), dtype=np.uint8)
     fallback_after = np.asarray(_fit_cover(Image.open(after_pose_paths[0]), width, height), dtype=np.uint8)
 
-    for f_idx in range(total_frames):
+    def _make_bd_frame(f_idx: int) -> np.ndarray:
         t_sec = f_idx / float(fps)
         cam_dx = (width * 0.0045) * math.sin(2.0 * math.pi * 0.85 * t_sec)
         cam_dy = (height * 0.0030) * math.cos(2.0 * math.pi * 0.92 * t_sec)
@@ -303,42 +303,39 @@ def render_beat_drop_transformation_video(
                 )
             else:
                 comp = fallback_before.copy()
-            # Pre-drop zoom anticipation in last 8 frames before beat drop
             rem = drop_frame - f_idx
             if rem <= 8:
                 z = 1.0 + 0.06 * ((9 - rem) / 8.0)
                 cw, ch = int(width / z), int(height / z)
                 x0, y0 = (width - cw) // 2, (height - ch) // 2
                 comp = cv2.resize(comp[y0:y0 + ch, x0:x0 + cw], (width, height), interpolation=cv2.INTER_LINEAR)
-            comp = _alpha_composite_rgba_over_rgb(comp, ov_before)
+            return _alpha_composite_rgba_over_rgb(comp, ov_before)
+
+        after_f = f_idx - drop_frame
+        p_idx = (after_f // pose_hold_frames) % max(1, len(rigs_after))
+        if rigs_after:
+            comp = render_articulated_human_frame(
+                rigs_after[p_idx], width, height, t_sec, bpm=bpm, style="dance_soi_dong", cam_dx=cam_dx, cam_dy=cam_dy
+            )
         else:
-            after_f = f_idx - drop_frame
-            p_idx = (after_f // pose_hold_frames) % max(1, len(rigs_after))
-            if rigs_after:
-                comp = render_articulated_human_frame(
-                    rigs_after[p_idx], width, height, t_sec, bpm=bpm, style="dance_soi_dong", cam_dx=cam_dx, cam_dy=cam_dy
-                )
-            else:
-                comp = fallback_after.copy()
+            comp = fallback_after.copy()
 
-            # Beat-drop bass zoom punch + optical flash decay over first 7 frames!
-            if after_f < 7:
-                u_d = after_f / 7.0
-                z = 1.0 + 0.11 * ((1.0 - u_d) ** 2)
-                cw, ch = int(width / z), int(height / z)
-                x0, y0 = (width - cw) // 2, (height - ch) // 2
-                comp = cv2.resize(comp[y0:y0 + ch, x0:x0 + cw], (width, height), interpolation=cv2.INTER_LINEAR)
-                flash = int(195 * ((1.0 - u_d) ** 2.2))
-                if flash > 4:
-                    comp = np.clip(comp.astype(np.uint16) + flash, 0, 255).astype(np.uint8)
-            elif after_f % pose_hold_frames == 0:
-                # Crisp 1-frame beat-whip shutter snap between glam poses
-                M_w = np.float32([[1.0, 0.0, int(width * 0.011)], [0.0, 1.0, 0.0]])
-                comp = cv2.addWeighted(comp, 0.65, cv2.warpAffine(comp, M_w, (width, height), borderMode=cv2.BORDER_REPLICATE), 0.35, 0.0)
+        if after_f < 7:
+            u_d = after_f / 7.0
+            z = 1.0 + 0.11 * ((1.0 - u_d) ** 2)
+            cw, ch = int(width / z), int(height / z)
+            x0, y0 = (width - cw) // 2, (height - ch) // 2
+            comp = cv2.resize(comp[y0:y0 + ch, x0:x0 + cw], (width, height), interpolation=cv2.INTER_LINEAR)
+            flash = int(195 * ((1.0 - u_d) ** 2.2))
+            if flash > 4:
+                comp = np.clip(comp.astype(np.uint16) + flash, 0, 255).astype(np.uint8)
+        elif after_f % pose_hold_frames == 0:
+            M_w = np.float32([[1.0, 0.0, int(width * 0.011)], [0.0, 1.0, 0.0]])
+            comp = cv2.addWeighted(comp, 0.65, cv2.warpAffine(comp, M_w, (width, height), borderMode=cv2.BORDER_REPLICATE), 0.35, 0.0)
 
-            comp = _alpha_composite_rgba_over_rgb(comp, ov_after)
+        return _alpha_composite_rgba_over_rgb(comp, ov_after)
 
-        proc.stdin.write(comp.tobytes())
+    stream_frames_parallel(total_frames, _make_bd_frame, proc.stdin, workers=4)
 
     proc.stdin.close()
     err = proc.stderr.read().decode("utf-8", errors="replace") if proc.stderr else ""
@@ -436,7 +433,7 @@ def render_split_50_50_compare_video(
         "-s", f"{width}x{height}", "-r", str(fps), "-i", "-",
         "-c:v", enc, "-pix_fmt", "yuv420p", "-tag:v", "avc1",
     ]
-    cmd += ["-q:v", "74"] if enc == "h264_videotoolbox" else ["-preset", "veryfast", "-crf", "18"]
+    cmd += ["-realtime", "false", "-allow_sw", "1", "-q:v", "74"] if enc == "h264_videotoolbox" else ["-preset", "veryfast", "-crf", "18"]
     cmd.append(str(raw_vis))
 
     proc = subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
@@ -447,7 +444,7 @@ def render_split_50_50_compare_video(
     fb_r = np.asarray(_fit_cover(Image.open(right_pose_path), width, height), dtype=np.uint8)
     x_crop0 = (width - half_w) // 2
 
-    for f_idx in range(total_frames):
+    def _make_split_frame(f_idx: int) -> np.ndarray:
         t_sec = f_idx / float(fps)
         fr_l = render_articulated_human_frame(rig_l, width, height, t_sec, bpm=bpm, style="dance_uon_eo_mua_tay") if rig_l else fb_l
         fr_r = render_articulated_human_frame(rig_r, width, height, t_sec + 0.18, bpm=bpm, style="dance_soi_dong") if rig_r else fb_r
@@ -455,8 +452,9 @@ def render_split_50_50_compare_video(
         comp = np.empty((height, width, 3), dtype=np.uint8)
         comp[:, :half_w] = fr_l[:, x_crop0:x_crop0 + half_w]
         comp[:, half_w:] = fr_r[:, x_crop0:x_crop0 + (width - half_w)]
-        comp = _alpha_composite_rgba_over_rgb(comp, ov_arr)
-        proc.stdin.write(comp.tobytes())
+        return _alpha_composite_rgba_over_rgb(comp, ov_arr)
+
+    stream_frames_parallel(total_frames, _make_split_frame, proc.stdin, workers=4)
 
     proc.stdin.close()
     err = proc.stderr.read().decode("utf-8", errors="replace") if proc.stderr else ""

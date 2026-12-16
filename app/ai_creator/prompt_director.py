@@ -7,9 +7,10 @@ import warnings
 warnings.filterwarnings("ignore", category=SyntaxWarning)
 
 import httpx
-import translators as ts
 
 from .schemas import PromptDirectorRequest, PromptDirectorResponse, ScenePlan
+
+_EN_TR_CACHE: dict[str, str] = {}
 
 
 DIRECTOR_SYSTEM_PROMPT = """You are a master AI Film Director, Screenwriter, and Prompt Engineer specialized in Google Veo 3 and Tencent Muse (MuseV / MusePose / MuseTalk).
@@ -43,21 +44,33 @@ def _translate_to_en(text: str) -> str:
     clean = (text or "").strip()
     if not clean:
         return ""
+    cached = _EN_TR_CACHE.get(clean)
+    if cached:
+        return cached
     try:
         from deep_translator import GoogleTranslator
 
         g_out = GoogleTranslator(source="auto", target="en").translate(clean)
         if g_out and g_out.strip():
-            return g_out.strip()
+            res = g_out.strip()
+            _EN_TR_CACHE[clean] = res
+            return res
     except Exception:
         pass
-    for eng in ("bing", "alibaba"):
-        try:
-            out = ts.translate_text(clean, translator=eng, from_language="auto", to_language="en")
-            if out and out.strip():
-                return out.strip()
-        except Exception:
-            continue
+    try:
+        import translators as _ts
+
+        for eng in ("bing", "alibaba"):
+            try:
+                out = _ts.translate_text(clean, translator=eng, from_language="auto", to_language="en")
+                if out and out.strip():
+                    res = out.strip()
+                    _EN_TR_CACHE[clean] = res
+                    return res
+            except Exception:
+                continue
+    except Exception:
+        pass
     return clean
 
 
