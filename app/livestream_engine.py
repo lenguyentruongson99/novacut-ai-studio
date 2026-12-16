@@ -4,9 +4,12 @@ import asyncio
 import json
 from pathlib import Path
 import re
+import socket
+import ssl
 import subprocess
 import time
 from typing import Any, Literal, Optional
+import urllib.parse
 import uuid
 
 from pydantic import BaseModel, Field
@@ -19,10 +22,128 @@ from .storage_manager import save_to_output_folder
 LIVE_DIR = WORKSPACE_DIR / "livestreams"
 LIVE_DIR.mkdir(parents=True, exist_ok=True)
 LIVE_ACCOUNTS_FILE = WORKSPACE_DIR / "live_accounts.json"
+LIVE_COOKIES_FILE = WORKSPACE_DIR / "live_cookies.txt"
+
 MAC_UNICODE_FONT_DIR = Path("/System/Library/Fonts/Supplemental")
 MAC_UNICODE_FONT_FILE = MAC_UNICODE_FONT_DIR / "Arial Unicode.ttf"
+COCCOC_MAC_DIR = Path("~/Library/Application Support/CocCoc/Browser").expanduser()
+CHROME_MAC_DIR = Path("~/Library/Application Support/Google/Chrome").expanduser()
+SAFARI_MAC_COOKIES = Path("~/Library/Cookies").expanduser()
+BRAVE_MAC_DIR = Path("~/Library/Application Support/BraveSoftware/Brave-Browser").expanduser()
 
-CookieSourceType = Literal["none", "chrome", "safari", "brave", "edge", "firefox"]
+CookieSourceType = Literal[
+    "none",
+    "coccoc",
+    "cookies_file",
+    "chrome",
+    "safari",
+    "brave",
+    "edge",
+    "firefox",
+]
+
+DEFAULT_INGEST_URLS = {
+    "youtube": "rtmp://a.rtmp.youtube.com/live2",
+    "youtube_rtmps": "rtmps://a.rtmps.youtube.com:443/live2",
+    "facebook": "rtmps://live-api-s.facebook.com:443/rtmp",
+    "telegram": "rtmps://dc4-1.rtmp.t.me/s",
+    "tiktok": "",
+    "custom": "",
+}
+
+
+def get_live_cookies_status() -> dict[str, Any]:
+    has_file = LIVE_COOKIES_FILE.exists() and LIVE_COOKIES_FILE.stat().st_size > 24
+    size_kb = round(LIVE_COOKIES_FILE.stat().st_size / 1024.0, 1) if has_file else 0.0
+    browsers: list[str] = []
+    if COCCOC_MAC_DIR.exists():
+        browsers.append("coccoc")
+    if SAFARI_MAC_COOKIES.exists():
+        browsers.append("safari")
+    if CHROME_MAC_DIR.exists():
+        browsers.append("chrome")
+    if BRAVE_MAC_DIR.exists():
+        browsers.append("brave")
+    return {
+        "has_cookies_file": has_file,
+        "cookies_file_kb": size_kb,
+        "cookies_file_path": str(LIVE_COOKIES_FILE),
+        "detected_browsers": browsers,
+    }
+
+
+def save_live_cookies_text(raw_text: str) -> dict[str, Any]:
+    cleaned = (raw_text or "").strip()
+    if not cleaned:
+        if LIVE_COOKIES_FILE.exists():
+            LIVE_COOKIES_FILE.unlink(missing_ok=True)
+        return get_live_cookies_status()
+    if not cleaned.startswith("# Netscape HTTP Cookie File") and not cleaned.startswith("# HTTP Cookie File"):
+        cleaned = "# Netscape HTTP Cookie File\n" + cleaned
+    LIVE_COOKIES_FILE.write_text(cleaned + "\n", encoding="utf-8")
+    return get_live_cookies_status()
+
+
+def _apply_live_cookies_to_ydl(ydl_opts: dict[str, Any], cookies_browser: CookieSourceType) -> None:
+    if not cookies_browser or cookies_browser == "none":
+        return
+    has_file = LIVE_COOKIES_FILE.exists() and LIVE_COOKIES_FILE.stat().st_size > 24
+    if cookies_browser == "cookies_file":
+        if has_file:
+            ydl_opts["cookiefile"] = str(LIVE_COOKIES_FILE)
+        return
+    if cookies_browser == "coccoc":
+        if COCCOC_MAC_DIR.exists():
+            ydl_opts["cookiesfrombrowser"] = ("chrome", str(COCCOC_MAC_DIR))
+        elif has_file:
+            ydl_opts["cookiefile"] = str(LIVE_COOKIES_FILE)
+        return
+    if cookies_browser == "chrome" and not CHROME_MAC_DIR.exists() and COCCOC_MAC_DIR.exists():
+        ydl_opts["cookiesfrombrowser"] = ("chrome", str(COCCOC_MAC_DIR))
+        return
+    ydl_opts["cookiesfrombrowser"] = (cookies_browser,)
+
+
+def normalize_server_and_key(platform: str, server_url: str, stream_key: str) -> tuple[str, str]:
+    """
+    Normalizes common user copy-paste quirks across Facebook, YouTube, TikTok, and Telegram:
+    - Upgrades deprecated plain port-80 Facebook RTMP to encrypted port-443 RTMPS (`rtmps://live-api-s.facebook.com:443/rtmp`).
+    - Splits full combined RTMP/RTMPS URLs if pasted into either `stream_key` or `server_url`.
+    - Strips trailing slashes and invisible whitespace/newlines.
+    """
+    plat = (platform or "custom").strip().lower()
+    srv = re.sub(r"\s+", "", (server_url or "").strip()).rstrip("/")
+    key = re.sub(r"\s+", "", (stream_key or "").strip())
+
+    # If user pasted a full rtmp(s):// URL into stream_key
+    if key.startswith(("rtmp://", "rtmps://", "udp://", "tcp://")):
+        if not srv:
+            if "/rtmp/" in key:
+                base, tail = key.split("/rtmp/", 1)
+                srv, key = f"{base}/rtmp", tail
+            elif "/live2/" in key:
+                base, tail = key.split("/live2/", 1)
+                srv, key = f"{base}/live2", tail
+            else:
+                parts = key.rsplit("/", 1)
+                if len(parts) == 2 and parts[0].count("/") >= 2:
+                    srv, key = parts[0], parts[1]
+
+    if not srv and plat in ("youtube", "facebook", "telegram"):
+        srv = DEFAULT_INGEST_URLS[plat]
+
+    # Meta deprecated unencrypted port-80 RTMP; auto-upgrade to RTMPS 443
+    if plat == "facebook" or "live-api-s.facebook.com" in srv.lower() or "live-api.facebook.com" in srv.lower():
+        if srv.lower().startswith("rtmp://"):
+            srv = re.sub(r"^rtmp://", "rtmps://", srv, flags=re.IGNORECASE)
+            srv = srv.replace(":80/", ":443/")
+            if ":443" not in srv:
+                srv = srv.replace("facebook.com/", "facebook.com:443/")
+        if not srv:
+            srv = DEFAULT_INGEST_URLS["facebook"]
+
+    key = key.lstrip("/")
+    return srv, key
 
 
 class SavedLiveAccount(BaseModel):
@@ -48,13 +169,7 @@ def save_live_account(acc: SavedLiveAccount) -> list[SavedLiveAccount]:
     items = load_live_accounts()
     if not acc.account_id:
         acc.account_id = f"nick-{int(time.time() * 1000)}-{uuid.uuid4().hex[:4]}"
-    if not acc.server_url and acc.platform in ("youtube", "facebook", "telegram"):
-        if acc.platform == "youtube":
-            acc.server_url = "rtmp://a.rtmp.youtube.com/live2"
-        elif acc.platform == "facebook":
-            acc.server_url = "rtmps://live-api-s.facebook.com:443/rtmp"
-        else:
-            acc.server_url = "rtmps://dc4-1.rtmp.t.me/s"
+    acc.server_url, acc.stream_key = normalize_server_and_key(acc.platform, acc.server_url, acc.stream_key)
     replaced = False
     for idx, it in enumerate(items):
         if it.account_id == acc.account_id:
@@ -107,6 +222,13 @@ class LiveDestination(BaseModel):
     enabled: bool = True
 
 
+class TestLiveDestinationRequest(BaseModel):
+    nickname: str = ""
+    platform: Literal["youtube", "facebook", "tiktok", "telegram", "custom"] = "facebook"
+    server_url: str = ""
+    stream_key: str = ""
+
+
 class StartLiveRequest(BaseModel):
     title: str = "Phát Trực Tiếp 24/7"
     source_mode: Literal["playlist_files", "live_url_relay"] = "playlist_files"
@@ -121,7 +243,8 @@ class StartLiveRequest(BaseModel):
     destinations: list[LiveDestination]
     loop_forever: bool = True
     auto_reconnect: bool = True
-    resolution: Literal["1080p", "720p", "9:16_1080p", "9:16_720p"] = "720p"
+    resolution: Literal["auto_per_platform", "1080p", "720p", "9:16_1080p", "9:16_720p"] = "auto_per_platform"
+    encoder_mode: Literal["auto_hw", "x264_cpu"] = "auto_hw"
     aspect_fill_mode: Literal["blur_pad", "black_pad", "crop_center"] = "blur_pad"
     bitrate_kbps: int = Field(default=3200, ge=1000, le=9000)
     fps: int = Field(default=30, ge=24, le=60)
@@ -148,6 +271,9 @@ class LiveSessionStatus(BaseModel):
     uptime_seconds: int = 0
     video_count: int = 0
     active_platforms: list[str] = Field(default_factory=list)
+    destination_statuses: dict[str, str] = Field(default_factory=dict)
+    encoder_used: str = ""
+    aspect_summary: str = ""
     current_fps: str = ""
     current_bitrate: str = ""
     reconnect_count: int = 0
@@ -155,15 +281,6 @@ class LiveSessionStatus(BaseModel):
     recorded_mp4_path: Optional[str] = None
     recent_logs: list[str] = Field(default_factory=list)
     error: Optional[str] = None
-
-
-DEFAULT_INGEST_URLS = {
-    "youtube": "rtmp://a.rtmp.youtube.com/live2",
-    "facebook": "rtmps://live-api-s.facebook.com:443/rtmp",
-    "telegram": "rtmps://dc4-1.rtmp.t.me/s",
-    "tiktok": "",
-    "custom": "",
-}
 
 
 def _detect_live_platform_label(url: str) -> str:
@@ -189,10 +306,88 @@ def _detect_live_platform_label(url: str) -> str:
     return "Web Livestream"
 
 
+def _preresolve_short_live_url(url: str) -> str:
+    """Expands vt.tiktok.com, vm.tiktok.com, fb.watch, and facebook.com/share/... short links cleanly."""
+    low = url.lower()
+    if not any(k in low for k in ("vt.tiktok.com", "vm.tiktok.com", "fb.watch", "facebook.com/share/")):
+        return url
+    try:
+        from curl_cffi import requests as creq
+
+        resp = creq.get(
+            url,
+            impersonate="chrome",
+            headers={"Accept-Language": "vi-VN,vi;q=0.9,en-US;q=0.8"},
+            timeout=10,
+            allow_redirects=True,
+        )
+        if resp.url and str(resp.url).startswith("http"):
+            return str(resp.url)
+    except Exception:
+        pass
+    return url
+
+
+def _extract_tiktok_stream_from_json_obj(obj: Any) -> tuple[str, str, Optional[int]]:
+    """
+    Walks TikTok SIGI_STATE / __UNIVERSAL_DATA_FOR_REHYDRATION__ JSON to find:
+    (stream_url, streamer_name, room_status)
+    where room_status == 2 means LIVE and 4 means OFFLINE.
+    """
+    found_url = ""
+    streamer = ""
+    room_status: Optional[int] = None
+
+    def _walk(node: Any) -> None:
+        nonlocal found_url, streamer, room_status
+        if found_url and streamer:
+            return
+        if isinstance(node, dict):
+            if "liveRoom" in node and isinstance(node["liveRoom"], dict):
+                lr = node["liveRoom"]
+                if isinstance(lr.get("status"), int):
+                    room_status = lr["status"]
+                sd = ((lr.get("streamData") or {}).get("pull_data") or {}).get("stream_data")
+                if isinstance(sd, str) and sd.strip().startswith("{"):
+                    try:
+                        sd_obj = json.loads(sd)
+                        d_map = sd_obj.get("data") or {}
+                        for qk in ("origin", "uhd", "hd", "sd", "ld", "ao"):
+                            main_q = (d_map.get(qk) or {}).get("main") or {}
+                            cand = main_q.get("hls") or main_q.get("flv") or ""
+                            if cand:
+                                found_url = str(cand)
+                                break
+                    except Exception:
+                        pass
+                su = lr.get("streamUrl") or lr.get("stream_url") or {}
+                if not found_url and isinstance(su, dict):
+                    found_url = (
+                        su.get("hls_pull_url")
+                        or (su.get("flv_pull_url") or {}).get("FULL_HD1")
+                        or (su.get("flv_pull_url") or {}).get("HD1")
+                        or (su.get("flv_pull_url") or {}).get("SD1")
+                        or ""
+                    )
+            if not streamer and isinstance(node.get("user"), dict):
+                u = node["user"]
+                streamer = str(u.get("nickname") or u.get("uniqueId") or "")
+            for v in node.values():
+                if isinstance(v, (dict, list)):
+                    _walk(v)
+        elif isinstance(node, list):
+            for item in node[:30]:
+                if isinstance(item, (dict, list)):
+                    _walk(item)
+
+    _walk(obj)
+    return found_url, streamer, room_status
+
+
 def _scrape_tiktok_or_web_live_fallback(url: str) -> Optional[LiveSourceInfo]:
     """
-    Fallback resolver using curl_cffi Chrome TLS impersonation for TikTok Live rooms
-    and custom livestream web pages embedding .m3u8 / .flv URLs.
+    Fallback resolver using curl_cffi Chrome TLS impersonation for TikTok Live rooms (2026 SIGI/Rehydration + Webcast API),
+    public Facebook Live pages, and custom livestream web pages embedding .m3u8 / .flv URLs.
     """
     try:
         from curl_cffi import requests as creq
@@ -203,7 +398,10 @@ def _scrape_tiktok_or_web_live_fallback(url: str) -> Optional[LiveSourceInfo]:
         "Accept-Language": "vi-VN,vi;q=0.9,en-US;q=0.8,en;q=0.7",
         "Referer": url,
     }
-    resp = creq.get(url, impersonate="chrome", headers=headers, timeout=15, allow_redirects=True)
+    try:
+        resp = creq.get(url, impersonate="chrome", headers=headers, timeout=15, allow_redirects=True)
+    except Exception:
+        return None
     html = resp.text or ""
     final_url = str(resp.url or url)
     plat = _detect_live_platform_label(final_url)
@@ -211,41 +409,90 @@ def _scrape_tiktok_or_web_live_fallback(url: str) -> Optional[LiveSourceInfo]:
     title_m = re.search(r"<title[^>]*>([^<]+)</title>", html, re.IGNORECASE)
     page_title = title_m.group(1).strip() if title_m else f"Luồng {plat}"
 
-    # 1. TikTok Live Room ID -> Webcast API / Embedded flv_pull_url / hls_pull_url
+    # 1. TikTok Live Room (Rehydration JSON / SIGI_STATE / Webcast API / Direct pull_url)
     if "tiktok.com" in final_url.lower():
-        hls_m = re.search(r'"hls_pull_url"\s*:\s*"([^"]+)"', html)
-        flv_m = re.search(r'"(?:FULL_HD1|HD1|SD2|SD1)"\s*:\s*"(https?:[^"]+\.flv[^"]*)"', html)
         raw_stream = ""
-        if hls_m:
-            raw_stream = hls_m.group(1).encode("utf-8").decode("unicode_escape")
-        elif flv_m:
-            raw_stream = flv_m.group(1).encode("utf-8").decode("unicode_escape")
-        else:
-            room_m = re.search(r'"roomId"\s*:\s*"(\d+)"', html) or re.search(r"room_id=(\d+)", html)
-            if room_m:
-                rid = room_m.group(1)
-                api_u = f"https://webcast.tiktok.com/webcast/room/info/?aid=1988&room_id={rid}"
-                r_api = creq.get(api_u, impersonate="chrome", timeout=12).json()
-                surl = (r_api.get("data") or {}).get("stream_url") or {}
-                raw_stream = (
-                    surl.get("hls_pull_url")
-                    or (surl.get("flv_pull_url") or {}).get("FULL_HD1")
-                    or (surl.get("flv_pull_url") or {}).get("HD1")
-                    or (surl.get("flv_pull_url") or {}).get("SD1")
-                    or ""
-                )
+        streamer_name = ""
+        room_status: Optional[int] = None
+
+        for script_id in ("__UNIVERSAL_DATA_FOR_REHYDRATION__", "SIGI_STATE"):
+            sm = re.search(
+                rf'<script[^>]+id="{script_id}"[^>]*>(\{{.*?\}})</script>',
+                html,
+                re.DOTALL,
+            )
+            if sm:
+                try:
+                    j_obj = json.loads(sm.group(1))
+                    s_u, st_n, r_st = _extract_tiktok_stream_from_json_obj(j_obj)
+                    if s_u:
+                        raw_stream = s_u
+                    if st_n:
+                        streamer_name = st_n
+                    if r_st is not None:
+                        room_status = r_st
+                except Exception:
+                    pass
+
+        if not raw_stream:
+            hls_m = re.search(r'"hls_pull_url"\s*:\s*"([^"]+)"', html)
+            flv_m = re.search(r'"(?:FULL_HD1|HD1|SD2|SD1)"\s*:\s*"(https?:[^"]+\.flv[^"]*)"', html)
+            if hls_m:
+                raw_stream = hls_m.group(1).encode("utf-8").decode("unicode_escape")
+            elif flv_m:
+                raw_stream = flv_m.group(1).encode("utf-8").decode("unicode_escape")
+            else:
+                room_m = re.search(r'"roomId"\s*:\s*"(\d+)"', html) or re.search(r"room_id=(\d+)", html)
+                if room_m:
+                    rid = room_m.group(1)
+                    api_u = f"https://webcast.tiktok.com/webcast/room/info/?aid=1988&room_id={rid}"
+                    try:
+                        r_api = creq.get(api_u, impersonate="chrome", timeout=12).json()
+                        data_obj = r_api.get("data") or {}
+                        if isinstance(data_obj.get("status"), int):
+                            room_status = data_obj["status"]
+                        surl = data_obj.get("stream_url") or {}
+                        raw_stream = (
+                            surl.get("hls_pull_url")
+                            or (surl.get("flv_pull_url") or {}).get("FULL_HD1")
+                            or (surl.get("flv_pull_url") or {}).get("HD1")
+                            or (surl.get("flv_pull_url") or {}).get("SD1")
+                            or ""
+                        )
+                    except Exception:
+                        pass
+
         if raw_stream:
             return LiveSourceInfo(
                 url=url,
                 platform="TikTok Live",
                 title=page_title.replace(" | TikTok", ""),
+                streamer=streamer_name,
                 is_live=True,
                 video_stream_url=raw_stream,
                 http_headers={"User-Agent": "Mozilla/5.0", "Referer": "https://www.tiktok.com/"},
                 protocol="m3u8" if ".m3u8" in raw_stream else "flv",
             )
+        if room_status == 4:
+            raise ValueError("Kênh TikTok này hiện đã kết thúc phiên phát trực tiếp (Offline).")
 
-    # 2. Generic .m3u8 / .flv stream embedded in HTML
+    # 2. Public Facebook Live / Watch HTML fallback (`playable_url_quality_hd` / `.m3u8`)
+    if "facebook.com" in final_url.lower() or "fb.watch" in final_url.lower():
+        for fb_key in ("playable_url_quality_hd", "hd_src_no_ratelimit", "hd_src", "playable_url", "sd_src"):
+            fm = re.search(rf'"{fb_key}"\s*:\s*"(https?:[^"]+)"', html)
+            if fm:
+                fb_u = fm.group(1).replace("\\/", "/").encode("utf-8").decode("unicode_escape")
+                return LiveSourceInfo(
+                    url=url,
+                    platform="Facebook Live",
+                    title=page_title[:90],
+                    is_live=".m3u8" in fb_u.lower() or "live" in final_url.lower(),
+                    video_stream_url=fb_u,
+                    http_headers={"User-Agent": "Mozilla/5.0", "Referer": "https://www.facebook.com/"},
+                    protocol="m3u8" if ".m3u8" in fb_u.lower() else "https",
+                )
+
+    # 3. Generic .m3u8 / .flv stream embedded in HTML
     stream_m = re.search(r'(https?://[^\s"\'<>\\]+?\.(?:m3u8|flv)(?:\?[^\s"\'<>\\]*)?)', html)
     if stream_m:
         s_url = stream_m.group(1).replace("\\u0026", "&").replace("\\/", "/")
@@ -266,11 +513,13 @@ def probe_live_source(url: str, cookies_browser: CookieSourceType = "none", max_
     Resolves any ongoing livestream (or premiere/VOD) URL on YouTube, Facebook, TikTok,
     Bilibili, Twitch, Kick, Douyin, or direct HLS/FLV/RTMP into real playable stream URLs + headers.
     """
-    clean_url = (url or "").strip()
-    if not clean_url:
+    raw_input = (url or "").strip()
+    if not raw_input:
         raise ValueError("Vui lòng dán đường dẫn Livestream đang phát (Facebook, TikTok, YouTube, Web...).")
 
-    # Layer 1: Direct RTMP / HLS / FLV / UDP stream URL
+    clean_url = _preresolve_short_live_url(raw_input)
+
+    # Layer 1: Direct RTMP / HLS / FLV / UDP / SRT stream URL
     lower = clean_url.lower()
     if lower.startswith(("rtmp://", "rtmps://", "udp://", "srt://")) or re.search(r"\.(m3u8|flv)(\?|$)", lower):
         return LiveSourceInfo(
@@ -283,87 +532,92 @@ def probe_live_source(url: str, cookies_browser: CookieSourceType = "none", max_
             protocol="m3u8" if ".m3u8" in lower else "direct",
         )
 
-    # Layer 2: yt-dlp with Chrome TLS Impersonation + Optional Browser Cookies
-    ydl_opts: dict[str, Any] = {
-        "quiet": True,
-        "no_warnings": True,
-        "noplaylist": True,
-        "format": (
-            f"best[height<={max_height}][acodec!=none][vcodec!=none]/"
-            f"bestvideo[height<={max_height}]+bestaudio/"
-            f"best[height<={max_height}]/best"
-        ),
-    }
-    if cookies_browser and cookies_browser != "none":
-        ydl_opts["cookiesfrombrowser"] = (cookies_browser,)
-
-    # Enable Chrome TLS impersonation for TikTok / Facebook / Kick / Cloudflare sites (skip for YouTube which prefers native client)
-    if "youtube.com" not in lower and "youtu.be" not in lower:
-        try:
-            from yt_dlp.networking.impersonate import ImpersonateTarget
-
-            ydl_opts["impersonate"] = ImpersonateTarget.from_str("chrome")
-        except Exception:
-            pass
+    # Layer 2: yt-dlp with Chrome TLS Impersonation + Smart Cookie Fallback
+    cookie_attempts: list[CookieSourceType] = [cookies_browser]
+    if cookies_browser != "cookies_file" and LIVE_COOKIES_FILE.exists() and LIVE_COOKIES_FILE.stat().st_size > 24:
+        cookie_attempts.append("cookies_file")
+    if cookies_browser != "none":
+        cookie_attempts.append("none")
 
     last_err = ""
-    try:
-        with yt_dlp.YoutubeDL(ydl_opts) as ydl:
-            info = ydl.extract_info(clean_url, download=False)
-            if info and "entries" in info and info["entries"]:
-                info = info["entries"][0]
+    for c_mode in cookie_attempts:
+        ydl_opts: dict[str, Any] = {
+            "quiet": True,
+            "no_warnings": True,
+            "noplaylist": True,
+            "format": (
+                f"best[height<={max_height}][acodec!=none][vcodec!=none]/"
+                f"bestvideo[height<={max_height}]+bestaudio/"
+                f"best[height<={max_height}]/best"
+            ),
+        }
+        _apply_live_cookies_to_ydl(ydl_opts, c_mode)
 
-            if info:
-                rf = info.get("requested_formats") or []
-                v_url = ""
-                a_url = ""
-                hdrs: dict[str, str] = {}
-                proto = str(info.get("protocol") or "")
+        if "youtube.com" not in lower and "youtu.be" not in lower:
+            try:
+                from yt_dlp.networking.impersonate import ImpersonateTarget
 
-                if len(rf) >= 2:
-                    v_url = rf[0].get("url") or ""
-                    a_url = rf[1].get("url") or ""
-                    hdrs = dict(rf[0].get("http_headers") or info.get("http_headers") or {})
-                    proto = str(rf[0].get("protocol") or proto)
-                elif len(rf) == 1:
-                    v_url = rf[0].get("url") or ""
-                    hdrs = dict(rf[0].get("http_headers") or info.get("http_headers") or {})
-                    proto = str(rf[0].get("protocol") or proto)
-                elif info.get("url"):
-                    v_url = str(info["url"])
-                    hdrs = dict(info.get("http_headers") or {})
+                ydl_opts["impersonate"] = ImpersonateTarget.from_str("chrome")
+            except Exception:
+                pass
 
-                if not v_url:
-                    # Fallback scan in formats list
-                    fmts = [f for f in (info.get("formats") or []) if f.get("url") and f.get("vcodec") != "none"]
-                    if fmts:
-                        best_f = fmts[-1]
-                        v_url = best_f["url"]
-                        hdrs = dict(best_f.get("http_headers") or info.get("http_headers") or {})
-                        proto = str(best_f.get("protocol") or "")
+        try:
+            with yt_dlp.YoutubeDL(ydl_opts) as ydl:
+                info = ydl.extract_info(clean_url, download=False)
+                if info and "entries" in info and info["entries"]:
+                    info = info["entries"][0]
 
-                if v_url:
-                    h = info.get("height") or (rf[0].get("height") if rf else None)
-                    is_live_flag = bool(info.get("is_live") or info.get("live_status") in ("is_live", "is_upcoming"))
-                    has_aud = bool(a_url) or (info.get("acodec") not in (None, "none"))
-                    return LiveSourceInfo(
-                        url=clean_url,
-                        platform=_detect_live_platform_label(clean_url),
-                        title=str(info.get("title") or "Livestream Đang Phát"),
-                        streamer=str(info.get("uploader") or info.get("channel") or info.get("creator") or ""),
-                        is_live=is_live_flag,
-                        thumbnail=str(info.get("thumbnail") or ""),
-                        resolution_hint=f"{h}p" if h else "HD Live",
-                        has_audio=has_aud,
-                        video_stream_url=v_url,
-                        audio_stream_url=a_url,
-                        http_headers={str(k): str(v) for k, v in hdrs.items()},
-                        protocol=proto,
-                    )
-    except Exception as exc:
-        last_err = str(exc)
+                if info:
+                    rf = info.get("requested_formats") or []
+                    v_url = ""
+                    a_url = ""
+                    hdrs: dict[str, str] = {}
+                    proto = str(info.get("protocol") or "")
 
-    # Layer 2B: Open-Source Streamlink Engine (github.com/streamlink/streamlink)
+                    if len(rf) >= 2:
+                        v_url = rf[0].get("url") or ""
+                        a_url = rf[1].get("url") or ""
+                        hdrs = dict(rf[0].get("http_headers") or info.get("http_headers") or {})
+                        proto = str(rf[0].get("protocol") or proto)
+                    elif len(rf) == 1:
+                        v_url = rf[0].get("url") or ""
+                        hdrs = dict(rf[0].get("http_headers") or info.get("http_headers") or {})
+                        proto = str(rf[0].get("protocol") or proto)
+                    elif info.get("url"):
+                        v_url = str(info["url"])
+                        hdrs = dict(info.get("http_headers") or {})
+
+                    if not v_url:
+                        fmts = [f for f in (info.get("formats") or []) if f.get("url") and f.get("vcodec") != "none"]
+                        if fmts:
+                            best_f = fmts[-1]
+                            v_url = best_f["url"]
+                            hdrs = dict(best_f.get("http_headers") or info.get("http_headers") or {})
+                            proto = str(best_f.get("protocol") or "")
+
+                    if v_url:
+                        h = info.get("height") or (rf[0].get("height") if rf else None)
+                        is_live_flag = bool(info.get("is_live") or info.get("live_status") in ("is_live", "is_upcoming"))
+                        has_aud = bool(a_url) or (info.get("acodec") not in (None, "none"))
+                        return LiveSourceInfo(
+                            url=clean_url,
+                            platform=_detect_live_platform_label(clean_url),
+                            title=str(info.get("title") or "Livestream Đang Phát"),
+                            streamer=str(info.get("uploader") or info.get("channel") or info.get("creator") or ""),
+                            is_live=is_live_flag,
+                            thumbnail=str(info.get("thumbnail") or ""),
+                            resolution_hint=f"{h}p" if h else "HD Live",
+                            has_audio=has_aud,
+                            video_stream_url=v_url,
+                            audio_stream_url=a_url,
+                            http_headers={str(k): str(v) for k, v in hdrs.items()},
+                            protocol=proto,
+                        )
+        except Exception as exc:
+            last_err = str(exc)
+            continue
+
+    # Layer 2B: Open-Source Streamlink Engine
     try:
         import streamlink
 
@@ -394,34 +648,179 @@ def probe_live_source(url: str, cookies_browser: CookieSourceType = "none", max_
     except Exception:
         pass
 
-    # Layer 3: TikTok Live Webcast & Generic Web HTML Scraper Fallback
+    # Layer 3: TikTok Live 2026 Rehydration/Webcast & Facebook/Generic Web HTML Scraper Fallback
     scraped = _scrape_tiktok_or_web_live_fallback(clean_url)
     if scraped and scraped.video_stream_url:
         return scraped
 
     hint = ""
-    if any(k in lower for k in ("facebook.com", "fb.watch", "tiktok.com")) and cookies_browser == "none":
-        hint = " (Mẹo: Với Live Facebook cá nhân/nhóm hoặc TikTok giới hạn đăng nhập, hãy chọn mục 'Cookie Trình duyệt = Chrome / Safari' ngay bên cạnh rồi thử lại!)"
+    if any(k in lower for k in ("facebook.com", "fb.watch", "tiktok.com")):
+        hint = (
+            " (Mẹo: Với Live Facebook cá nhân/nhóm kín hoặc TikTok giới hạn đăng nhập, hãy chọn Cookie = '🧭 Safari' "
+            "hoặc nạp tệp '📄 cookies.txt' ngay bên dưới ô link rồi bấm Kiểm tra lại!)"
+        )
     raise ValueError(f"Không lấy được luồng Livestream từ link này: {last_err or 'Phiên live đã kết thúc hoặc bị khoá.'}{hint}")
 
 
 def resolve_rtmp_target(dest: LiveDestination) -> str:
     if dest.platform == "test_local":
         return "udp://127.0.0.1:19999?pkt_size=1316"
-    key = (dest.stream_key or "").strip()
+    srv, key = normalize_server_and_key(dest.platform, dest.server_url, dest.stream_key)
     if key.startswith(("rtmp://", "rtmps://", "udp://", "tcp://")):
         return key
-    base = (dest.server_url or DEFAULT_INGEST_URLS.get(dest.platform, "")).strip().rstrip("/")
-    key = key.lstrip("/")
-    if not base:
+    if not srv:
         raise ValueError(
-            f"Thiếu RTMP Server URL cho nick/nền tảng {dest.nickname or dest.platform} (TikTok cần dán cả Server URL + Stream Key)."
+            f"Thiếu RTMP Server URL cho nick/nền tảng {dest.nickname or dest.platform} "
+            "(TikTok Live cần dán đủ cả 2 ô: Server URL dạng rtmp://push-... và Stream Key)."
         )
     if not key:
-        if base.startswith(("rtmp://", "rtmps://", "udp://", "tcp://", "flv:")):
-            return base
+        if srv.startswith(("udp://", "tcp://", "srt://")):
+            return srv
+        if srv.startswith(("rtmp://", "rtmps://", "flv:")):
+            # Only allow bare RTMP URL if it visibly carries a path key beyond /rtmp or /live2
+            parsed = urllib.parse.urlparse(srv)
+            segs = [s for s in (parsed.path or "").split("/") if s]
+            if len(segs) >= 2:
+                return srv
         raise ValueError(f"Thiếu Mã Khoá Luồng (Stream Key) cho nick {dest.nickname or dest.platform}.")
-    return f"{base}/{key}"
+    return f"{srv}/{key}"
+
+
+def _platform_key_rejection_hint(platform: str) -> str:
+    if platform == "facebook":
+        return (
+            "Máy chủ Facebook Live (RTMPS 443) đã thông mạng nhưng từ chối Stream Key này. "
+            "Hãy mở Facebook Live Producer → chọn 'Phần mềm phát trực tiếp' → bật 'Khóa luồng cố định' và copy lại đúng mã FB-..."
+        )
+    if platform == "youtube":
+        return (
+            "Máy chủ YouTube Live đã thông mạng nhưng từ chối Stream Key này. "
+            "Hãy mở YouTube Studio → Phát trực tiếp (Go Live) để kích hoạt phòng phát và copy lại đúng Mã sự kiện trực tiếp."
+        )
+    if platform == "tiktok":
+        return (
+            "Máy chủ TikTok Live đã thông mạng nhưng từ chối Stream Key này. "
+            "Lưu ý: Mã RTMP của TikTok tự đổi mới mỗi lần mở phiên — hãy bấm Tạo lại mã trong TikTok Live Producer / Live Studio rồi dán lại cả Server URL + Stream Key."
+        )
+    return "Máy chủ RTMP đã thông mạng nhưng từ chối Mã Khoá Luồng (Stream Key không đúng hoặc phiên Live chưa mở)."
+
+
+def _check_tcp_tls_socket(rtmp_url: str, timeout_sec: float = 3.5) -> tuple[bool, str]:
+    parsed = urllib.parse.urlparse(rtmp_url)
+    scheme = (parsed.scheme or "").lower()
+    host = parsed.hostname or ""
+    if not host:
+        return False, "URL máy chủ RTMP không hợp lệ (thiếu tên miền máy chủ)."
+    port = parsed.port or (443 if scheme == "rtmps" else 1935)
+    try:
+        raw_sock = socket.create_connection((host, port), timeout=timeout_sec)
+        if scheme == "rtmps":
+            ctx = ssl.create_default_context()
+            with ctx.wrap_socket(raw_sock, server_hostname=host):
+                pass
+        else:
+            raw_sock.close()
+        return True, f"{host}:{port}"
+    except Exception as exc:
+        return False, f"Không kết nối được tới {host}:{port} ({exc})"
+
+
+def test_rtmp_destination(req: TestLiveDestinationRequest) -> dict[str, Any]:
+    """
+    2-stage pre-flight RTMP/RTMPS verifier for Facebook, YouTube, TikTok, Telegram & Custom RTMP:
+    1. Checks DNS + TCP/TLS socket reachability (auto-switching YouTube port 1935 -> RTMPS 443 if firewall blocks 1935!).
+    2. Pushes a 1.1s silent black H.264+AAC handshake probe via FFmpeg to verify whether the Stream Key is accepted live.
+    """
+    srv, key = normalize_server_and_key(req.platform, req.server_url, req.stream_key)
+    dest = LiveDestination(nickname=req.nickname or req.platform.upper(), platform=req.platform, server_url=srv, stream_key=key)
+    target_url = resolve_rtmp_target(dest)
+
+    tcp_ok, tcp_detail = _check_tcp_tls_socket(target_url, timeout_sec=3.5)
+    upgraded_yt_rtmps = False
+    if not tcp_ok and req.platform == "youtube" and target_url.startswith("rtmp://a.rtmp.youtube.com"):
+        alt_srv = DEFAULT_INGEST_URLS["youtube_rtmps"]
+        alt_url = f"{alt_srv}/{key}"
+        alt_ok, alt_detail = _check_tcp_tls_socket(alt_url, timeout_sec=3.5)
+        if alt_ok:
+            tcp_ok, tcp_detail = True, alt_detail
+            srv, target_url = alt_srv, alt_url
+            upgraded_yt_rtmps = True
+
+    if not tcp_ok:
+        return {
+            "ok": False,
+            "tcp_ok": False,
+            "stage": "network_unreachable",
+            "normalized_server_url": srv,
+            "message": f"❌ Lỗi mạng / Tường lửa: {tcp_detail}. Kiểm tra lại kết nối mạng hoặc địa chỉ RTMP Server URL.",
+        }
+
+    ffmpeg, _ = ensure_ffmpeg()
+    probe_cmd = [
+        ffmpeg,
+        "-y",
+        "-hide_banner",
+        "-loglevel",
+        "error",
+        "-f",
+        "lavfi",
+        "-i",
+        "color=c=black:s=640x360:r=15:d=1.1",
+        "-f",
+        "lavfi",
+        "-i",
+        "anullsrc=channel_layout=stereo:sample_rate=44100",
+        "-t",
+        "1.1",
+        "-c:v",
+        "libx264",
+        "-preset",
+        "ultrafast",
+        "-tune",
+        "zerolatency",
+        "-pix_fmt",
+        "yuv420p",
+        "-b:v",
+        "600k",
+        "-g",
+        "30",
+        "-c:a",
+        "aac",
+        "-b:a",
+        "96k",
+        "-f",
+        "flv",
+        target_url,
+    ]
+    try:
+        pr = subprocess.run(probe_cmd, capture_output=True, text=True, timeout=9)
+        if pr.returncode == 0:
+            extra = " (Đã tự chuyển sang cổng bảo mật RTMPS 443 vượt tường lửa)" if upgraded_yt_rtmps else ""
+            return {
+                "ok": True,
+                "tcp_ok": True,
+                "stage": "stream_accepted",
+                "normalized_server_url": srv,
+                "message": f"✅ Kết nối {tcp_detail} thông suốt & Mã Stream Key hợp lệ!{extra} Sẵn sàng bấm Phát Trực Tiếp ngay!",
+            }
+        err_tail = (pr.stderr or "").strip().splitlines()[-1] if (pr.stderr or "").strip() else "Rejected"
+        return {
+            "ok": False,
+            "tcp_ok": True,
+            "stage": "key_rejected",
+            "normalized_server_url": srv,
+            "raw_error": err_tail[:180],
+            "message": f"⚠️ { _platform_key_rejection_hint(req.platform) }",
+        }
+    except subprocess.TimeoutExpired:
+        # If FFmpeg stayed connected streaming for >9s without rejection, handshake succeeded!
+        return {
+            "ok": True,
+            "tcp_ok": True,
+            "stage": "stream_accepted",
+            "normalized_server_url": srv,
+            "message": f"✅ Máy chủ {tcp_detail} đã mở kết nối nhận luồng thành công!",
+        }
 
 
 class CreateFacebookLiveRequest(BaseModel):
@@ -462,11 +861,7 @@ async def create_facebook_page_live_video(req: CreateFacebookLiveRequest) -> dic
 
         full_rtmps = str(data["secure_stream_url"])
         live_id = str(data.get("id") or "")
-        if "/rtmp/" in full_rtmps:
-            srv, skey = full_rtmps.split("/rtmp/", 1)
-            srv = f"{srv}/rtmp"
-        else:
-            srv, skey = "rtmps://live-api-s.facebook.com:443/rtmp", full_rtmps
+        srv, skey = normalize_server_and_key("facebook", "", full_rtmps)
 
         saved_list = save_live_account(
             SavedLiveAccount(
@@ -493,6 +888,13 @@ def _target_size(res_code: str) -> tuple[int, int]:
     if res_code == "9:16_720p":
         return 720, 1280
     return 1280, 720
+
+
+def _is_portrait_destination(dest: LiveDestination) -> bool:
+    if dest.platform == "tiktok":
+        return True
+    nick_low = (dest.nickname or "").lower()
+    return any(tag in nick_low for tag in ("9:16", "dọc", "shorts", "reels", "tiktok"))
 
 
 def _escape_ass(t: str) -> str:
@@ -556,27 +958,92 @@ def _http_input_flags(stream_url: str, headers: dict[str, str], is_live: bool) -
     return args
 
 
-def _build_live_filter_complex(
-    req: StartLiveRequest,
+def _append_canvas_branch(
+    fc: list[str],
+    v_in: str,
+    tag: str,
     w: int,
     h: int,
+    req: StartLiveRequest,
+    logo_label: Optional[str],
+    ass_file: Optional[Path],
+    with_monitor: bool,
+) -> str:
+    """Appends framing (blur_pad / crop_center / black_pad) + color + logo + ASS + FPS normalization for one canvas."""
+    v_cur = v_in
+    if req.aspect_fill_mode == "crop_center":
+        fc.append(f"{v_cur}scale={w}:{h}:force_original_aspect_ratio=increase,crop={w}:{h}[vfrm_{tag}]")
+    elif req.aspect_fill_mode == "black_pad":
+        fc.append(f"{v_cur}scale={w}:{h}:force_original_aspect_ratio=decrease,pad={w}:{h}:(ow-iw)/2:(oh-ih)/2:black[vfrm_{tag}]")
+    else:
+        bg_w, bg_h = max(64, (w // 12) // 2 * 2), max(64, (h // 12) // 2 * 2)
+        fc.append(
+            f"{v_cur}split=2[va_{tag}][vb_{tag}];"
+            f"[va_{tag}]scale={bg_w}:{bg_h}:force_original_aspect_ratio=increase,crop={bg_w}:{bg_h},"
+            f"boxblur=4:2,scale={w}:{h}:flags=bilinear,eq=brightness=-0.08[vbg_{tag}];"
+            f"[vb_{tag}]scale={w}:{h}:force_original_aspect_ratio=decrease[vfg_{tag}];"
+            f"[vbg_{tag}][vfg_{tag}]overlay=(W-w)/2:(H-h)/2[vfrm_{tag}]"
+        )
+    v_cur = f"[vfrm_{tag}]"
+
+    color_map = {
+        "vivid": "eq=saturation=1.22:contrast=1.06:brightness=0.01",
+        "warm_film": "eq=saturation=1.10:contrast=1.04,colorbalance=rs=0.07:gs=0.02:bs=-0.06",
+        "cool_cinema": "eq=saturation=1.10:contrast=1.06,colorbalance=rs=-0.05:bs=0.08",
+        "bw_classic": "hue=s=0,eq=contrast=1.10",
+    }
+    if req.live_color_preset in color_map:
+        fc.append(f"{v_cur}{color_map[req.live_color_preset]}[vcol_{tag}]")
+        v_cur = f"[vcol_{tag}]"
+
+    if logo_label is not None:
+        lw = max(48, int(w * 0.16))
+        pos_expr = {
+            "top_left": "24:24",
+            "top_right": "W-w-24:24",
+            "bottom_left": "24:H-h-36",
+            "bottom_right": "W-w-24:H-h-36",
+        }.get(req.live_logo_pos, "W-w-24:24")
+        fc.append(
+            f"{logo_label}scale={lw}:-1,format=rgba[vlg_{tag}];"
+            f"{v_cur}[vlg_{tag}]overlay={pos_expr}:eof_action=repeat:format=auto[vwm_{tag}]"
+        )
+        v_cur = f"[vwm_{tag}]"
+
+    if ass_file is not None:
+        ass_expr = (
+            f"ass={ass_file.name}:fontsdir={MAC_UNICODE_FONT_DIR}"
+            if MAC_UNICODE_FONT_FILE.exists()
+            else f"ass={ass_file.name}"
+        )
+        fc.append(f"{v_cur}{ass_expr}[vass_{tag}]")
+        v_cur = f"[vass_{tag}]"
+
+    out_lbl = f"[vout_{tag}]"
+    if with_monitor:
+        fc.append(
+            f"{v_cur}fps={req.fps},format=yuv420p,split=2{out_lbl}[vmon];"
+            f"[vmon]fps=0.5,scale=480:-2[vjpg]"
+        )
+    else:
+        fc.append(f"{v_cur}fps={req.fps},format=yuv420p{out_lbl}")
+    return out_lbl
+
+
+def _build_live_filter_complex(
+    req: StartLiveRequest,
+    canvases: list[tuple[str, int, int, Optional[Path]]],
     has_separate_audio: bool,
     has_source_audio: bool,
     logo_input_idx: Optional[int],
-    ass_file: Optional[Path],
-) -> tuple[str, str, str]:
+) -> tuple[str, list[tuple[str, str, str]]]:
     """
-    Builds ultra-fast real-time filter_complex supporting:
-    - Blurred-background 9:16 <-> 16:9 reframe (or crop_center / black_pad)
-    - Source streamer watermark/ID blur (top_left, top_right, bottom_right, both_top)
-    - Anti-duplicate Mirror Flip & Color Grading
-    - Custom Brand Logo overlay + Unicode ASS Live Badge/Banner
-    - Live Monitor Preview Frame splitter ([vjpg] @ 0.5 fps)
+    Builds single-canvas OR dual-canvas (simultaneous 16:9 YT/FB + 9:16 TikTok!) filter_complex.
+    Returns (filter_complex_str, [(tag, v_label, a_label), ...]).
     """
     fc: list[str] = []
     v_cur = "[0:v:0]"
 
-    # 1. Optional Blur over original streamer's logo / TikTok ID BEFORE framing/mirroring
     blur_boxes: list[tuple[str, str, str, str, str, str]] = []
     if req.blur_source_logo in ("top_left", "both_top"):
         blur_boxes.append(("iw*0.02", "ih*0.02", "iw*0.28", "ih*0.12", "W*0.02", "H*0.02"))
@@ -593,78 +1060,167 @@ def _build_live_filter_complex(
         )
         v_cur = f"[vb_out{idx}]"
 
-    # 2. Mirror Flip (Anti-Duplicate)
     if req.mirror_flip:
         fc.append(f"{v_cur}hflip[vmir]")
         v_cur = "[vmir]"
 
-    # 3. Aspect Framing (Fast Broadcast Blur-Pad vs Crop-Center vs Black-Pad)
-    if req.aspect_fill_mode == "crop_center":
-        fc.append(f"{v_cur}scale={w}:{h}:force_original_aspect_ratio=increase,crop={w}:{h}[vfrm]")
-    elif req.aspect_fill_mode == "black_pad":
-        fc.append(f"{v_cur}scale={w}:{h}:force_original_aspect_ratio=decrease,pad={w}:{h}:(ow-iw)/2:(oh-ih)/2:black[vfrm]")
-    else:
-        # Ultra-fast downscale-blur-upscale background fill (<1% CPU at 30fps!)
-        bg_w, bg_h = max(64, (w // 12) // 2 * 2), max(64, (h // 12) // 2 * 2)
-        fc.append(
-            f"{v_cur}split=2[v_a][v_b];"
-            f"[v_a]scale={bg_w}:{bg_h}:force_original_aspect_ratio=increase,crop={bg_w}:{bg_h},"
-            f"boxblur=4:2,scale={w}:{h}:flags=bilinear,eq=brightness=-0.08[v_bg];"
-            f"[v_b]scale={w}:{h}:force_original_aspect_ratio=decrease[v_fg];"
-            f"[v_bg][v_fg]overlay=(W-w)/2:(H-h)/2[vfrm]"
-        )
-    v_cur = "[vfrm]"
-
-    # 4. Live Color Preset
-    color_map = {
-        "vivid": "eq=saturation=1.22:contrast=1.06:brightness=0.01",
-        "warm_film": "eq=saturation=1.10:contrast=1.04,colorbalance=rs=0.07:gs=0.02:bs=-0.06",
-        "cool_cinema": "eq=saturation=1.10:contrast=1.06,colorbalance=rs=-0.05:bs=0.08",
-        "bw_classic": "hue=s=0,eq=contrast=1.10",
-    }
-    if req.live_color_preset in color_map:
-        fc.append(f"{v_cur}{color_map[req.live_color_preset]}[vcol]")
-        v_cur = "[vcol]"
-
-    # 5. Optional Brand Logo Overlay
+    n_canv = len(canvases)
+    if n_canv > 1:
+        v_splits = "".join(f"[vpre_{c[0]}]" for c in canvases)
+        fc.append(f"{v_cur}split={n_canv}{v_splits}")
+    logo_labels: list[Optional[str]] = [None] * n_canv
     if logo_input_idx is not None:
-        lw = max(48, int(w * 0.16))
-        pos_expr = {
-            "top_left": "24:24",
-            "top_right": "W-w-24:24",
-            "bottom_left": "24:H-h-36",
-            "bottom_right": "W-w-24:H-h-36",
-        }.get(req.live_logo_pos, "W-w-24:24")
-        fc.append(
-            f"[{logo_input_idx}:v]scale={lw}:-1,format=rgba[vlg];"
-            f"{v_cur}[vlg]overlay={pos_expr}:eof_action=repeat:format=auto[vwm]"
-        )
-        v_cur = "[vwm]"
+        if n_canv == 1:
+            logo_labels = [f"[{logo_input_idx}:v]"]
+        else:
+            lg_splits = "".join(f"[lgsrc_{c[0]}]" for c in canvases)
+            fc.append(f"[{logo_input_idx}:v]split={n_canv}{lg_splits}")
+            logo_labels = [f"[lgsrc_{c[0]}]" for c in canvases]
 
-    # 6. Optional Live Badge & Bottom Banner via Unicode ASS
-    if ass_file is not None:
-        ass_expr = (
-            f"ass={ass_file.name}:fontsdir={MAC_UNICODE_FONT_DIR}"
-            if MAC_UNICODE_FONT_FILE.exists()
-            else f"ass={ass_file.name}"
-        )
-        fc.append(f"{v_cur}{ass_expr}[vass]")
-        v_cur = "[vass]"
-
-    # 7. Normalize FPS + Pixel Format & Split for Live Web Monitor Preview
-    fc.append(
-        f"{v_cur}fps={req.fps},format=yuv420p,split=2[vmain][vmon];"
-        f"[vmon]fps=0.5,scale=480:-2[vjpg]"
-    )
-
-    # 8. Audio Path (handles split audio stream, mute/silent source, or volume gain cleanly)
     a_src = "[1:a:0]" if has_separate_audio else "[0:a:0]"
     if not has_source_audio or req.audio_vol <= 0.001:
-        fc.append("anullsrc=channel_layout=stereo:sample_rate=44100[amain]")
+        fc.append("anullsrc=channel_layout=stereo:sample_rate=44100[abase]")
     else:
-        fc.append(f"{a_src}aresample=async=1:first_pts=0,volume={req.audio_vol:.2f}[amain]")
+        fc.append(f"{a_src}aresample=44100:async=1:first_pts=0,aformat=sample_fmts=fltp:channel_layouts=stereo,volume={req.audio_vol:.2f}[abase]")
 
-    return ";".join(fc), "[vmain]", "[amain]"
+    if n_canv == 1:
+        a_labels = ["[abase]"]
+    else:
+        a_splits = "".join(f"[aout_{c[0]}]" for c in canvases)
+        fc.append(f"[abase]asplit={n_canv}{a_splits}")
+        a_labels = [f"[aout_{c[0]}]" for c in canvases]
+
+    branch_maps: list[tuple[str, str, str]] = []
+    for idx, (tag, cw, ch, ass_f) in enumerate(canvases):
+        vin_branch = v_cur if n_canv == 1 else f"[vpre_{tag}]"
+        v_out = _append_canvas_branch(
+            fc,
+            vin_branch,
+            tag,
+            cw,
+            ch,
+            req,
+            logo_labels[idx],
+            ass_f,
+            with_monitor=(idx == 0),
+        )
+        branch_maps.append((tag, v_out, a_labels[idx]))
+
+    return ";".join(fc), branch_maps
+
+
+def _build_video_encoder_args(use_hw: bool, bitrate_kbps: int, gop: int) -> list[str]:
+    if use_hw:
+        return [
+            "-c:v",
+            "h264_videotoolbox",
+            "-realtime",
+            "true",
+            "-allow_sw",
+            "1",
+            "-profile:v",
+            "high",
+            "-pix_fmt",
+            "yuv420p",
+            "-b:v",
+            f"{bitrate_kbps}k",
+            "-maxrate",
+            f"{bitrate_kbps}k",
+            "-bufsize",
+            f"{bitrate_kbps * 2}k",
+            "-g",
+            str(gop),
+        ]
+    return [
+        "-c:v",
+        "libx264",
+        "-preset",
+        "veryfast",
+        "-tune",
+        "zerolatency",
+        "-profile:v",
+        "high",
+        "-pix_fmt",
+        "yuv420p",
+        "-b:v",
+        f"{bitrate_kbps}k",
+        "-maxrate",
+        f"{bitrate_kbps}k",
+        "-bufsize",
+        f"{bitrate_kbps * 2}k",
+        "-g",
+        str(gop),
+    ]
+
+
+def _prepare_seamless_playlist(valid_videos: list[Path], sdir: Path, ref_w: int, ref_h: int, fps: int) -> tuple[Path, bool]:
+    """
+    Ensures 24/7 `-f concat` playlist loops never crash or drop audio at clip boundaries when mixing
+    vertical (1080x1920) + horizontal (1920x1080), 30fps + 60fps, or silent + voiced videos.
+    If there's only 1 video, streams it directly for instant 0s startup; if multiple videos have
+    mismatched geometry/codecs or missing audio, normalizes them into uniform MPEG-TS `.ts` segments.
+    """
+    infos = [get_media_info(vp) for vp in valid_videos]
+    if len(valid_videos) == 1:
+        p0 = valid_videos[0]
+        esc = str(p0).replace("'", "'\\''")
+        pf = sdir / "playlist.txt"
+        pf.write_text(f"file '{esc}'\n", encoding="utf-8")
+        return pf, bool(infos[0].get("has_audio", True))
+
+    dims = {(int(inf.get("width") or 0), int(inf.get("height") or 0)) for inf in infos}
+    codecs = {str(inf.get("video_codec") or "h264") for inf in infos}
+    all_have_audio = all(bool(inf.get("has_audio", False)) for inf in infos)
+    needs_norm = len(dims) > 1 or len(codecs) > 1 or (not all_have_audio and any(bool(inf.get("has_audio", False)) for inf in infos))
+
+    if not needs_norm:
+        lines = []
+        for vp in valid_videos:
+            esc = str(vp).replace("'", "'\\''")
+            lines.append(f"file '{esc}'")
+        pf = sdir / "playlist.txt"
+        pf.write_text("\n".join(lines) + "\n", encoding="utf-8")
+        return pf, all_have_audio
+
+    ffmpeg, _ = ensure_ffmpeg()
+    use_hw = ffmpeg_has_encoder("h264_videotoolbox")
+    enc = (
+        ["-c:v", "h264_videotoolbox", "-realtime", "false", "-allow_sw", "1", "-b:v", "4500k", "-pix_fmt", "yuv420p"]
+        if use_hw
+        else ["-c:v", "libx264", "-preset", "veryfast", "-crf", "20", "-pix_fmt", "yuv420p"]
+    )
+    norm_paths: list[Path] = []
+    for idx, (vp, inf) in enumerate(zip(valid_videos, infos)):
+        ts_out = sdir / f"seg_norm_{idx:03d}.ts"
+        has_a = bool(inf.get("has_audio", False))
+        vf = f"scale={ref_w}:{ref_h}:force_original_aspect_ratio=decrease,pad={ref_w}:{ref_h}:(ow-iw)/2:(oh-ih)/2:black,setsar=1,fps={fps}"
+        if has_a:
+            cmd = [
+                ffmpeg, "-y", "-hide_banner", "-loglevel", "error",
+                "-i", str(vp),
+                "-vf", vf,
+                *enc, "-g", str(fps * 2),
+                "-c:a", "aac", "-b:a", "160k", "-ar", "44100", "-ac", "2",
+                "-f", "mpegts", str(ts_out),
+            ]
+        else:
+            cmd = [
+                ffmpeg, "-y", "-hide_banner", "-loglevel", "error",
+                "-i", str(vp),
+                "-f", "lavfi", "-i", "anullsrc=channel_layout=stereo:sample_rate=44100",
+                "-vf", vf,
+                "-map", "0:v:0", "-map", "1:a:0",
+                *enc, "-g", str(fps * 2),
+                "-c:a", "aac", "-b:a", "160k", "-ar", "44100", "-ac", "2",
+                "-shortest", "-f", "mpegts", str(ts_out),
+            ]
+        subprocess.run(cmd, check=True, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
+        norm_paths.append(ts_out)
+
+    lines = [f"file '{str(tp).replace(chr(39), chr(39) + chr(92) + chr(39) + chr(39))}'" for tp in norm_paths]
+    pf = sdir / "playlist.txt"
+    pf.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    return pf, True
 
 
 class LiveStreamManager:
@@ -689,20 +1245,54 @@ class LiveStreamManager:
     async def start_stream(self, req: StartLiveRequest) -> LiveSessionStatus:
         enabled_dests = [d for d in req.destinations if d.enabled]
         if not enabled_dests:
-            raise ValueError("Hãy tích chọn ít nhất 1 Nick phát trực tiếp (hoặc bấm nút Test Thử Luồng Live Trên Máy).")
+            raise ValueError("Hãy tích chọn ít nhất 1 Nick phát trực tiếp (hoặc bấm nút Test Bắt Sóng & Phát Thử Trên Máy).")
 
-        targets = [((d.nickname or d.platform), resolve_rtmp_target(d)) for d in enabled_dests]
+        resolved_entries: list[tuple[LiveDestination, str, str]] = []
+        for idx, d in enumerate(enabled_dests):
+            label = (d.nickname or d.platform.upper()).strip()
+            if any(x[1] == label for x in resolved_entries):
+                label = f"{label} #{idx + 1}"
+            rtmp_u = resolve_rtmp_target(d)
+            # Auto-upgrade YouTube to RTMPS 443 if port 1935 is blocked on current network
+            if d.platform == "youtube" and rtmp_u.startswith("rtmp://a.rtmp.youtube.com/live2/"):
+                ok1935, _ = await asyncio.to_thread(_check_tcp_tls_socket, rtmp_u, 2.0)
+                if not ok1935:
+                    _, key = normalize_server_and_key("youtube", d.server_url, d.stream_key)
+                    alt_u = f"{DEFAULT_INGEST_URLS['youtube_rtmps']}/{key}"
+                    ok443, _ = await asyncio.to_thread(_check_tcp_tls_socket, alt_u, 2.5)
+                    if ok443:
+                        rtmp_u = alt_u
+            resolved_entries.append((d, label, rtmp_u))
 
         stream_id = f"live-{int(time.time())}-{uuid.uuid4().hex[:4]}"
         sdir = LIVE_DIR / stream_id
         sdir.mkdir(parents=True, exist_ok=True)
+
+        # Determine canvas topology (single vs simultaneous 16:9 + 9:16 dual-aspect!)
+        if req.resolution == "auto_per_platform":
+            port_entries = [e for e in resolved_entries if _is_portrait_destination(e[0])]
+            land_entries = [e for e in resolved_entries if not _is_portrait_destination(e[0])]
+            if port_entries and land_entries:
+                aspect_summary = "Đa khung tự động: Ngang 16:9 (YT/FB) + Dọc 9:16 (TikTok)"
+                ref_w, ref_h = 1280, 720
+            elif port_entries:
+                w_p, h_p = (1080, 1920) if req.bitrate_kbps >= 3600 else (720, 1280)
+                aspect_summary = f"Dọc 9:16 ({w_p}×{h_p} • Chuẩn TikTok / Shorts)"
+                ref_w, ref_h = w_p, h_p
+            else:
+                w_l, h_l = (1920, 1080) if req.bitrate_kbps >= 4200 else (1280, 720)
+                aspect_summary = f"Ngang 16:9 ({w_l}×{h_l} • Chuẩn YouTube / FB)"
+                ref_w, ref_h = w_l, h_l
+        else:
+            ref_w, ref_h = _target_size(req.resolution)
+            aspect_summary = f"{ref_w}×{ref_h}"
 
         playlist_file: Optional[Path] = None
         initial_live_info: Optional[LiveSourceInfo] = None
         playlist_has_audio = True
 
         if req.source_mode == "live_url_relay":
-            max_h = 1080 if "1080" in req.resolution else 720
+            max_h = 1080 if max(ref_w, ref_h) >= 1920 else 720
             initial_live_info = await asyncio.to_thread(
                 probe_live_source, req.source_live_url, req.cookies_browser, max_h
             )
@@ -719,17 +1309,14 @@ class LiveStreamManager:
             if not valid_videos:
                 raise ValueError("Không tìm thấy tệp video hợp lệ nào để phát trực tiếp.")
 
-            first_info = await asyncio.to_thread(get_media_info, valid_videos[0])
-            playlist_has_audio = bool(first_info.get("has_audio", True))
-
-            concat_lines = []
-            for vp in valid_videos:
-                esc = str(vp).replace("'", "'\\''")
-                concat_lines.append(f"file '{esc}'")
-            playlist_file = sdir / "playlist.txt"
-            playlist_file.write_text("\n".join(concat_lines) + "\n", encoding="utf-8")
-            src_label = f"🎞️ Playlist {len(valid_videos)} video có sẵn"
+            playlist_file, playlist_has_audio = await asyncio.to_thread(
+                _prepare_seamless_playlist, valid_videos, sdir, ref_w, ref_h, req.fps
+            )
+            src_label = f"🎞️ Playlist {len(valid_videos)} video lặp 24/7"
             vid_count = len(valid_videos)
+
+        use_hw = req.encoder_mode == "auto_hw" and ffmpeg_has_encoder("h264_videotoolbox")
+        dest_statuses = {lbl: "⏳ Đang kết nối máy chủ..." for _, lbl, _ in resolved_entries}
 
         status = LiveSessionStatus(
             stream_id=stream_id,
@@ -739,15 +1326,31 @@ class LiveStreamManager:
             status="starting",
             started_at=time.time(),
             video_count=vid_count,
-            active_platforms=[p.upper() for p, _ in targets],
+            active_platforms=[lbl for _, lbl, _ in resolved_entries],
+            destination_statuses=dest_statuses,
+            encoder_used="Apple M1 VideoToolbox (Phần cứng)" if use_hw else "x264 (CPU)",
+            aspect_summary=aspect_summary,
             monitor_url=f"/api/live/{stream_id}/monitor.jpg",
-            recent_logs=[f"Khởi tạo {src_label} → Phát sang: {', '.join(p.upper() for p, _ in targets)}"],
+            recent_logs=[
+                f"Khởi tạo {src_label} ({aspect_summary}) → Phát sang: {', '.join(lbl for _, lbl, _ in resolved_entries)}"
+            ],
         )
         self.sessions[stream_id] = status
         self._procs[stream_id] = []
         self._stop_flags[stream_id] = False
 
-        asyncio.create_task(self._supervise(stream_id, sdir, playlist_file, playlist_has_audio, initial_live_info, targets, req))
+        asyncio.create_task(
+            self._supervise(
+                stream_id,
+                sdir,
+                playlist_file,
+                playlist_has_audio,
+                initial_live_info,
+                resolved_entries,
+                req,
+                use_hw,
+            )
+        )
         return status
 
     def stop_stream(self, stream_id: str) -> Optional[LiveSessionStatus]:
@@ -760,6 +1363,9 @@ class LiveStreamManager:
         s = self.sessions.get(stream_id)
         if s:
             s.status = "stopped"
+            for k in list(s.destination_statuses.keys()):
+                if "Lỗi" not in s.destination_statuses[k]:
+                    s.destination_statuses[k] = "⏹️ Đã dừng"
             s.recent_logs = (s.recent_logs + ["⏹️ Đã dừng phát trực tiếp theo yêu cầu người dùng."])[-12:]
         return s
 
@@ -770,14 +1376,13 @@ class LiveStreamManager:
         playlist_file: Optional[Path],
         playlist_has_audio: bool,
         initial_live_info: Optional[LiveSourceInfo],
-        targets: list[tuple[str, str]],
+        resolved_entries: list[tuple[LiveDestination, str, str]],
         req: StartLiveRequest,
+        initial_use_hw: bool,
     ) -> None:
         ffmpeg, _ = ensure_ffmpeg()
         session = self.sessions[stream_id]
-        w, h = _target_size(req.resolution)
         gop = req.fps * 2
-        ass_file = _write_live_overlay_ass(sdir / "live_overlay.ass", w, h, req.overlay_live_badge, req.bottom_banner_text)
         monitor_jpg = sdir / "monitor.jpg"
         rec_ts = sdir / "recorded_live.ts"
 
@@ -787,11 +1392,39 @@ class LiveStreamManager:
             if cand.exists():
                 logo_path = cand
 
-        use_hw = ffmpeg_has_encoder("h264_videotoolbox")
+        # Build canvas groups (1 group for uniform orientation, 2 groups for simultaneous 16:9 YT/FB + 9:16 TikTok!)
+        canvas_groups: list[tuple[str, int, int, Optional[Path], list[tuple[LiveDestination, str, str]]]] = []
+        if req.resolution == "auto_per_platform":
+            port_e = [e for e in resolved_entries if _is_portrait_destination(e[0])]
+            land_e = [e for e in resolved_entries if not _is_portrait_destination(e[0])]
+            if land_e and port_e:
+                ass_l = _write_live_overlay_ass(sdir / "live_land.ass", 1280, 720, req.overlay_live_badge, req.bottom_banner_text)
+                ass_p = _write_live_overlay_ass(sdir / "live_port.ass", 720, 1280, req.overlay_live_badge, req.bottom_banner_text)
+                canvas_groups.append(("land", 1280, 720, ass_l, land_e))
+                canvas_groups.append(("port", 720, 1280, ass_p, port_e))
+            elif port_e:
+                wp, hp = (1080, 1920) if req.bitrate_kbps >= 3600 else (720, 1280)
+                ass_p = _write_live_overlay_ass(sdir / "live_port.ass", wp, hp, req.overlay_live_badge, req.bottom_banner_text)
+                canvas_groups.append(("port", wp, hp, ass_p, port_e))
+            else:
+                wl, hl = (1920, 1080) if req.bitrate_kbps >= 4200 else (1280, 720)
+                ass_l = _write_live_overlay_ass(sdir / "live_land.ass", wl, hl, req.overlay_live_badge, req.bottom_banner_text)
+                canvas_groups.append(("land", wl, hl, ass_l, land_e))
+        else:
+            w_fix, h_fix = _target_size(req.resolution)
+            ass_f = _write_live_overlay_ass(sdir / "live_overlay.ass", w_fix, h_fix, req.overlay_live_badge, req.bottom_banner_text)
+            canvas_groups.append(("main", w_fix, h_fix, ass_f, resolved_entries))
+
+        use_hw = initial_use_hw
         cycle = 0
+        consecutive_fast_failures = 0
 
         while not self._stop_flags.get(stream_id, False):
             cycle += 1
+            cycle_start = time.time()
+            frames_flowing = False
+            failed_labels_this_cycle: set[str] = set()
+            last_error_line = ""
             try:
                 input_args: list[str] = []
                 next_idx = 0
@@ -799,11 +1432,10 @@ class LiveStreamManager:
                 has_src_audio = playlist_has_audio
 
                 if req.source_mode == "live_url_relay":
-                    # Refresh live manifest URL on reconnect cycles so rotated CDN tokens never break 24/7 relay!
                     if cycle == 1 and initial_live_info is not None:
                         linfo = initial_live_info
                     else:
-                        max_h = 1080 if "1080" in req.resolution else 720
+                        max_h = 1080 if any(max(cg[1], cg[2]) >= 1920 for cg in canvas_groups) else 720
                         linfo = await asyncio.to_thread(
                             probe_live_source, req.source_live_url, req.cookies_browser, max_h
                         )
@@ -833,37 +1465,39 @@ class LiveStreamManager:
                     input_args += ["-i", str(logo_path)]
                     next_idx += 1
 
-                fc_str, v_map, a_map = _build_live_filter_complex(
-                    req, w, h, has_sep_audio, has_src_audio, logo_idx, ass_file
+                canv_meta = [(cg[0], cg[1], cg[2], cg[3]) for cg in canvas_groups]
+                fc_str, branch_maps = _build_live_filter_complex(
+                    req, canv_meta, has_sep_audio, has_src_audio, logo_idx
                 )
 
-                # Build single-encode multi-destination FFmpeg tee string!
-                tee_branches: list[str] = []
-                for _, rtmp_url in targets:
-                    fmt = "mpegts" if rtmp_url.startswith("udp://") else "flv"
-                    # Escape special tee characters in URL if any (':' is preserved in rtmp:// when not inside options)
-                    esc_url = rtmp_url.replace("|", "\\|")
-                    tee_branches.append(f"[f={fmt}:onfail=ignore]{esc_url}")
+                v_enc_args = _build_video_encoder_args(use_hw, req.bitrate_kbps, gop)
+                total_rtmp_targets = len(resolved_entries)
 
-                if req.record_copy:
-                    tee_branches.append(f"[f=mpegts:onfail=ignore]{rec_ts}")
+                output_args: list[str] = []
+                for idx_g, ((tag, _, _, _, group_entries), (_, v_map, a_map)) in enumerate(zip(canvas_groups, branch_maps)):
+                    tee_branches: list[str] = []
+                    for _, _, rtmp_url in group_entries:
+                        fmt = "mpegts" if rtmp_url.startswith("udp://") else "flv"
+                        esc_url = rtmp_url.replace("|", "\\|")
+                        # Only set onfail=ignore when streaming to >1 destination so 1 bad key never silently looks "LIVE"!
+                        onfail_opt = ":onfail=ignore" if total_rtmp_targets > 1 else ""
+                        tee_branches.append(f"[f={fmt}{onfail_opt}]{esc_url}")
 
-                v_enc_args = [
-                    "-c:v",
-                    "libx264",
-                    "-preset",
-                    "veryfast",
-                    "-tune",
-                    "zerolatency",
-                    "-b:v",
-                    f"{req.bitrate_kbps}k",
-                    "-maxrate",
-                    f"{req.bitrate_kbps}k",
-                    "-bufsize",
-                    f"{req.bitrate_kbps * 2}k",
-                    "-g",
-                    str(gop),
-                ]
+                    if req.record_copy and idx_g == 0:
+                        tee_branches.append(f"[f=mpegts:onfail=ignore]{rec_ts}")
+
+                    output_args += [
+                        "-map", v_map,
+                        "-map", a_map,
+                        *v_enc_args,
+                        "-flags", "+global_header",
+                        "-c:a", "aac",
+                        "-b:a", "160k",
+                        "-ar", "44100",
+                        "-ac", "2",
+                        "-f", "tee",
+                        "|".join(tee_branches),
+                    ]
 
                 cmd = [
                     ffmpeg,
@@ -872,24 +1506,7 @@ class LiveStreamManager:
                     *input_args,
                     "-filter_complex",
                     fc_str,
-                    "-map",
-                    v_map,
-                    "-map",
-                    a_map,
-                    *v_enc_args,
-                    "-flags",
-                    "+global_header",
-                    "-c:a",
-                    "aac",
-                    "-b:a",
-                    "160k",
-                    "-ar",
-                    "44100",
-                    "-ac",
-                    "2",
-                    "-f",
-                    "tee",
-                    "|".join(tee_branches),
+                    *output_args,
                     "-map",
                     "[vjpg]",
                     "-update",
@@ -908,8 +1525,11 @@ class LiveStreamManager:
                 )
                 self._procs[stream_id] = [p]
                 session.status = "live"
+                for _, lbl, _ in resolved_entries:
+                    session.destination_statuses[lbl] = "⏳ Đang xác thực RTMP..."
 
                 def _read_telemetry() -> int:
+                    nonlocal frames_flowing, last_error_line
                     assert p.stderr is not None
                     for line in p.stderr:
                         if self._stop_flags.get(stream_id, False):
@@ -917,14 +1537,48 @@ class LiveStreamManager:
                         ln = line.strip()
                         if not ln:
                             continue
+
+                        # Detect per-destination tee slave failure so dead RTMP keys are caught immediately!
+                        if "Slave '" in ln and ("error" in ln.lower() or "failed" in ln.lower()):
+                            for d_obj, lbl, r_url in resolved_entries:
+                                host_part = urllib.parse.urlparse(r_url).hostname or r_url[:24]
+                                key_tail = (d_obj.stream_key or "")[-6:]
+                                if (key_tail and key_tail in ln) or (host_part and host_part in ln):
+                                    failed_labels_this_cycle.add(lbl)
+                                    session.destination_statuses[lbl] = "❌ Lỗi Stream Key / Mất kết nối"
+                            # If ALL live RTMP destinations failed (even if record_copy is still open!), abort zombie process!
+                            if len(failed_labels_this_cycle) >= len(resolved_entries):
+                                last_error_line = ln
+                                try:
+                                    p.terminate()
+                                except Exception:
+                                    pass
+                                break
+
                         if "fps=" in ln and "bitrate=" in ln:
                             fps_m = re.search(r"fps=\s*([0-9\.]+)", ln)
                             br_m = re.search(r"bitrate=\s*([^\s]+)", ln)
+                            frame_m = re.search(r"frame=\s*([0-9]+)", ln)
                             if fps_m:
                                 session.current_fps = f"{fps_m.group(1)} fps"
                             if br_m:
                                 session.current_bitrate = br_m.group(1)
-                        elif "Non-monotonous" not in ln and "Last message repeated" not in ln:
+                            if frame_m and int(frame_m.group(1)) >= 15:
+                                frames_flowing = True
+                                for _, lbl, _ in resolved_entries:
+                                    if lbl not in failed_labels_this_cycle:
+                                        session.destination_statuses[lbl] = "🟢 Đang phát ổn định"
+                        elif not any(
+                            skip_tok in ln
+                            for skip_tok in (
+                                "Non-monotonous",
+                                "Last message repeated",
+                                "Skip ('#EXT-X-",
+                                "] Opening 'http",
+                            )
+                        ):
+                            if any(w in ln.lower() for w in ("error", "failed", "refused", "rejected", "i/o error", "-9806")):
+                                last_error_line = ln
                             session.recent_logs = (session.recent_logs + [ln])[-12:]
                     return p.wait()
 
@@ -938,40 +1592,58 @@ class LiveStreamManager:
                     session.status = "stopped"
                     break
 
-                if req.source_mode == "playlist_files" and not req.loop_forever and ret_code == 0:
+                if req.source_mode == "playlist_files" and not req.loop_forever and ret_code == 0 and not failed_labels_this_cycle:
                     session.status = "stopped"
                     session.recent_logs = (session.recent_logs + ["✅ Đã phát hết danh sách video."])[-12:]
                     break
 
-                if req.auto_reconnect:
-                    session.reconnect_count += 1
-                    session.status = "reconnecting"
-                    session.recent_logs = (
-                        session.recent_logs
-                        + [f"⚠️ Luồng gián đoạn (mã {ret_code}), đang tự lấy lại sóng & nối lại lần #{session.reconnect_count} sau 3s..."]
-                    )[-12:]
-                    await asyncio.sleep(3.0)
+                cycle_alive = time.time() - cycle_start
+                # Hardware encoder fallback if VideoToolbox failed before pushing frames on exotic geometry
+                if not frames_flowing and use_hw and "videotoolbox" in last_error_line.lower():
+                    use_hw = False
+                    session.encoder_used = "x264 (CPU Fallback)"
+                    continue
+
+                if frames_flowing and cycle_alive >= 12.0:
+                    consecutive_fast_failures = 0
                 else:
+                    consecutive_fast_failures += 1
+
+                # Stop infinite 3-second reconnect loops when Stream Key is rejected immediately (<6s, 0 frames pushed)
+                if consecutive_fast_failures >= 3 or (not req.auto_reconnect):
                     session.status = "failed"
-                    session.error = f"Luồng phát kết thúc với mã {ret_code}. Kiểm tra lại link nguồn hoặc Stream Key."
+                    primary_plat = resolved_entries[0][0].platform
+                    for _, lbl, _ in resolved_entries:
+                        session.destination_statuses[lbl] = "❌ Máy chủ từ chối khoá luồng"
+                    hint_msg = _platform_key_rejection_hint(primary_plat)
+                    session.error = f"{hint_msg} (Chi tiết kỹ thuật: {last_error_line[-140:] or f'mã {ret_code}'})"
+                    session.recent_logs = (session.recent_logs + [f"❌ Dừng thử lại: {hint_msg}"])[-12:]
                     break
+
+                session.reconnect_count += 1
+                session.status = "reconnecting"
+                session.recent_logs = (
+                    session.recent_logs
+                    + [f"⚠️ Luồng gián đoạn (mã {ret_code}), đang tự lấy lại sóng & nối lại lần #{session.reconnect_count} sau 3s..."]
+                )[-12:]
+                await asyncio.sleep(3.0)
             except Exception as exc:
                 if self._stop_flags.get(stream_id, False):
                     session.status = "stopped"
                     break
-                if req.auto_reconnect and session.reconnect_count < 8:
+                consecutive_fast_failures += 1
+                if req.auto_reconnect and consecutive_fast_failures < 4 and session.reconnect_count < 8:
                     session.reconnect_count += 1
                     session.status = "reconnecting"
                     session.recent_logs = (
                         session.recent_logs + [f"⚠️ Đang thử nối lại nguồn Live ({exc})..."]
                     )[-12:]
-                    await asyncio.sleep(4.0)
+                    await asyncio.sleep(3.5)
                     continue
                 session.status = "failed"
                 session.error = str(exc)
                 break
 
-        # If record_copy was enabled and recorded_live.ts has data, convert/mux cleanly into Output_Files!
         if req.record_copy and rec_ts.exists() and rec_ts.stat().st_size > 32768:
             try:
                 mp4_tmp = sdir / "recorded_live.mp4"

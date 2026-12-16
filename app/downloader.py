@@ -95,8 +95,25 @@ def _headers_for_url(url: str) -> dict[str, str]:
 
 
 def _apply_browser_cookies(ydl_opts: dict, cookies_browser: CookieBrowserType) -> None:
-    if cookies_browser and cookies_browser != "none":
-        ydl_opts["cookiesfrombrowser"] = (cookies_browser,)
+    if not cookies_browser or cookies_browser == "none":
+        return
+    coccoc_dir = Path("~/Library/Application Support/CocCoc/Browser").expanduser()
+    chrome_dir = Path("~/Library/Application Support/Google/Chrome").expanduser()
+    cookie_txt = WORKSPACE_DIR / "live_cookies.txt"
+    if cookies_browser == "cookies_file":
+        if cookie_txt.exists() and cookie_txt.stat().st_size > 16:
+            ydl_opts["cookiefile"] = str(cookie_txt)
+        return
+    if cookies_browser == "coccoc":
+        if coccoc_dir.exists():
+            ydl_opts["cookiesfrombrowser"] = ("chrome", str(coccoc_dir))
+        elif cookie_txt.exists() and cookie_txt.stat().st_size > 16:
+            ydl_opts["cookiefile"] = str(cookie_txt)
+        return
+    if cookies_browser == "chrome" and not chrome_dir.exists() and coccoc_dir.exists():
+        ydl_opts["cookiesfrombrowser"] = ("chrome", str(coccoc_dir))
+        return
+    ydl_opts["cookiesfrombrowser"] = (cookies_browser,)
 
 
 def sniff_webpage_media(page_url: str) -> dict:

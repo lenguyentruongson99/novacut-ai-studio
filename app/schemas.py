@@ -231,7 +231,7 @@ class BatchUrlJobRequest(BaseModel):
 
 
 DownloadQualityType = Literal["best_4k", "1080p", "720p", "480p", "mp3_320", "wav_lossless"]
-CookieBrowserType = Literal["none", "chrome", "safari", "brave", "edge", "firefox"]
+CookieBrowserType = Literal["none", "coccoc", "cookies_file", "chrome", "safari", "brave", "edge", "firefox"]
 
 
 class ProbeUrlRequest(BaseModel):

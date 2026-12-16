@@ -54,6 +54,10 @@ class PublishJobRecord(BaseModel):
     pub_id: str
     video_path: str
     title: str
+    description: str = ""
+    hashtags: str = "#viral #shorts #trending"
+    youtube_privacy: Literal["public", "unlisted", "private"] = "public"
+    tiktok_privacy: Literal["PUBLIC_TO_EVERYONE", "MUTUAL_FOLLOW_FRIENDS", "SELF_ONLY"] = "PUBLIC_TO_EVERYONE"
     platforms: list[str]
     schedule_iso: str = ""
     status: Literal["scheduled", "uploading", "completed", "partial", "failed"]
@@ -176,8 +180,16 @@ async def upload_to_tiktok(video_file: Path, req: PublishPostRequest, acc: Socia
 
     file_size = video_file.stat().st_size
     caption = f"{req.title} {req.hashtags}".strip()[:2100]
+    # TikTok Content Posting API v2 requires chunk_size <= 64 MB (use 32 MB chunks for >64 MB files)
+    max_chunk = 32 * 1024 * 1024
+    if file_size <= 64 * 1024 * 1024:
+        chunk_size = file_size
+        total_chunks = 1
+    else:
+        chunk_size = max_chunk
+        total_chunks = max(1, (file_size + chunk_size - 1) // chunk_size)
 
-    async with httpx.AsyncClient(timeout=180.0) as client:
+    async with httpx.AsyncClient(timeout=300.0) as client:
         init_resp = await client.post(
             "https://open.tiktokapis.com/v2/post/publish/video/init/",
             headers={
@@ -195,8 +207,8 @@ async def upload_to_tiktok(video_file: Path, req: PublishPostRequest, acc: Socia
                 "source_info": {
                     "source": "FILE_UPLOAD",
                     "video_size": file_size,
-                    "chunk_size": file_size,
-                    "total_chunk_count": 1,
+                    "chunk_size": chunk_size,
+                    "total_chunk_count": total_chunks,
                 },
             },
         )
@@ -209,17 +221,26 @@ async def upload_to_tiktok(video_file: Path, req: PublishPostRequest, acc: Socia
         if not upload_url:
             raise RuntimeError(f"TikTok không trả về upload_url: {init_resp.text[:220]}")
 
-        put_resp = await client.put(
-            upload_url,
-            headers={
-                "Content-Type": "video/mp4",
-                "Content-Length": str(file_size),
-                "Content-Range": f"bytes 0-{file_size - 1}/{file_size}",
-            },
-            content=video_file.read_bytes(),
-        )
-        if put_resp.status_code not in (200, 201, 206):
-            raise RuntimeError(f"Lỗi tải video lên TikTok ({put_resp.status_code}): {put_resp.text[:220]}")
+        with video_file.open("rb") as vf:
+            for c_idx in range(total_chunks):
+                start_b = c_idx * chunk_size
+                # TikTok v2 spec: final chunk absorbs remaining tail bytes if any, or exact range
+                if c_idx == total_chunks - 1:
+                    chunk_bytes = vf.read()
+                else:
+                    chunk_bytes = vf.read(chunk_size)
+                end_b = start_b + len(chunk_bytes) - 1
+                put_resp = await client.put(
+                    upload_url,
+                    headers={
+                        "Content-Type": "video/mp4",
+                        "Content-Length": str(len(chunk_bytes)),
+                        "Content-Range": f"bytes {start_b}-{end_b}/{file_size}",
+                    },
+                    content=chunk_bytes,
+                )
+                if put_resp.status_code not in (200, 201, 206):
+                    raise RuntimeError(f"Lỗi tải video lên TikTok chunk {c_idx + 1}/{total_chunks} ({put_resp.status_code}): {put_resp.text[:220]}")
 
         return f"✅ Đã gửi xuất bản lên TikTok (Publish ID: {publish_id})"
 
@@ -295,6 +316,10 @@ class AutoPublisherManager:
                             req = PublishPostRequest(
                                 video_path=job.video_path,
                                 title=job.title,
+                                description=job.description,
+                                hashtags=job.hashtags,
+                                youtube_privacy=job.youtube_privacy,
+                                tiktok_privacy=job.tiktok_privacy,
                                 platforms=job.platforms,  # type: ignore[arg-type]
                             )
                             asyncio.create_task(self._execute_publish(job.pub_id, req))
@@ -322,6 +347,10 @@ class AutoPublisherManager:
             pub_id=pub_id,
             video_path=str(vpath),
             title=req.title,
+            description=req.description,
+            hashtags=req.hashtags,
+            youtube_privacy=req.youtube_privacy,
+            tiktok_privacy=req.tiktok_privacy,
             platforms=list(req.platforms),
             schedule_iso=req.schedule_iso.strip(),
             status="scheduled" if is_future else "uploading",

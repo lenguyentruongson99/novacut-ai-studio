@@ -78,12 +78,16 @@ from .livestream_engine import (
     ProbeLiveSourceRequest,
     SavedLiveAccount,
     StartLiveRequest,
+    TestLiveDestinationRequest,
     create_facebook_page_live_video,
     delete_live_account,
+    get_live_cookies_status,
     livestream_manager,
     load_live_accounts,
     probe_live_source,
     save_live_account,
+    save_live_cookies_text,
+    test_rtmp_destination,
 )
 from .media_utils import fast_copy_file
 from .pipeline import job_manager
@@ -189,8 +193,8 @@ from .yt_reup_studio import (
 )
 
 app = FastAPI(
-    title="NovaCut AI Studio — Tải 4K • Dịch Lồng Tiếng • Giọng TTS • Edit Logo/Làm Mờ • Phim AI Cử Động Tay Chân 60fps Turbo",
-    version="10.1.0",
+    title="NovaCut AI Studio — Tải 4K • Dịch Lồng Tiếng • Giọng TTS • Edit Logo/Làm Mờ • Phim AI 60fps • Live Đa Luồng FB/TikTok/YT",
+    version="10.2.0",
 )
 
 
@@ -253,7 +257,7 @@ async def _on_startup() -> None:
 @app.get("/api/config")
 async def get_config() -> dict:
     return {
-        "app_version": "10.1.0",
+        "app_version": "10.2.0",
         "output_root": str(get_output_root()),
         "voices": SUPPORTED_VOICES,
         "narration_voices": NARRATION_VOICES,
@@ -1997,6 +2001,31 @@ async def api_save_live_account(acc: SavedLiveAccount):
 @app.delete("/api/live/accounts/{account_id}")
 async def api_delete_live_account(account_id: str):
     return delete_live_account(account_id)
+
+
+@app.get("/api/live/cookies-status")
+async def api_live_cookies_status():
+    return get_live_cookies_status()
+
+
+@app.post("/api/live/upload-cookies")
+async def api_live_upload_cookies(
+    file: Optional[UploadFile] = File(default=None),
+    cookies_text: str = Form(default=""),
+):
+    raw_txt = cookies_text
+    if file is not None:
+        data = await file.read()
+        raw_txt = data.decode("utf-8", errors="ignore")
+    return await asyncio.to_thread(save_live_cookies_text, raw_txt)
+
+
+@app.post("/api/live/test-destination")
+async def api_test_live_destination(req: TestLiveDestinationRequest):
+    try:
+        return await asyncio.to_thread(test_rtmp_destination, req)
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
 
 
 @app.post("/api/live/probe-source")

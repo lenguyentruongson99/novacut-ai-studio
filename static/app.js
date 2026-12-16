@@ -7178,7 +7178,7 @@
     });
   });
 
-  const CLIENT_APP_VERSION = "10.1.0";
+  const CLIENT_APP_VERSION = "10.2.0";
   async function checkServerVersionUpgrade() {
     try {
       const r = await fetch("/api/config", { cache: "no-store" });
@@ -7576,10 +7576,16 @@
 
   function renderSavedLiveNicks() {
     if (!state.savedLiveNicks.length) {
-      savedLiveNicksList.innerHTML = `<p class="empty-text">Chưa lưu Nick nào. Hãy thêm các Nick YouTube / Facebook / TikTok ở khung dưới để tích chọn phát cùng lúc, hoặc bấm "🧪 Test Thử Luồng Live Trên Máy"!</p>`;
+      savedLiveNicksList.innerHTML = `<p class="empty-text">Chưa lưu Nick nào. Hãy thêm các Nick Facebook / TikTok / YouTube ở khung Kết nối nhanh phía trên để tích chọn phát cùng lúc, hoặc bấm "🧪 Test Bắt Sóng & Phát Thử Trên Máy"!</p>`;
       return;
     }
-    const platIcons = { youtube: "▶️ YouTube", facebook: "📘 Facebook", tiktok: "🎵 TikTok", custom: "🌐 RTMP" };
+    const platIcons = {
+      youtube: "▶️ YouTube",
+      facebook: "📘 Facebook",
+      tiktok: "🎵 TikTok",
+      telegram: "✈️ Telegram",
+      custom: "🌐 RTMP",
+    };
     savedLiveNicksList.innerHTML = "";
     state.savedLiveNicks.forEach((acc) => {
       const row = document.createElement("div");
@@ -7590,7 +7596,10 @@
           <input type="checkbox" class="nick-enable-chk" ${acc.enabled ? "checked" : ""} />
           <span><strong>${platIcons[acc.platform] || acc.platform}:</strong> <span class="nick-lbl"></span> <small style="color:#94a3b8;">(${tailKey})</small></span>
         </label>
-        <button type="button" class="btn-ghost-sm nick-del" style="color:#fda4af;">🗑️ Xoá</button>
+        <div style="display:flex;gap:5px;align-items:center;">
+          <button type="button" class="btn-ghost-sm nick-test" style="color:#7dd3fc;border-color:rgba(56,189,248,0.4);">🔌 Test Key</button>
+          <button type="button" class="btn-ghost-sm nick-del" style="color:#fda4af;">🗑️ Xoá</button>
+        </div>
       `;
       row.querySelector(".nick-lbl").textContent = acc.nickname;
       row.querySelector(".nick-enable-chk").addEventListener("change", async (ev) => {
@@ -7602,6 +7611,17 @@
         });
         renderSavedLiveNicks();
       });
+      row.querySelector(".nick-test").addEventListener("click", (ev) =>
+        runLiveKeyPreFlightTest(
+          {
+            nickname: acc.nickname,
+            platform: acc.platform,
+            server_url: acc.server_url,
+            stream_key: acc.stream_key,
+          },
+          ev.currentTarget
+        )
+      );
       row.querySelector(".nick-del").addEventListener("click", async () => {
         const r = await fetch(`/api/live/accounts/${encodeURIComponent(acc.account_id)}`, { method: "DELETE" });
         if (r.ok) {
@@ -7676,6 +7696,7 @@
       loop_forever: document.getElementById("liveLoopCheck").checked,
       auto_reconnect: document.getElementById("liveReconnectCheck").checked,
       resolution: document.getElementById("liveResSelect").value,
+      encoder_mode: document.getElementById("liveEncoderSelect")?.value || "auto_hw",
       aspect_fill_mode: document.getElementById("liveAspectFillSelect").value,
       bitrate_kbps: parseInt(document.getElementById("liveBitrateInput").value || "3200", 10),
       mirror_flip: document.getElementById("liveMirrorCheck").checked,
@@ -7753,6 +7774,103 @@
     }
   }
 
+  // 3-Platform Quick-Connect Tabs, Cookie File Uploader & Stream Key Pre-Flight Tester
+  document.querySelectorAll("[data-qplat]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const targetId = btn.dataset.qplat;
+      document.querySelectorAll("[data-qplat]").forEach((b) => b.classList.toggle("active", b === btn));
+      document.querySelectorAll(".qplat-pane").forEach((p) => p.classList.toggle("hidden", p.id !== targetId));
+    });
+  });
+
+  async function refreshLiveCookiesBadge() {
+    try {
+      const r = await fetch("/api/live/cookies-status");
+      if (!r.ok) return;
+      const st = await r.json();
+      const badge = document.getElementById("liveCookieFileBadge");
+      if (badge) {
+        if (st.has_cookies_file) {
+          badge.style.color = "#6ee7b7";
+          badge.textContent = `✅ Đã nạp cookies.txt (${st.cookies_file_kb} KB)`;
+        } else {
+          badge.style.color = "#94a3b8";
+          badge.textContent = `Chưa nạp tệp cookies.txt • Phát hiện trình duyệt: ${(st.detected_browsers || []).join(", ") || "Mac"}`;
+        }
+      }
+    } catch (_) {}
+  }
+  refreshLiveCookiesBadge();
+
+  const liveUploadCookieFileBtn = document.getElementById("liveUploadCookieFileBtn");
+  const liveCookieFileInput = document.getElementById("liveCookieFileInput");
+  if (liveUploadCookieFileBtn && liveCookieFileInput) {
+    liveUploadCookieFileBtn.addEventListener("click", () => liveCookieFileInput.click());
+    liveCookieFileInput.addEventListener("change", async (ev) => {
+      const f = ev.target.files?.[0];
+      if (!f) return;
+      const fd = new FormData();
+      fd.append("file", f);
+      try {
+        const r = await fetch("/api/live/upload-cookies", { method: "POST", body: fd });
+        const d = await r.json();
+        if (!r.ok) throw new Error(parseApiError(d));
+        document.getElementById("liveCookieSelect").value = "cookies_file";
+        const dlCk = document.getElementById("dlCookieSelect");
+        if (dlCk) dlCk.value = "cookies_file";
+        await refreshLiveCookiesBadge();
+        showAppToast(`✅ Đã nạp tệp ${f.name} (${d.cookies_file_kb} KB) để mở khoá Live FB / TikTok / YT!`);
+      } catch (err) {
+        showAppToast(err.message || "Không thể nạp tệp cookies.txt.", true);
+      } finally {
+        liveCookieFileInput.value = "";
+      }
+    });
+  }
+
+  async function runLiveKeyPreFlightTest(payload, btnEl = null) {
+    if (!payload.stream_key && !payload.server_url) {
+      return showAppToast("Hãy dán Mã Khoá Luồng (Stream Key) trước khi bấm Kiểm Tra!", true);
+    }
+    const orig = btnEl ? btnEl.textContent : "";
+    if (btnEl) {
+      btnEl.disabled = true;
+      btnEl.textContent = "⏳ Đang thử...";
+    }
+    const box = document.getElementById("quickKeyTestResultBox");
+    try {
+      const r = await fetch("/api/live/test-destination", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+      });
+      const d = await r.json();
+      if (!r.ok) throw new Error(parseApiError(d));
+      if (box) {
+        box.classList.remove("hidden");
+        box.style.background = d.ok ? "rgba(16,185,129,0.16)" : "rgba(245,158,11,0.16)";
+        box.style.border = d.ok ? "1px solid rgba(52,211,153,0.55)" : "1px solid rgba(251,191,36,0.55)";
+        box.style.color = d.ok ? "#6ee7b7" : "#fde68a";
+        box.textContent = d.message;
+      }
+      showAppToast(d.message, !d.ok);
+    } catch (err) {
+      if (box) {
+        box.classList.remove("hidden");
+        box.style.background = "rgba(239,68,68,0.16)";
+        box.style.border = "1px solid rgba(248,113,113,0.55)";
+        box.style.color = "#fca5a5";
+        box.textContent = `❌ ${err.message}`;
+      }
+      showAppToast(err.message || "Lỗi kiểm tra Stream Key.", true);
+    } finally {
+      if (btnEl) {
+        btnEl.disabled = false;
+        btnEl.textContent = orig;
+      }
+    }
+  }
+
   document.getElementById("openFbProducerExtBtn").addEventListener("click", () =>
     openExternalBrowserUrl("https://www.facebook.com/live/producer")
   );
@@ -7761,6 +7879,18 @@
   );
   document.getElementById("openTtProducerExtBtn").addEventListener("click", () =>
     openExternalBrowserUrl("https://livecenter.tiktok.com/producer")
+  );
+
+  document.getElementById("quickTestFbKeyBtn").addEventListener("click", (ev) =>
+    runLiveKeyPreFlightTest(
+      {
+        nickname: document.getElementById("quickFbNickName").value.trim() || "Kênh Facebook",
+        platform: "facebook",
+        server_url: "rtmps://live-api-s.facebook.com:443/rtmp",
+        stream_key: document.getElementById("quickFbStreamKeyInput").value.trim(),
+      },
+      ev.currentTarget
+    )
   );
 
   document.getElementById("quickSaveFbNickBtn").addEventListener("click", async () => {
@@ -7786,6 +7916,92 @@
     await loadSavedLiveNicks();
     showAppToast(`✓ Đã gắn "${nickname}"! Bây giờ bấm nút đỏ "🔴 Bắt Sóng & Phát Trực Tiếp" bên dưới là lên sóng!`);
   });
+
+  document.getElementById("quickTestTtKeyBtn").addEventListener("click", (ev) =>
+    runLiveKeyPreFlightTest(
+      {
+        nickname: document.getElementById("quickTtNickName").value.trim() || "Kênh TikTok",
+        platform: "tiktok",
+        server_url: document.getElementById("quickTtServerInput").value.trim(),
+        stream_key: document.getElementById("quickTtStreamKeyInput").value.trim(),
+      },
+      ev.currentTarget
+    )
+  );
+
+  document.getElementById("quickSaveTtNickBtn").addEventListener("click", async () => {
+    const srv = document.getElementById("quickTtServerInput").value.trim();
+    const skey = document.getElementById("quickTtStreamKeyInput").value.trim();
+    if (!srv && !skey) {
+      return showAppToast("Hãy dán cả TikTok Server URL (rtmp://push-...) và TikTok Stream Key!", true);
+    }
+    const nickname = document.getElementById("quickTtNickName").value.trim() || "Kênh TikTok Bán Hàng";
+    const r = await fetch("/api/live/accounts", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        nickname,
+        platform: "tiktok",
+        server_url: srv,
+        stream_key: skey,
+        enabled: true,
+      }),
+    });
+    const d = await r.json();
+    if (!r.ok) return showAppToast(parseApiError(d), true);
+    document.getElementById("quickTtStreamKeyInput").value = "";
+    await loadSavedLiveNicks();
+    showAppToast(`✓ Đã gắn "${nickname}" (Chuẩn Dọc 9:16 tự động)! Bấm nút đỏ Phát Trực Tiếp để lên sóng TikTok!`);
+  });
+
+  document.getElementById("quickTestYtKeyBtn").addEventListener("click", (ev) =>
+    runLiveKeyPreFlightTest(
+      {
+        nickname: document.getElementById("quickYtNickName").value.trim() || "Kênh YouTube",
+        platform: "youtube",
+        server_url: document.getElementById("quickYtServerSelect").value,
+        stream_key: document.getElementById("quickYtStreamKeyInput").value.trim(),
+      },
+      ev.currentTarget
+    )
+  );
+
+  document.getElementById("quickSaveYtNickBtn").addEventListener("click", async () => {
+    const skey = document.getElementById("quickYtStreamKeyInput").value.trim();
+    if (!skey) {
+      return showAppToast("Hãy dán Mã Sự Kiện Trực Tiếp (YouTube Stream Key) vào ô Bước 2!", true);
+    }
+    const nickname = document.getElementById("quickYtNickName").value.trim() || "Kênh YouTube 24/7";
+    const srv = document.getElementById("quickYtServerSelect").value;
+    const r = await fetch("/api/live/accounts", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        nickname,
+        platform: "youtube",
+        server_url: srv,
+        stream_key: skey,
+        enabled: true,
+      }),
+    });
+    const d = await r.json();
+    if (!r.ok) return showAppToast(parseApiError(d), true);
+    document.getElementById("quickYtStreamKeyInput").value = "";
+    await loadSavedLiveNicks();
+    showAppToast(`✓ Đã gắn "${nickname}"! Bấm nút đỏ Phát Trực Tiếp bên dưới để lên sóng YouTube!`);
+  });
+
+  document.getElementById("testNewNickBtn").addEventListener("click", (ev) =>
+    runLiveKeyPreFlightTest(
+      {
+        nickname: document.getElementById("newNickNameInput").value.trim() || "Nick Mới",
+        platform: document.getElementById("newNickPlatSelect").value,
+        server_url: document.getElementById("newNickServerInput").value.trim(),
+        stream_key: document.getElementById("newNickKeyInput").value.trim(),
+      },
+      ev.currentTarget
+    )
+  );
 
   document.getElementById("autoCreateFbLiveBtn").addEventListener("click", async (e) => {
     const btn = e.currentTarget;
@@ -7848,19 +8064,46 @@
     list.forEach((s) => {
       const div = document.createElement("div");
       div.className = "live-badge-card";
+      if (s.status === "failed") {
+        div.style.borderColor = "rgba(248,113,113,0.65)";
+        div.style.background = "rgba(127,29,29,0.28)";
+      } else if (s.status === "stopped") {
+        div.style.borderColor = "rgba(148,163,184,0.3)";
+        div.style.background = "rgba(15,23,42,0.55)";
+      }
       const isLive = s.status === "live" || s.status === "starting" || s.status === "reconnecting";
+      const headerBadge =
+        s.status === "live"
+          ? "🔴 ĐANG PHÁT LIVE"
+          : s.status === "reconnecting"
+          ? `🔄 ĐANG NỐI LẠI SÓNG (#${s.reconnect_count})`
+          : s.status === "starting"
+          ? "⏳ ĐANG KHỞI TẠO LUỒNG"
+          : s.status === "failed"
+          ? "❌ LỖI KẾT NỐI / STREAM KEY"
+          : "⏹️ ĐÃ DỪNG";
       const monHtml =
         isLive && s.monitor_url
           ? `<img src="${s.monitor_url}?t=${Date.now()}" alt="Live Monitor" onerror="this.style.display='none'" style="width:100%;max-height:220px;object-fit:contain;border-radius:8px;background:#000;margin-top:8px;border:1px solid rgba(255,255,255,0.12);" />`
           : "";
+      const destMap = s.destination_statuses || {};
+      const destPills = Object.entries(destMap)
+        .map(
+          ([k, v]) =>
+            `<span style="display:inline-block;padding:3px 8px;border-radius:999px;font-size:11.5px;background:rgba(15,23,42,0.75);border:1px solid rgba(255,255,255,0.14);color:#e2e8f0;"><strong>${escapeHtml(k)}:</strong> ${escapeHtml(v)}</span>`
+        )
+        .join(" ");
+      const techLine = [s.aspect_summary, s.encoder_used].filter(Boolean).join(" • ");
       div.innerHTML = `
         <div class="dl-card-top">
-          <strong>${isLive ? "🔴 ĐANG TIẾP SÓNG / PHÁT LIVE" : "⏹️ ĐÃ DỪNG"} → ${s.active_platforms.join(" + ")}</strong>
-          <span>⏱️ ${s.uptime_seconds}s • ${s.current_fps || ""} ${s.current_bitrate || ""}</span>
+          <strong>${headerBadge} → ${(s.active_platforms || []).map(escapeHtml).join(" + ")}</strong>
+          <span>⏱️ ${s.uptime_seconds}s • ${escapeHtml(s.current_fps || "")} ${escapeHtml(s.current_bitrate || "")}</span>
         </div>
-        <div class="small-note" style="color:#7dd3fc;margin-top:3px;">${s.source_label || s.title}</div>
+        <div class="small-note" style="color:#7dd3fc;margin-top:3px;">${escapeHtml(s.source_label || s.title)}${techLine ? ` — <span style="color:#a7f3d0;">${escapeHtml(techLine)}</span>` : ""}</div>
+        ${destPills ? `<div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:6px;">${destPills}</div>` : ""}
         ${monHtml}
-        <div class="small-note" style="margin-top:6px;color:#cbd5e1;">${(s.recent_logs || []).slice(-2).join(" | ") || s.error || ""}</div>
+        ${s.error ? `<div class="small-note" style="margin-top:6px;color:#fecaca;font-weight:600;">⚠️ ${escapeHtml(s.error)}</div>` : ""}
+        <div class="small-note" style="margin-top:5px;color:#cbd5e1;">${escapeHtml((s.recent_logs || []).slice(-2).join(" | "))}</div>
         <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px;">
           ${isLive ? `<button type="button" class="btn-ghost-sm stop-live-btn" style="color:#fca5a5;">⏹️ Dừng Phát Trực Tiếp</button>` : ""}
           ${s.recorded_mp4_path ? `<button type="button" class="btn-probe open-rec-btn" style="padding:4px 10px;font-size:12px;">📂 Mở Bản Ghi MP4 Đã Lưu</button>` : ""}

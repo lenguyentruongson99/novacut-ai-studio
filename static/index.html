@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>NovaCut AI Studio — Tải 4K • Dịch Đa Ngữ • Giọng Đọc TTS • Edit Logo & Làm Mờ • Tạo Phim AI</title>
-  <link rel="stylesheet" href="/style.css?v=10.1" />
+  <link rel="stylesheet" href="/style.css?v=10.2" />
 </head>
 <body>
   <div class="bg-glow bg-glow-pink"></div>
@@ -117,8 +117,10 @@
             <label class="field-label">🔑 Mở khoá VIP / 1080p60+ bằng Cookie Trình duyệt</label>
             <select id="dlCookieSelect">
               <option value="none" selected>⚡ Tự động Không cần Cookie</option>
-              <option value="chrome">🌐 Chrome</option>
+              <option value="coccoc">🟢 Cốc Cốc (Đã cài trên máy Mac này)</option>
+              <option value="cookies_file">📄 Tệp cookies.txt đã nạp</option>
               <option value="safari">🧭 Safari</option>
+              <option value="chrome">🌐 Chrome</option>
               <option value="brave">🦁 Brave</option>
               <option value="edge">💠 Edge</option>
               <option value="firefox">🦊 Firefox</option>
@@ -2993,12 +2995,19 @@
                 <label class="field-label">🔑 Mở khoá Live Facebook cá nhân/nhóm hoặc TikTok bằng Cookie trình duyệt</label>
                 <select id="liveCookieSelect">
                   <option value="none" selected>⚡ Tự động (Live công khai không cần Cookie)</option>
-                  <option value="chrome">🌐 Chrome (Khuyên dùng cho FB / TikTok)</option>
+                  <option value="coccoc">🟢 Cốc Cốc (Trình duyệt chính trên máy Mac này)</option>
+                  <option value="cookies_file">📄 Tệp cookies.txt đã nạp (Ổn định 100% • Không hỏi Keychain)</option>
                   <option value="safari">🧭 Safari</option>
+                  <option value="chrome">🌐 Chrome (Tự chuyển sang Cốc Cốc nếu không có Chrome)</option>
                   <option value="brave">🦁 Brave</option>
                   <option value="edge">💠 Edge</option>
                   <option value="firefox">🦊 Firefox</option>
                 </select>
+                <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin-top:6px;">
+                  <input type="file" id="liveCookieFileInput" accept=".txt" class="hidden" />
+                  <button type="button" class="btn-ghost-sm" id="liveUploadCookieFileBtn" style="font-size:11.5px;border-color:rgba(56,189,248,0.45);color:#bae6fd;">📄 Nạp tệp cookies.txt (FB / TikTok / YT)</button>
+                  <span id="liveCookieFileBadge" class="small-note" style="color:#94a3b8;font-size:11.5px;">Chưa nạp tệp cookies.txt</span>
+                </div>
               </div>
               <div class="form-group" style="display:flex;flex-direction:column;justify-content:flex-end;">
                 <label class="check-item"><input type="checkbox" id="liveRecordCopyCheck" /><span>💾 Vừa phát lên Nick mình vừa ghi lưu bản <code>.MP4</code> về Kho Tệp!</span></label>
@@ -3081,39 +3090,87 @@
             </div>
           </details>
 
-          <!-- BẢNG KẾT NỐI NHANH FACEBOOK LIVE 3 BƯỚC DỄ HIỂU (KHÔNG CẦN NHẬP MẬT KHẨU FB VÀO TOOL!) -->
+          <!-- TRUNG TÂM KẾT NỐI NHANH & KIỂM TRA STREAM KEY 3 NỀN TẢNG: FACEBOOK • TIKTOK • YOUTUBE -->
           <div class="subpanel" style="margin-bottom:12px;border-color:rgba(59,130,246,0.58);background:rgba(15,28,58,0.72);">
-            <h4 style="color:#93c5fd;">📘 Cách Phát Trực Tiếp Lên Nick Facebook / Fanpage Của Bạn (Không Cần Nhập Mật Khẩu — An Toàn 100%)</h4>
-            <div style="font-size:12.6px;color:#e2e8f0;line-height:1.55;margin-top:6px;">
-              💡 <strong>Cơ chế hoạt động (giống phần mềm OBS chuyên nghiệp):</strong> Bạn <strong>KHÔNG đăng nhập tài khoản FB vào tool</strong> (nhờ vậy 0% nguy cơ bị Facebook quét lạ hay khoá Checkpoint). Thay vào đó, mỗi nick/Fanpage Facebook đều có 1 <strong>Mã Khoá Luồng riêng (<code>Stream Key</code> dạng <code>FB-...</code>)</strong>:
-              <ol style="margin:6px 0 8px 18px;display:flex;flex-direction:column;gap:4px;">
-                <li>Bấm nút xanh bên dưới để mở trang <strong>Facebook Live Producer</strong> trên trình duyệt Chrome/Safari (nơi bạn đã đăng nhập sẵn Facebook).</li>
-                <li>Trên trang Facebook vừa mở: Chọn <strong>Phát trực tiếp (Go Live)</strong> → chọn nguồn <strong>Phần mềm phát trực tiếp (Streaming software)</strong> → bật <em>"Khoá luồng cố định (Persistent stream key)"</em> → bấm <strong>Sao chép (Copy)</strong> dòng <strong>Khoá luồng (<code>FB-...</code>)</strong>.</li>
-                <li>Dán mã <code>FB-...</code> vào ô nhanh ngay dưới đây → bấm <strong>💾 Gắn Nhanh Kênh FB Này</strong> → bấm nút đỏ <strong>🔴 Bắt Sóng & Phát Trực Tiếp</strong> ở dưới cùng.</li>
-                <li>Sau 3–5 giây, hình ảnh sóng Live sẽ hiện lên khung xem trước trên tab Facebook của bạn → bạn điền tiêu đề trên Facebook rồi bấm nút <strong>"Phát trực tiếp (Go Live)"</strong> là lên sóng công khai!</li>
-              </ol>
-            </div>
-            <div style="display:flex;gap:7px;flex-wrap:wrap;margin-top:6px;">
-              <button type="button" class="btn-probe" id="openFbProducerExtBtn" style="border-color:#60a5fa;color:#dbeafe;">
-                🌐 Bước 1: Mở Facebook Live Producer Trên Trình Duyệt Đã Đăng Nhập FB
-              </button>
-              <button type="button" class="btn-ghost-sm" id="openYtStudioExtBtn">▶️ Mở YouTube Live Studio</button>
-              <button type="button" class="btn-ghost-sm" id="openTtProducerExtBtn">🎵 Mở TikTok Live Center</button>
-            </div>
-            <div style="display:flex;gap:7px;flex-wrap:wrap;margin-top:8px;">
-              <input type="text" id="quickFbNickName" value="Kênh Facebook Của Tôi" style="max-width:185px;padding:7px 10px;font-size:12.5px;" />
-              <input type="password" id="quickFbStreamKeyInput" placeholder="Bước 2: Dán Mã Khoá Luồng Facebook (FB-...) vừa Copy vào đây..." style="flex:1;min-width:220px;padding:7px 10px;font-size:12.5px;" />
-              <button type="button" class="btn-save-dl" id="quickSaveFbNickBtn">💾 Bước 3: Lưu & Chọn Kênh FB Này</button>
+            <h4 style="color:#93c5fd;">🔌 Kết Nối Nhanh &amp; Kiểm Tra Khoá Luồng (Facebook • TikTok • YouTube — Không Cần Nhập Mật Khẩu, An Toàn 100%)</h4>
+            <div class="input-tabs" style="margin:8px 0 10px 0;">
+              <button type="button" class="tab-btn active" data-qplat="q-fb">📘 1. Facebook Live / Fanpage</button>
+              <button type="button" class="tab-btn" data-qplat="q-tt">🎵 2. TikTok Live (Dọc 9:16)</button>
+              <button type="button" class="tab-btn" data-qplat="q-yt">▶️ 3. YouTube Live / Shorts</button>
             </div>
 
-            <details style="margin-top:8px;font-size:12.3px;color:#cbd5e1;">
-              <summary style="cursor:pointer;color:#7dd3fc;font-weight:600;">⚡ Nâng cao (Dành cho Fanpage có Page Access Token): Tự tạo phòng Live công khai 1 chạm không cần bấm Go Live trên Web</summary>
-              <div class="grid-2-gap" style="margin-top:8px;">
-                <input type="text" id="autoFbLivePageId" placeholder="Facebook Page ID (hoặc lấy từ cấu hình bên phải)" />
-                <input type="password" id="autoFbLiveToken" placeholder="Page Access Token (quyền publish_video)" />
+            <!-- TAB 1: FACEBOOK LIVE -->
+            <div id="q-fb" class="qplat-pane">
+              <div style="font-size:12.5px;color:#e2e8f0;line-height:1.52;">
+                💡 <strong>Chuẩn bảo mật RTMPS 443 mới nhất của Meta:</strong> Bấm Bước 1 mở <strong>Facebook Live Producer</strong> trên trình duyệt đã đăng nhập FB → chọn <strong>Phần mềm phát trực tiếp (Streaming software)</strong> → bật <em>"Khoá luồng cố định"</em> → Copy dòng <strong>Khoá luồng (<code>FB-...</code>)</strong> dán vào dưới:
               </div>
-              <button type="button" class="btn-probe" id="autoCreateFbLiveBtn" style="margin-top:7px;width:100%;">⚡ Tự Tạo Phòng Live Công Khai Trên Fanpage & Nạp Sẵn Khoá Luồng</button>
-            </details>
+              <div style="display:flex;gap:7px;flex-wrap:wrap;margin-top:7px;">
+                <button type="button" class="btn-probe" id="openFbProducerExtBtn" style="border-color:#60a5fa;color:#dbeafe;">
+                  🌐 Bước 1: Mở Facebook Live Producer Trên Trình Duyệt Đã Đăng Nhập
+                </button>
+              </div>
+              <div style="display:flex;gap:7px;flex-wrap:wrap;margin-top:8px;">
+                <input type="text" id="quickFbNickName" value="Kênh Facebook Của Tôi" style="max-width:175px;padding:7px 10px;font-size:12.5px;" />
+                <input type="password" id="quickFbStreamKeyInput" placeholder="Bước 2: Dán Mã Khoá Luồng Facebook (FB-...) vừa Copy..." style="flex:1;min-width:205px;padding:7px 10px;font-size:12.5px;" />
+                <button type="button" class="btn-probe" id="quickTestFbKeyBtn" style="padding:7px 10px;font-size:12px;">🔌 Kiểm Tra Key</button>
+                <button type="button" class="btn-save-dl" id="quickSaveFbNickBtn">💾 Bước 3: Lưu &amp; Chọn Kênh FB</button>
+              </div>
+              <details style="margin-top:8px;font-size:12.3px;color:#cbd5e1;">
+                <summary style="cursor:pointer;color:#7dd3fc;font-weight:600;">⚡ Nâng cao (Dành cho Fanpage có Page Access Token): Tự tạo phòng Live công khai 1 chạm không cần bấm Go Live trên Web</summary>
+                <div class="grid-2-gap" style="margin-top:8px;">
+                  <input type="text" id="autoFbLivePageId" placeholder="Facebook Page ID (hoặc lấy từ cấu hình bên phải)" />
+                  <input type="password" id="autoFbLiveToken" placeholder="Page Access Token (quyền publish_video)" />
+                </div>
+                <button type="button" class="btn-probe" id="autoCreateFbLiveBtn" style="margin-top:7px;width:100%;">⚡ Tự Tạo Phòng Live Công Khai Trên Fanpage &amp; Nạp Sẵn Khoá Luồng</button>
+              </details>
+            </div>
+
+            <!-- TAB 2: TIKTOK LIVE -->
+            <div id="q-tt" class="qplat-pane hidden">
+              <div style="font-size:12.5px;color:#e2e8f0;line-height:1.52;">
+                💡 <strong>Chuẩn Dọc 9:16 tự động cho TikTok Live:</strong> Mở <strong>TikTok Live Producer</strong> (hoặc mục <em>Cast to PC / RTMP</em>) → Copy đủ <strong>2 dòng: URL Máy chủ (<code>rtmp://push-...</code>)</strong> và <strong>Khoá luồng (<code>stream-...</code>)</strong> dán vào dưới. <em>(Lưu ý: Mã RTMP TikTok đổi mới mỗi lần mở phiên!)</em>
+              </div>
+              <div style="display:flex;gap:7px;flex-wrap:wrap;margin-top:7px;">
+                <button type="button" class="btn-probe" id="openTtProducerExtBtn" style="border-color:#f472b6;color:#fbcfe8;">
+                  🎵 Bước 1: Mở TikTok Live Center / Producer Trên Trình Duyệt
+                </button>
+              </div>
+              <div class="grid-2-gap" style="margin-top:8px;">
+                <input type="text" id="quickTtNickName" value="Kênh TikTok Bán Hàng" style="padding:7px 10px;font-size:12.5px;" />
+                <input type="text" id="quickTtServerInput" placeholder="Bước 2A: Dán TikTok Server URL (rtmp://push-...)" style="padding:7px 10px;font-size:12.5px;" />
+              </div>
+              <div style="display:flex;gap:7px;flex-wrap:wrap;margin-top:7px;">
+                <input type="password" id="quickTtStreamKeyInput" placeholder="Bước 2B: Dán TikTok Stream Key (stream-...)..." style="flex:1;min-width:210px;padding:7px 10px;font-size:12.5px;" />
+                <button type="button" class="btn-probe" id="quickTestTtKeyBtn" style="padding:7px 10px;font-size:12px;">🔌 Kiểm Tra Key</button>
+                <button type="button" class="btn-save-dl" id="quickSaveTtNickBtn">💾 Bước 3: Lưu &amp; Chọn TikTok</button>
+              </div>
+            </div>
+
+            <!-- TAB 3: YOUTUBE LIVE -->
+            <div id="q-yt" class="qplat-pane hidden">
+              <div style="font-size:12.5px;color:#e2e8f0;line-height:1.52;">
+                💡 <strong>YouTube Live 24/7 (tự vượt tường lửa cổng 443 nếu mạng chặn cổng 1935):</strong> Mở <strong>YouTube Studio → Phát trực tiếp (Go Live)</strong> → Copy <strong>Mã sự kiện trực tiếp (Stream Key)</strong> dán vào dưới:
+              </div>
+              <div style="display:flex;gap:7px;flex-wrap:wrap;margin-top:7px;">
+                <button type="button" class="btn-probe" id="openYtStudioExtBtn" style="border-color:#f87171;color:#fecaca;">
+                  ▶️ Bước 1: Mở YouTube Live Studio Trên Trình Duyệt
+                </button>
+              </div>
+              <div class="grid-2-gap" style="margin-top:8px;">
+                <input type="text" id="quickYtNickName" value="Kênh YouTube 24/7" style="padding:7px 10px;font-size:12.5px;" />
+                <select id="quickYtServerSelect" style="padding:7px 10px;font-size:12.5px;">
+                  <option value="rtmp://a.rtmp.youtube.com/live2" selected>⚡ Chuẩn RTMP Tốc độ cao (a.rtmp.youtube.com)</option>
+                  <option value="rtmps://a.rtmps.youtube.com:443/live2">🔒 Chuẩn RTMPS Cổng 443 (Vượt tường lửa mạng)</option>
+                </select>
+              </div>
+              <div style="display:flex;gap:7px;flex-wrap:wrap;margin-top:7px;">
+                <input type="password" id="quickYtStreamKeyInput" placeholder="Bước 2: Dán Mã Sự Kiện Trực Tiếp YouTube (xxxx-xxxx-xxxx-xxxx)..." style="flex:1;min-width:210px;padding:7px 10px;font-size:12.5px;" />
+                <button type="button" class="btn-probe" id="quickTestYtKeyBtn" style="padding:7px 10px;font-size:12px;">🔌 Kiểm Tra Key</button>
+                <button type="button" class="btn-save-dl" id="quickSaveYtNickBtn">💾 Bước 3: Lưu &amp; Chọn YouTube</button>
+              </div>
+            </div>
+
+            <div id="quickKeyTestResultBox" class="hidden" style="margin-top:9px;padding:8px 11px;border-radius:9px;font-size:12.4px;font-weight:600;line-height:1.45;"></div>
           </div>
 
           <!-- HƯỚNG DẪN CHI TIẾT CÁCH LẤY MÃ PHÁT TRỰC TIẾP TRÊN CÁC NICK CỦA MÌNH -->
@@ -3154,7 +3211,10 @@
                 <input type="text" id="newNickServerInput" placeholder="RTMP Server URL (Bỏ trống với YT/FB)" />
                 <input type="password" id="newNickKeyInput" placeholder="Dán Mã Khoá Luồng (Stream Key) của bạn..." />
               </div>
-              <button type="button" class="btn-probe" id="addLiveNickBtn" style="margin-top:8px;width:100%;">💾 Lưu Thêm Nick Này Vào Danh Sách</button>
+              <div style="display:flex;gap:7px;margin-top:8px;flex-wrap:wrap;">
+                <button type="button" class="btn-ghost-sm" id="testNewNickBtn" style="border-color:#38bdf8;color:#7dd3fc;">🔌 Kiểm Tra Kết Nối Key</button>
+                <button type="button" class="btn-probe" id="addLiveNickBtn" style="flex:1;">💾 Lưu Thêm Nick Này Vào Danh Sách</button>
+              </div>
             </div>
           </div>
 
@@ -3172,9 +3232,10 @@
             <div class="form-group">
               <label class="field-label">Chuẩn Khung Hình Đẩy Lên Nick Của Bạn</label>
               <select id="liveResSelect">
+                <option value="auto_per_platform" selected>⚡ Tự Động Theo Nền Tảng (YT/FB Ngang 16:9 + TikTok Dọc 9:16 Cùng Lúc!)</option>
                 <option value="1080p">🖥️ Ngang 1080p Full HD (YouTube / FB)</option>
-                <option value="720p" selected>⚡ Ngang 720p HD Ổn định 24/7</option>
-                <option value="9:16_1080p">📱 Dọc 1080×1920 (TikTok / YouTube Shorts Live)</option>
+                <option value="720p">⚡ Ngang 720p HD Ổn định 24/7</option>
+                <option value="9:16_1080p">📱 Dọc 1080×1920 (TikTok / YouTube Shorts / FB Reels Live)</option>
                 <option value="9:16_720p">📱 Dọc 720×1280 Nhẹ mượt</option>
               </select>
             </div>
@@ -3190,8 +3251,12 @@
               </div>
             </div>
           </div>
-          <div style="display:flex;gap:14px;margin-top:10px;flex-wrap:wrap;">
-            <label class="check-item"><input type="checkbox" id="liveReconnectCheck" checked /><span>🛡️ Tự động làm mới sóng & nối lại 24/7 nếu mạng chập chờn</span></label>
+          <div style="display:flex;gap:14px;margin-top:10px;flex-wrap:wrap;align-items:center;justify-content:space-between;">
+            <label class="check-item"><input type="checkbox" id="liveReconnectCheck" checked /><span>🛡️ Tự động làm mới sóng &amp; nối lại 24/7 nếu mạng chập chờn</span></label>
+            <select id="liveEncoderSelect" style="width:auto;min-width:235px;padding:6px 10px;font-size:12px;">
+              <option value="auto_hw" selected>🚀 Mã hoá Phần cứng Chip M1 VideoToolbox (Nhẹ CPU)</option>
+              <option value="x264_cpu">⚙️ Mã hoá Phần mềm x264 (Dự phòng)</option>
+            </select>
           </div>
           <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:12px;">
             <button type="button" class="btn-primary" id="startLiveBtn" style="flex:2;margin-top:0;background:linear-gradient(135deg,#ef4444,#db2777);">🔴 Bắt Sóng & Phát Trực Tiếp Lên Các Nick Của Mình Ngay</button>
@@ -3506,6 +3571,6 @@
     </div>
   </div>
 
-  <script src="/app.js?v=10.1"></script>
+  <script src="/app.js?v=10.2"></script>
 </body>
 </html>
