@@ -288,8 +288,16 @@ async def create_seamless_story_movie(
 
         has_hf = bool(_resolve_hf_token(None))
         # Build domain-aware local 100% real-human asset bank for zero-wait 30-120 scene hyper-cut runs!
-        cook_bank = sorted((BASE_DIR / "static" / "realistic_cooking").rglob("*.jpg")) + sorted((BASE_DIR / "static" / "realistic_hypercut").glob("hc_cook_*.jpg"))
-        fash_bank = sorted((BASE_DIR / "static" / "realistic_hypercut").glob("hc_fashion_*.jpg")) + sorted((BASE_DIR / "static" / "realistic_models").glob("*.jpg"))
+        cook_bank = (
+            sorted((BASE_DIR / "static" / "realistic_hypercut").glob("seq_cook_*.jpg"))
+            + sorted((BASE_DIR / "static" / "realistic_hypercut").glob("hc_cook_*.jpg"))
+            + sorted((BASE_DIR / "static" / "realistic_cooking").rglob("*.jpg"))
+        )
+        fash_bank = (
+            sorted((BASE_DIR / "static" / "realistic_hypercut").glob("seq_dance_*.jpg"))
+            + sorted((BASE_DIR / "static" / "realistic_hypercut").glob("hc_fashion_*.jpg"))
+            + sorted((BASE_DIR / "static" / "realistic_models").glob("*.jpg"))
+        )
         life_bank = sorted((BASE_DIR / "static" / "realistic_hypercut").glob("*.jpg")) + fash_bank + cook_bank
 
         if progress_cb:
@@ -392,6 +400,14 @@ async def create_seamless_story_movie(
                 framings = ["wide_24mm", "action_macro_50mm", "face_reaction_85mm", "medium_35mm", "overhead_showcase"]
                 p_low = sc.veo3_prompt.lower()
                 has_st = any(w in p_low for w in ("steaming", "sizzling", "soup", "rice", "coffee", "skillet"))
+                if any(w in p_low for w in ("wave", "goodbye", "vẫy")):
+                    sc_style = "cook_wave_rec"
+                elif any(w in p_low for w in ("chop", "slice", "cutting", "knife", "pack", "lid")):
+                    sc_style = "cook_chop_pack"
+                elif any(w in p_low for w in ("kitchen", "cook", "rice", "soup", "skillet", "bento", "lunch", "wok")):
+                    sc_style = "cook_stir_scoop"
+                else:
+                    sc_style = "dance_uon_eo_mua_tay"
                 norm_clip = proj_dir / f"norm_scene_{idx + 1:03d}.mp4"
                 await asyncio.to_thread(
                     render_lifelike_60fps_human_shot,
@@ -406,6 +422,8 @@ async def create_seamless_story_movie(
                     idx > 0,
                     None,
                     base_seed + idx * 13,
+                    sc_style,
+                    122.0,
                 )
                 if frame_img.exists():
                     preview_imgs.append(frame_img.name)

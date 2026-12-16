@@ -13,7 +13,7 @@ from PIL import Image, ImageDraw, ImageEnhance
 import soundfile as sf
 import yt_dlp
 
-from .config import BUILTIN_BEATS, DANCE_STYLES, DANCER_PRESETS, ensure_ffmpeg
+from .config import BASE_DIR, BUILTIN_BEATS, DANCE_STYLES, DANCER_PRESETS, ensure_ffmpeg
 from .motion_engine import NO_MOTION_WARNING, animate_real_human_clip
 from .prompt_director import _translate_to_en
 from .schemas import DanceGenerateRequest
@@ -525,8 +525,79 @@ def render_beat_choreography_video(
     camera_cut_mode: str = "multicam_mv",
     stage_particles: str = "sparkles",
     progress_cb: Optional[Callable[[int, str], None]] = None,
+    target_fps: int = 60,
+    dance_style_id: str = "uon_eo_mua_tay",
+    shop_tag_text: str = "",
+    shop_safe_audio: bool = True,
 ) -> float:
     ffmpeg, _ = ensure_ffmpeg()
+    fps_int = 60 if int(target_fps) >= 50 else 30
+    kin_style = (
+        "dance_soi_dong"
+        if any(k in (dance_style_id or "").lower() for k in ("soi_dong", "mua_may", "shuffle", "energetic", "disco"))
+        else "dance_uon_eo_mua_tay"
+    )
+
+    if camera_cut_mode == "locked_tiktok_static":
+        from .limb_kinematics import render_multipose_optical_flow_clip
+
+        beat_data = analyze_music_beats(music_wav, fps=24)
+        bpm = float(beat_data["bpm"])
+        total_dur = max(3.5, float(beat_data["duration"]))
+        raw_video = out_mp4.with_name("dance_visual_only.mp4")
+        active_poses = [pose_image_paths[0]] if single_photo_only else list(pose_image_paths)
+        if progress_cb:
+            progress_cb(
+                66,
+                f"💃 Đang dựng cử động xương khớp 17 khớp MoveNet ({len(active_poses)} tư thế • {fps_int}fps • {bpm} BPM)...",
+            )
+        render_multipose_optical_flow_clip(
+            pose_paths=active_poses,
+            out_mp4=raw_video,
+            duration=total_dur,
+            width=width,
+            height=height,
+            fps=fps_int,
+            bpm=bpm,
+            style=kin_style,
+            has_steam=False,
+            rec_overlay_rgba=None,
+        )
+        overlay_png = _make_shop_tag_overlay_png(width, height, shop_tag_text, out_mp4.parent / "shop_tag_ov.png")
+        a_filter = (
+            "asetrate=44100*1.018,aresample=44100,atempo=0.9823,alimiter=limit=0.96"
+            if shop_safe_audio
+            else "aresample=44100"
+        )
+        enc = "h264_videotoolbox" if ffmpeg_has_videotoolbox() else "libx264"
+        enc_args = (
+            ["-c:v", enc, "-q:v", "74", "-pix_fmt", "yuv420p", "-tag:v", "avc1"]
+            if enc == "h264_videotoolbox"
+            else ["-c:v", "libx264", "-preset", "veryfast", "-crf", "18", "-pix_fmt", "yuv420p", "-tag:v", "avc1"]
+        )
+        if overlay_png and overlay_png.exists():
+            subprocess.run(
+                [
+                    ffmpeg, "-y", "-i", str(raw_video), "-t", f"{total_dur:.3f}", "-i", str(music_wav), "-i", str(overlay_png),
+                    "-filter_complex", f"[0:v][2:v]overlay=0:0,fps={fps_int},format=yuv420p[vout];[1:a]{a_filter}[aout]",
+                    "-map", "[vout]", "-map", "[aout]", *enc_args,
+                    "-c:a", "aac", "-b:a", "192k", "-shortest", "-movflags", "+faststart", str(out_mp4),
+                ],
+                stdout=subprocess.PIPE, stderr=subprocess.PIPE, check=True,
+            )
+        else:
+            subprocess.run(
+                [
+                    ffmpeg, "-y", "-i", str(raw_video), "-t", f"{total_dur:.3f}", "-i", str(music_wav),
+                    "-filter_complex", f"[1:a]{a_filter}[aout]",
+                    "-map", "0:v:0", "-map", "[aout]", "-c:v", "copy",
+                    "-c:a", "aac", "-b:a", "192k", "-shortest", "-movflags", "+faststart", str(out_mp4),
+                ],
+                stdout=subprocess.PIPE, stderr=subprocess.PIPE, check=True,
+            )
+        raw_video.unlink(missing_ok=True)
+        return bpm
+
     beat_data = analyze_music_beats(music_wav, fps=24)
     fps = 24
     total_frames = beat_data["total_frames"]
@@ -544,6 +615,9 @@ def render_beat_choreography_video(
     cmd = [
         ffmpeg,
         "-y",
+        "-nostats",
+        "-loglevel",
+        "error",
         "-f",
         "rawvideo",
         "-pix_fmt",
@@ -902,6 +976,7 @@ def render_hypercut_60fps_fashion_video(
     shop_safe_audio: bool = True,
     seed: int = 2026,
     progress_cb: Optional[Callable[[int, str], None]] = None,
+    dance_style_id: str = "uon_eo_mua_tay",
 ) -> tuple[float, int]:
     """
     Renders a rapid-fire 0.6s-1.0s multi-angle 60fps fashion lookbook & dance montage synced to music beats,
@@ -928,10 +1003,15 @@ def render_hypercut_60fps_fashion_video(
     framing_cycle = ["wide_24mm", "action_macro_50mm", "face_reaction_85mm", "medium_35mm"]
 
     shot_clips: list[Path] = []
+    kin_style = (
+        "dance_soi_dong"
+        if any(k in (dance_style_id or "").lower() for k in ("soi_dong", "mua_may", "shuffle", "energetic", "disco"))
+        else "dance_uon_eo_mua_tay"
+    )
     for si in range(n_shots):
         if progress_cb and si % 3 == 0:
             pct = 58 + int((si / max(1, n_shots)) * 32)
-            progress_cb(pct, f"⚡ Đang dựng cảnh #{si + 1}/{n_shots} ({shot_target:.2f}s/cảnh • {fps_int}fps 3D Parallax sống động)...")
+            progress_cb(pct, f"⚡ Đang dựng cảnh #{si + 1}/{n_shots} ({shot_target:.2f}s/cảnh • {fps_int}fps xương khớp MoveNet)...")
         src_img = pose_image_paths[si % len(pose_image_paths)]
         framing = framing_cycle[si % len(framing_cycle)]
         clip_p = proj_dir / f"hc_fash_{si + 1:03d}.mp4"
@@ -947,6 +1027,8 @@ def render_hypercut_60fps_fashion_video(
             whip_entry=(si > 0),
             rec_overlay_rgba=None,
             seed=seed + si * 13,
+            motion_style=kin_style,
+            bpm=bpm,
         )
         shot_clips.append(clip_p)
 
@@ -1152,6 +1234,13 @@ async def create_female_dance_video(
 
     fallback_single_groove = False
 
+    user_had_custom_photo = bool(
+        (uploaded_photo and uploaded_photo.exists())
+        or (uploaded_garment and uploaded_garment.exists())
+        or req.precomputed_model_path.strip()
+        or req.custom_character_prompt.strip()
+        or req.outfit_prompt.strip()
+    )
     # =========================================================================
     # MODE 1 (NEW DEFAULT): REALISTIC WAN 2.2 / VIGGLE MOTION-CLONE / KLING DANCE
     # =========================================================================
@@ -1404,32 +1493,48 @@ async def create_female_dance_video(
         beat_info = await asyncio.to_thread(analyze_music_beats, music_wav, 24)
         return {"output_mp4": out_mp4, "thumbnail": thumb.name, "preview_images": preview_files, "bpm": beat_info["bpm"]}
 
-    # Instant 100% Free Photorealistic Choreography Modes
-    if uploaded_photo and uploaded_photo.exists():
+    # Instant 100% Free Photorealistic Limb-Kinematics & Multi-Pose Choreography Modes
+    hc_seq_dir = BASE_DIR / "static" / "realistic_hypercut"
+    use_bundled_multipose = (not user_had_custom_photo) and (preset["id"] == "tt_cardigan_bedroom")
+
+    if use_bundled_multipose:
+        seq_names = (
+            ["seq_dance_full_01.jpg", "seq_dance_full_02.jpg", "seq_dance_full_03.jpg"]
+            if req.framing_mode == "full_body_shoes"
+            else ["seq_dance_01.jpg", "seq_dance_02.jpg", "seq_dance_03.jpg", "seq_dance_04.jpg"]
+        )
+        seq_candidates = [hc_seq_dir / nm for nm in seq_names if (hc_seq_dir / nm).exists()]
+        if len(seq_candidates) >= 2:
+            for idx_s, sp in enumerate(seq_candidates, start=1):
+                dst_p = proj_dir / f"pose_{idx_s:02d}.jpg"
+                _fit_cover(Image.open(sp), width, height).save(dst_p, format="JPEG", quality=93)
+                pose_paths.append(dst_p)
+                preview_files.append(dst_p.name)
+
+    if not pose_paths and uploaded_photo and uploaded_photo.exists():
         fitted_path = proj_dir / "pose_01.jpg"
         img = _fit_cover(Image.open(uploaded_photo), width, height)
         img.save(fitted_path, quality=93)
         pose_paths.append(fitted_path)
         preview_files.append(fitted_path.name)
 
-    if req.motion_mode == "single_photo_groove" or fallback_single_groove:
-        if not pose_paths:
-            if progress_cb:
-                progress_cb(25, "AI đang chụp ảnh chân dung toàn thân nhân vật nữ siêu thực...")
-            p1 = proj_dir / "pose_01.jpg"
-            await asyncio.to_thread(
-                fetch_photorealistic_image,
-                f"{identity}, standing naturally facing camera with relaxed arms and soft natural expression",
-                p1,
-                width,
-                height,
-                req.seed,
-                req.hf_token,
-                preset["id"],
-            )
-            pose_paths.append(p1)
-            preview_files.append(p1.name)
-    else:
+    if not pose_paths and (req.motion_mode == "single_photo_groove" or fallback_single_groove):
+        if progress_cb:
+            progress_cb(25, "AI đang chụp ảnh chân dung toàn thân nhân vật nữ siêu thực...")
+        p1 = proj_dir / "pose_01.jpg"
+        await asyncio.to_thread(
+            fetch_photorealistic_image,
+            f"{identity}, standing naturally facing camera with relaxed arms and soft natural expression",
+            p1,
+            width,
+            height,
+            req.seed,
+            req.hf_token,
+            preset["id"],
+        )
+        pose_paths.append(p1)
+        preview_files.append(p1.name)
+    elif not pose_paths:
         selected_poses = poses_list[:2]
         if progress_cb:
             progress_cb(20, "AI đang tạo bộ động tác vũ đạo & góc máy MV chân thực của nhân vật nữ...")
@@ -1452,7 +1557,6 @@ async def create_female_dance_video(
                 req.seed + 1,
                 req.hf_token,
             )
-            # Create multi-cam MV framing poses (Close-up beauty zoom & stage waist-up cut) from the real portraits!
             img_a = Image.open(p_a).convert("RGB")
             img_b = Image.open(p_b).convert("RGB")
             w_a, h_a = img_a.size
@@ -1474,8 +1578,9 @@ async def create_female_dance_video(
             pose_paths.append(gp)
             preview_files.append(gp.name)
 
+    fps_out = 60 if int(req.target_fps) >= 50 else 30
     if progress_cb:
-        progress_cb(60, "Đã tạo xong hình nhân vật! Đang dựng MV đa góc máy bắt nhịp 24fps...")
+        progress_cb(60, f"Đã chuẩn bị {len(pose_paths)} tư thế! Đang dựng cử động tay chân & uốn eo {fps_out}fps...")
 
     out_mp4 = proj_dir / "output.mp4"
     if req.camera_cut_mode in ("hypercut_1s_lookbook", "hypercut_beat_0_6s"):
@@ -1492,8 +1597,10 @@ async def create_female_dance_video(
             req.shop_safe_audio,
             req.seed,
             progress_cb,
+            req.dance_style_id,
         )
     else:
+        single_lock = (req.motion_mode == "single_photo_groove" or fallback_single_groove) and (not use_bundled_multipose)
         bpm = await asyncio.to_thread(
             render_beat_choreography_video,
             pose_paths,
@@ -1502,10 +1609,14 @@ async def create_female_dance_video(
             width,
             height,
             req.beat_effects,
-            req.motion_mode == "single_photo_groove" or fallback_single_groove,
+            single_lock,
             "locked_tiktok_static" if fallback_single_groove else req.camera_cut_mode,
             req.stage_particles,
             progress_cb,
+            req.target_fps,
+            req.dance_style_id,
+            req.shop_tag_text,
+            req.shop_safe_audio,
         )
 
     thumb = await asyncio.to_thread(
@@ -1524,7 +1635,11 @@ async def create_female_dance_video(
         "preview_images": preview_files,
         "bpm": bpm,
         "shop_caption_pack": build_tiktok_shop_caption_pack(req, bpm),
-        "is_real_motion": False,
-        "motion_engine_used": "Tách nền phòng tĩnh + Lắc hông/vai 2D (Fallback khi GPU miễn phí bận)",
-        "motion_warning": NO_MOTION_WARNING if fallback_single_groove else None,
+        "is_real_motion": len(pose_paths) >= 2,
+        "motion_engine_used": (
+            f"MoveNet 17-Khớp Xương & Optical Flow {fps_out}fps ({len(pose_paths)} tư thế múa tay • uốn eo • bước chân)"
+            if len(pose_paths) >= 2
+            else f"MoveNet 17-Khớp Xương Động Học {fps_out}fps (Cử động Tay • Chân • Eo • Vai)"
+        ),
+        "motion_warning": NO_MOTION_WARNING if (fallback_single_groove and len(pose_paths) < 2) else None,
     }

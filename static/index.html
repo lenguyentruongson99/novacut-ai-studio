@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>NovaCut AI Studio — Tải 4K • Dịch Đa Ngữ • Giọng Đọc TTS • Edit Logo & Làm Mờ • Tạo Phim AI</title>
-  <link rel="stylesheet" href="/style.css?v=9.8" />
+  <link rel="stylesheet" href="/style.css?v=9.9" />
 </head>
 <body>
   <div class="bg-glow bg-glow-pink"></div>
@@ -2231,13 +2231,26 @@
     <!-- PHÒNG 5: TẠO VIDEO AI (PROMPT FORM • VEO 3 • MUSE • KLING • NỮ NHẢY • MC) -->
     <!-- ======================================================================= -->
     <div id="ws-creator" class="ws-pane">
-      <div class="input-tabs" style="margin-bottom:14px;">
+      <div class="input-tabs" style="margin-bottom:10px;">
         <button type="button" class="tab-btn active" data-ctab="c-dance" style="border-color:rgba(244,63,94,0.55);color:#fecdd3;font-weight:700;">🛍️💃 Người Mẫu Nhảy (Uốn Eo • Múa Tay • Bán Đồ)</button>
         <button type="button" class="tab-btn" data-ctab="c-cooking" style="border-color:rgba(16,185,129,0.55);color:#a7f3d0;font-weight:700;">🍳 Vlog Nấu Ăn Dài 30–90s (Chuẩn Link FB)</button>
         <button type="button" class="tab-btn" data-ctab="c-story">🎬 Tạo Phim Liền Mạch (Veo 3 / Muse / Kling)</button>
         <button type="button" class="tab-btn" data-ctab="c-mc">🎤 Nữ MC / KOL Thuyết Minh</button>
         <button type="button" class="tab-btn" data-ctab="c-form">🪄 Biểu Mẫu Tạo Prompt Đa Công Cụ</button>
         <button type="button" class="tab-btn" data-ctab="c-stitch">🔗 Nối Các Clip Có Sẵn</button>
+      </div>
+
+      <!-- THANH ĐỘNG CƠ XƯƠNG KHỚP 17 KHỚP MOVENET 60FPS & MỞ KHOÁ NHANH GPU 3D MIỄN PHÍ -->
+      <div id="topGpuQuickBar" class="subpanel" style="margin-bottom:14px;padding:9px 12px;border-color:rgba(52,211,153,0.45);background:linear-gradient(135deg,rgba(6,78,59,0.32),rgba(15,23,42,0.72));display:flex;flex-wrap:wrap;gap:8px;align-items:center;justify-content:space-between;">
+        <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;font-size:12.5px;color:#d1fae5;">
+          <span style="background:rgba(16,185,129,0.22);border:1px solid rgba(52,211,153,0.55);color:#6ee7b7;padding:3px 9px;border-radius:999px;font-weight:700;">🦴 MoveNet 17-Khớp &amp; Optical Flow 60fps: ĐANG BẬT</span>
+          <span id="topGpuQuickStatusText" style="color:#cbd5e1;">Tay • Bàn tay • Eo/Hông • Đầu gối/Chân cử động thật ngay trên máy Mac (0 cần khóa)</span>
+        </div>
+        <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;flex:1;min-width:250px;max-width:500px;justify-content:flex-end;">
+          <input type="password" id="topHfTokenQuickInput" placeholder="Tuỳ chọn: dán hf_... mở x10 GPU Wan 2.2 3D" style="flex:1;min-width:165px;padding:6px 10px;font-size:12px;" />
+          <button type="button" class="btn-probe" id="topSaveHfTokenQuickBtn" style="padding:6px 11px;font-size:12px;white-space:nowrap;">⚡ Lưu Token 3D</button>
+          <button type="button" class="btn-ghost-sm" id="topOpenHfBtn" style="padding:6px 9px;font-size:11.5px;white-space:nowrap;border-color:rgba(56,189,248,0.45);color:#bae6fd;" title="Mở trang lấy mã HuggingFace hf_... miễn phí trong 15 giây">🔑 Lấy hf_ Free</button>
+        </div>
       </div>
 
       <!-- 5A: Phim Câu Chuyện Liền Mạch & Tạo Prompt Hàng Loạt Không Lệch -->
@@ -3432,6 +3445,6 @@
     </div>
   </div>
 
-  <script src="/app.js?v=9.8"></script>
+  <script src="/app.js?v=9.9"></script>
 </body>
 </html>

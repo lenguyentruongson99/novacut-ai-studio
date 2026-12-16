@@ -6740,7 +6740,7 @@
 
   function buildDanceRequestPayload() {
     const stagePart = document.getElementById("stageParticlesSelect").value || "none";
-    const hfTok = document.getElementById("danceHfTokenInput").value.trim();
+    const hfTok = (document.getElementById("topHfTokenQuickInput")?.value.trim() || document.getElementById("danceHfTokenInput").value.trim());
     const falKey = document.getElementById("danceFalKeyInput").value.trim() || document.getElementById("creatorCloudKeyInput").value.trim();
     const gemKey = document.getElementById("hubGeminiKeyInput")?.value.trim() || document.getElementById("creatorCloudKeyInput").value.trim();
     return {
@@ -6812,30 +6812,62 @@
     });
   });
 
-  document.getElementById("saveDanceGpuTokenBtn").addEventListener("click", async (e) => {
-    const btn = e.currentTarget;
-    btn.disabled = true;
+  const topOpenHfBtn = document.getElementById("topOpenHfBtn");
+  if (topOpenHfBtn) {
+    topOpenHfBtn.addEventListener("click", async () => {
+      await fetch("/api/system/open-external", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ url: "https://huggingface.co/settings/tokens" }),
+      });
+    });
+  }
+
+  async function saveGpuTokensUnified({ hfVal, falVal, triggerBtn }) {
+    if (triggerBtn) triggerBtn.disabled = true;
     try {
-      const hf_token = document.getElementById("danceHfTokenInput").value.trim();
-      const fal_api_key = document.getElementById("danceFalKeyInput").value.trim();
+      const payload = {};
+      if (hfVal !== undefined) payload.hf_token = hfVal;
+      if (falVal !== undefined) payload.fal_api_key = falVal;
       const r = await fetch("/api/creator/save-gpu-tokens", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ hf_token, fal_api_key }),
+        body: JSON.stringify(payload),
       });
       const d = await r.json();
       if (!r.ok) throw new Error(parseApiError(d));
       if (state.aiHubCfg) {
-        state.aiHubCfg.hf_token = hf_token;
-        state.aiHubCfg.fal_api_key = fal_api_key;
+        if (hfVal !== undefined) state.aiHubCfg.hf_token = hfVal;
+        if (falVal !== undefined) state.aiHubCfg.fal_api_key = falVal;
+      }
+      const dHf = document.getElementById("danceHfTokenInput");
+      const tHf = document.getElementById("topHfTokenQuickInput");
+      if (hfVal !== undefined) {
+        if (dHf) dHf.value = hfVal;
+        if (tHf) tHf.value = hfVal;
       }
       refreshMotionCapBanners();
-      showAppToast("✅ Đã lưu Token GPU trên máy Mac — Đã mở rộng hạn mức tạo chuyển động người thật 3D (Múa tay • Uốn eo • Nấu ăn)!");
+      const userNote = d.hf_username ? ` (Tài khoản HF: @${d.hf_username})` : "";
+      showAppToast(`✅ Đã lưu Token GPU trên máy Mac${userNote} — Đã mở khóa x10 lượt tạo chuyển động người thật 3D!`);
     } catch (err) {
       showAppToast(err.message, true);
     } finally {
-      btn.disabled = false;
+      if (triggerBtn) triggerBtn.disabled = false;
     }
+  }
+
+  const topSaveHfBtn = document.getElementById("topSaveHfTokenQuickBtn");
+  if (topSaveHfBtn) {
+    topSaveHfBtn.addEventListener("click", async (e) => {
+      const hf_token = (document.getElementById("topHfTokenQuickInput")?.value || "").trim();
+      await saveGpuTokensUnified({ hfVal: hf_token, triggerBtn: e.currentTarget });
+    });
+  }
+
+  document.getElementById("saveDanceGpuTokenBtn").addEventListener("click", async (e) => {
+    const hf_token = document.getElementById("danceHfTokenInput").value.trim();
+    const fal_api_key = document.getElementById("danceFalKeyInput").value.trim();
+    await saveGpuTokensUnified({ hfVal: hf_token, falVal: fal_api_key, triggerBtn: e.currentTarget });
   });
 
   document.getElementById("createDanceBtn").addEventListener("click", async (e) => {
@@ -7001,6 +7033,18 @@
   // ===========================================================================
   // LONG-FORM REAL-HUMAN COOKING VLOG STUDIO (KIM ANH FB REELS FORMAT 30-90s)
   // ===========================================================================
+  const CLIENT_APP_VERSION = "9.9.0";
+  window.addEventListener("focus", async () => {
+    try {
+      const r = await fetch("/api/config", { cache: "no-store" });
+      if (!r.ok) return;
+      const c = await r.json();
+      if (c.app_version && c.app_version !== CLIENT_APP_VERSION) {
+        window.location.replace(`/?v=${encodeURIComponent(c.app_version)}`);
+      }
+    } catch (_) {}
+  });
+
   async function refreshMotionCapBanners() {
     try {
       const r = await fetch("/api/creator/motion-status");
@@ -7012,15 +7056,21 @@
       if (cap.hf_token) parts.push("⚡ Wan 2.2 14B ZeroGPU (Đã gắn HF Token x10 lượt)");
       const isStrong = parts.length > 0;
       const html = isStrong
-        ? `🟢 <strong>Động cơ chuyển động 3D thật đã sẵn sàng:</strong> ${parts.join(" + ")}`
-        : `🟡 <strong>Chế độ GPU miễn phí ẩn danh:</strong> Wan 2.2 14B có giới hạn ít lượt/ngày theo IP. Để <strong>luôn luôn múa tay, uốn eo &amp; nấu ăn chuyển động thật 100%</strong>, hãy dán miễn phí <code>hf_...</code> (HuggingFace) hoặc khóa Fal.ai / Gemini vào mục <strong>🚀 Tăng x10 Lượt Tạo Video</strong>!`;
+        ? `🟢 <strong>Động cơ Cloud 3D + MoveNet 17-Khớp 60fps đã sẵn sàng:</strong> ${parts.join(" + ")}`
+        : `🟢 <strong>Động cơ MoveNet 17-Khớp Xương &amp; Đa Tư Thế Optical Flow 60fps đang bật sẵn trên máy Mac:</strong> Tay, bàn tay, eo/hông và chân cử động mượt ngay không cần khóa! <em>(Tuỳ chọn: dán miễn phí <code>hf_...</code> ở thanh trên cùng để mở thêm x10 lượt Cloud 3D Wan 2.2 14B)</em>.`;
       ["danceMotionCapBanner", "cookMotionCapBanner"].forEach((id) => {
         const el = document.getElementById(id);
         if (!el) return;
         el.innerHTML = html;
-        el.style.borderColor = isStrong ? "rgba(52,211,153,0.55)" : "rgba(245,158,11,0.50)";
-        el.style.color = isStrong ? "#a7f3d0" : "#fde68a";
+        el.style.borderColor = "rgba(52,211,153,0.55)";
+        el.style.color = "#a7f3d0";
       });
+      const topStatus = document.getElementById("topGpuQuickStatusText");
+      if (topStatus) {
+        topStatus.innerHTML = isStrong
+          ? `Cloud 3D đã nối (${parts.join(" + ")}) + MoveNet 17-Khớp 60fps`
+          : `Tay • Bàn tay • Eo/Hông • Đầu gối/Chân cử động thật ngay trên máy Mac (0 cần khóa)`;
+      }
     } catch (_) {}
   }
 
@@ -7167,7 +7217,7 @@
       const list = state.cfg.cooking_presets || [];
       const pid = document.getElementById("cookPresetSelect").value || "kim_anh_lunchbox";
       const pMeta = list.find((it) => it.id === pid);
-      const hfTok = document.getElementById("danceHfTokenInput").value.trim();
+      const hfTok = (document.getElementById("topHfTokenQuickInput")?.value.trim() || document.getElementById("danceHfTokenInput").value.trim());
       const falKey = document.getElementById("danceFalKeyInput").value.trim() || document.getElementById("creatorCloudKeyInput").value.trim();
       const gemKey = document.getElementById("hubGeminiKeyInput")?.value.trim() || document.getElementById("creatorCloudKeyInput").value.trim();
       const payload = {
@@ -9126,8 +9176,10 @@
       document.getElementById("hubDeepseekModelInput").value = cfg.deepseek_model || "deepseek-chat";
       document.getElementById("hubDeepseekBaseInput").value = cfg.deepseek_base_url || "https://api.deepseek.com/v1";
       const hfEl = document.getElementById("danceHfTokenInput");
+      const topHfEl = document.getElementById("topHfTokenQuickInput");
       const falEl = document.getElementById("danceFalKeyInput");
       if (hfEl) hfEl.value = cfg.hf_token || "";
+      if (topHfEl) topHfEl.value = cfg.hf_token || "";
       if (falEl) falEl.value = cfg.fal_api_key || "";
 
       const anyOnline = Boolean(st.gemini_connected || st.openai_connected || st.deepseek_connected);

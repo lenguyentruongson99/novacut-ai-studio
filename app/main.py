@@ -189,18 +189,27 @@ from .yt_reup_studio import (
 )
 
 app = FastAPI(
-    title="NovaCut AI Studio — Tải 4K • Dịch Lồng Tiếng • Giọng TTS • Edit Logo/Làm Mờ • Tạo Phim AI & Mẫu Nhảy Bán Đồ",
-    version="9.3.0",
+    title="NovaCut AI Studio — Tải 4K • Dịch Lồng Tiếng • Giọng TTS • Edit Logo/Làm Mờ • Phim AI Cử Động Tay Chân 60fps",
+    version="9.9.0",
 )
 
 
 @app.middleware("http")
 async def _no_cache_static_shell(request: Request, call_next):
-    resp = await call_next(request)
     p = request.url.path
-    if p in ("/", "/index.html") or p.endswith((".js", ".css", ".html")):
+    is_shell = p in ("/", "/index.html") or p.endswith((".js", ".css", ".html"))
+    if is_shell:
+        # Strip conditional cache validators so Starlette StaticFiles always serves fresh 200 OK (never 304 stale HTML/CSS/JS!)
+        request.scope["headers"] = [
+            (k, v)
+            for k, v in request.scope.get("headers", [])
+            if k.lower() not in (b"if-none-match", b"if-modified-since")
+        ]
+    resp = await call_next(request)
+    if is_shell:
         resp.headers["Cache-Control"] = "no-store, no-cache, must-revalidate, max-age=0"
         resp.headers["Pragma"] = "no-cache"
+        resp.headers["Expires"] = "0"
     return resp
 
 STATIC_DIR = BASE_DIR / "static"
@@ -241,18 +250,10 @@ async def _on_startup() -> None:
     job_manager.schedule_resumable_jobs()
 
 
-@app.middleware("http")
-async def _disable_static_cache(request: Request, call_next):
-    resp = await call_next(request)
-    p = request.url.path
-    if p in ("/", "/index.html", "/app.js", "/style.css"):
-        resp.headers["Cache-Control"] = "no-store, no-cache, must-revalidate, max-age=0"
-    return resp
-
-
 @app.get("/api/config")
 async def get_config() -> dict:
     return {
+        "app_version": "9.9.0",
         "output_root": str(get_output_root()),
         "voices": SUPPORTED_VOICES,
         "narration_voices": NARRATION_VOICES,
@@ -1500,15 +1501,32 @@ class SaveGpuTokensRequest(BaseModel):
 
 @app.post("/api/creator/save-gpu-tokens")
 async def api_creator_save_gpu_tokens(req: SaveGpuTokensRequest):
+    import httpx
+
     cfg = load_ai_connections()
     if req.hf_token is not None:
         cfg.hf_token = req.hf_token.strip()
     if req.fal_api_key is not None:
         cfg.fal_api_key = req.fal_api_key.strip()
     saved = save_ai_connections(cfg)
+
+    hf_username = ""
+    if saved.hf_token.strip().startswith("hf_"):
+        try:
+            async with httpx.AsyncClient(timeout=3.0) as client:
+                wr = await client.get(
+                    "https://huggingface.co/api/whoami-v2",
+                    headers={"Authorization": f"Bearer {saved.hf_token.strip()}"},
+                )
+                if wr.status_code == 200:
+                    hf_username = str(wr.json().get("name") or "")
+        except Exception:
+            pass
+
     return {
         "ok": True,
         "hf_connected": bool(saved.hf_token.strip()),
+        "hf_username": hf_username,
         "fal_connected": bool(saved.fal_api_key.strip()),
     }
 

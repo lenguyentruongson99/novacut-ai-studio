@@ -186,66 +186,34 @@ def render_static_kitchen_human_motion_clip(
     height: int,
     fps: int = 30,
     wave_ending: bool = False,
+    pose_sequence: Optional[list[Path]] = None,
+    motion_style: str = "",
 ) -> Path:
     """
     Keeps the indoor kitchen cabinets, stove, and counter 100% locked-still (true tripod camera!)
-    while applying subtle natural upper-body & arm working rhythm ONLY to the isolated foreground cook.
+    while articulating all 17 MoveNet joints (arms, wrists/spatula/paddle, shoulders, head, waist & legs)
+    and morphing smoothly across sequential kitchen poses when available!
     """
-    import cv2
+    from .limb_kinematics import get_cached_human_rig, render_multipose_optical_flow_clip
 
-    iso = _prepare_static_room_fg_layers(Image.open(image_path), width, height)
-    if iso is None:
+    style_eff = motion_style or ("cook_wave_rec" if wave_ending else "cook_stir_scoop")
+    seq_paths = [p for p in (pose_sequence or [image_path]) if p and p.exists()]
+    rig_check = get_cached_human_rig(seq_paths[0], width, height) if seq_paths else None
+    if rig_check is None:
         return render_cinematic_motion_clip(image_path, out_mp4, duration, "zoom_in", width, height, fps)
 
-    fg_rgba, static_bg = iso
-    ffmpeg, _ = ensure_ffmpeg()
-    total_frames = max(24, int(round(duration * fps)))
-    enc = "h264_videotoolbox" if ffmpeg_has_videotoolbox() else "libx264"
-    cmd = [
-        ffmpeg, "-y", "-f", "rawvideo", "-pix_fmt", "rgb24",
-        "-s", f"{width}x{height}", "-r", str(fps), "-i", "-",
-        "-c:v", enc, "-pix_fmt", "yuv420p", "-tag:v", "avc1",
-    ]
-    cmd += ["-q:v", "72"] if enc == "h264_videotoolbox" else ["-preset", "veryfast", "-crf", "18"]
-    cmd.append(str(out_mp4))
-
-    proc = subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
-    assert proc.stdin is not None
-
-    grid_x, grid_y = np.meshgrid(np.arange(width, dtype=np.float32), np.arange(height, dtype=np.float32))
-    norm_y = np.linspace(0.0, 1.0, height, dtype=np.float32)
-    arm_torso_bell = np.exp(-((norm_y - 0.44) / 0.22) ** 2)
-    shoulder_bell = np.exp(-((norm_y - 0.28) / 0.16) ** 2)
-    head_bell = np.exp(-((norm_y - 0.16) / 0.12) ** 2)
-    upper_weight = np.clip(1.0 - (norm_y - 0.12) / 0.86, 0.0, 1.0)
-
-    amp_mul = 1.35 if wave_ending else 1.0
-    bg_u16 = static_bg.astype(np.uint16)
-    for f_idx in range(total_frames):
-        t_sec = f_idx / float(fps)
-        ph1 = 2.0 * math.pi * 0.72 * t_sec
-        ph2 = 2.0 * math.pi * 1.38 * t_sec
-        dx = amp_mul * (
-            (width * 0.010) * math.sin(ph1) * arm_torso_bell
-            + (width * 0.006) * math.sin(ph2 + 0.5) * shoulder_bell
-            + (width * 0.005) * math.sin(ph1 - 0.35) * head_bell
-        )
-        dy = amp_mul * (height * (0.006 * (0.5 + 0.5 * math.sin(ph2)))) * upper_weight
-        map_x = (grid_x - dx[:, None]).astype(np.float32)
-        map_y = (grid_y - dy[:, None]).astype(np.float32)
-        warped = cv2.remap(
-            fg_rgba, map_x, map_y, interpolation=cv2.INTER_LINEAR,
-            borderMode=cv2.BORDER_CONSTANT, borderValue=(0, 0, 0, 0),
-        )
-        a16 = warped[:, :, 3:4].astype(np.uint16)
-        comp = ((warped[:, :, :3].astype(np.uint16) * a16 + bg_u16 * (255 - a16) + 127) // 255).astype(np.uint8)
-        proc.stdin.write(comp.tobytes())
-
-    proc.stdin.close()
-    err = proc.stderr.read().decode("utf-8", errors="replace") if proc.stderr else ""
-    if proc.wait() != 0:
-        raise RuntimeError(f"Lỗi dựng chuyển động bếp tĩnh: {err[-260:]}")
-    return out_mp4
+    return render_multipose_optical_flow_clip(
+        pose_paths=seq_paths,
+        out_mp4=out_mp4,
+        duration=duration,
+        width=width,
+        height=height,
+        fps=fps,
+        bpm=118.0,
+        style=style_eff,
+        has_steam=not wave_ending,
+        rec_overlay_rgba=None,
+    )
 
 
 def build_cooking_caption_pack(req: CookingVlogRequest) -> dict:
@@ -543,8 +511,11 @@ async def create_long_cooking_vlog_video(
     if req.custom_cook_prompt.strip():
         cook_dna = await asyncio.to_thread(_translate_to_en, req.custom_cook_prompt.strip())
     kitchen_dna = preset["kitchen_dna"]
+    builtin_dishes = {p["default_dish"].strip() for p in COOKING_VLOG_PRESETS} | {
+        "Cơm trắng, canh bí đỏ, gà áp chảo tiêu đen, rau củ luộc đóng hộp 4 ngăn"
+    }
     dish_en = ""
-    if req.dish_name.strip() and req.dish_name.strip() != preset["default_dish"]:
+    if req.dish_name.strip() and req.dish_name.strip() not in builtin_dishes:
         dish_en = await asyncio.to_thread(_translate_to_en, req.dish_name.strip())
 
     has_custom_visual = bool(
@@ -706,6 +677,33 @@ async def create_long_cooking_vlog_video(
         use_rec_rgba = rec_rgba_arr if (i == n_steps - 1 and rec_rgba_arr is not None) else None
         blob_k = f"{st.get('key', '')} {st.get('title_vi', '')} {st.get('image_action', '')}".lower()
         step_has_steam = any(w in blob_k for w in ("rice", "soup", "meat", "sear", "stirfry", "braise", "fire", "cơm", "canh", "áp chảo", "xào", "kho", "nóng"))
+        if i == n_steps - 1 or "wave" in blob_k or "vẫy" in blob_k:
+            step_motion_style = "cook_wave_rec"
+        elif any(w in blob_k for w in ("veg", "prep", "slice", "lid", "close", "thermos", "rau", "thái", "đậy")):
+            step_motion_style = "cook_chop_pack"
+        else:
+            step_motion_style = "cook_stir_scoop"
+
+        # Build sequential multi-pose & B-roll source pool for real arm/hand/spatula movement on unaltered Kim Anh kitchen scenes
+        step_pose_pool: list[Path] = [kf_path]
+        if not has_custom_visual and preset["id"] == "kim_anh_lunchbox":
+            if any(w in blob_k for w in ("rice", "cơm")):
+                for nm in ("seq_cook_01.jpg", "seq_cook_02.jpg"):
+                    if (hc_assets / nm).exists():
+                        step_pose_pool.append(hc_assets / nm)
+            elif any(w in blob_k for w in ("meat", "sear", "stirfry", "gà", "xào", "áp chảo")):
+                for nm in ("seq_cook_03.jpg", "seq_cook_04.jpg", "hc_cook_wok_toss.jpg"):
+                    if (hc_assets / nm).exists():
+                        step_pose_pool.append(hc_assets / nm)
+            elif any(w in blob_k for w in ("soup", "canh")):
+                if (hc_assets / "hc_cook_taste_smile.jpg").exists():
+                    step_pose_pool.append(hc_assets / "hc_cook_taste_smile.jpg")
+            elif any(w in blob_k for w in ("veg", "prep", "slice", "rau", "thái")):
+                if (hc_assets / "hc_cook_chop_hands.jpg").exists():
+                    step_pose_pool.append(hc_assets / "hc_cook_chop_hands.jpg")
+            elif i == n_steps - 1 or "wave" in blob_k:
+                if (hc_assets / "seq_cook_05.jpg").exists():
+                    step_pose_pool.append(hc_assets / "seq_cook_05.jpg")
 
         if got_real_3d:
             if is_rapid_cut and step_dur >= shot_target_sec * 1.6:
@@ -741,7 +739,7 @@ async def create_long_cooking_vlog_video(
                 norm_clips.append(norm_clip)
                 total_visual_cuts += 1
         elif is_rapid_cut:
-            # HYPER-CUT 1-SECOND / SUB-SECOND MULTI-ANGLE 60FPS LIFELIKE MONTAGE!
+            # HYPER-CUT 1-SECOND / SUB-SECOND MULTI-ANGLE 60FPS LIFELIKE LIMB-KINEMATICS MONTAGE!
             n_sub = max(2, min(10, int(round(step_dur / max(0.45, shot_target_sec)))))
             sub_dur = round(step_dur / n_sub, 3)
             if is_overhead:
@@ -749,19 +747,9 @@ async def create_long_cooking_vlog_video(
             else:
                 sub_framings = ["wide_24mm", "action_macro_50mm", "face_reaction_85mm", "medium_35mm"]
 
-            # Optional real-human close-up action B-roll frames for ultra-authentic multi-take kitchen cutting!
-            alt_broll: Optional[Path] = None
-            if not has_custom_visual and preset["id"] == "kim_anh_lunchbox":
-                if any(w in blob_k for w in ("meat", "sear", "stirfry", "gà", "xào")) and (hc_assets / "hc_cook_wok_toss.jpg").exists():
-                    alt_broll = hc_assets / "hc_cook_wok_toss.jpg"
-                elif any(w in blob_k for w in ("soup", "canh")) and (hc_assets / "hc_cook_taste_smile.jpg").exists():
-                    alt_broll = hc_assets / "hc_cook_taste_smile.jpg"
-                elif any(w in blob_k for w in ("veg", "prep", "slice", "rau", "thái")) and (hc_assets / "hc_cook_chop_hands.jpg").exists():
-                    alt_broll = hc_assets / "hc_cook_chop_hands.jpg"
-
             for sub_i in range(n_sub):
                 frm_mode = sub_framings[sub_i % len(sub_framings)]
-                src_for_sub = alt_broll if (sub_i == 1 and alt_broll is not None) else kf_path
+                src_for_sub = step_pose_pool[sub_i % len(step_pose_pool)]
                 sub_out = proj_dir / f"cook_norm_{i + 1:02d}_{sub_i + 1:02d}.mp4"
                 await asyncio.to_thread(
                     render_lifelike_60fps_human_shot,
@@ -776,12 +764,15 @@ async def create_long_cooking_vlog_video(
                     not (i == 0 and sub_i == 0),
                     use_rec_rgba,
                     req.seed + i * 31 + sub_i * 7,
+                    step_motion_style,
+                    118.0,
                 )
                 norm_clips.append(sub_out)
                 total_visual_cuts += 1
         else:
-            # Classic slow single-shot-per-step fallback
+            # Classic multi-pose 4s tripod shot with 17-joint MoveNet arm/hand/waist kinematics
             if not is_overhead and not is_hands:
+                tripod_seq = [p for p in step_pose_pool if "hc_cook_chop_hands" not in p.name]
                 await asyncio.to_thread(
                     render_static_kitchen_human_motion_clip,
                     kf_path,
@@ -791,6 +782,8 @@ async def create_long_cooking_vlog_video(
                     height,
                     fps_int,
                     i == n_steps - 1,
+                    tripod_seq,
+                    step_motion_style,
                 )
             else:
                 await asyncio.to_thread(
@@ -958,7 +951,7 @@ async def create_long_cooking_vlog_video(
     eng_summary = (
         f"{' + '.join(engines_used)} • {total_visual_cuts} cảnh ({avg_cut_s}s/cảnh • {fps_int}fps)"
         if engines_used
-        else f"Hyper-Cut 3D Parallax {fps_int}fps • {total_visual_cuts} cảnh ({avg_cut_s}s/cảnh)"
+        else f"MoveNet 17-Khớp Xương & Hyper-Cut {fps_int}fps • {total_visual_cuts} cảnh ({avg_cut_s}s/cảnh • Cử động Tay/Muôi/Chảo)"
     )
     if real_motion_count >= human_step_count:
         mot_warn = None

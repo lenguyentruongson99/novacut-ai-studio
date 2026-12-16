@@ -533,30 +533,36 @@ input[type="file"] {
   display: none !important;
 }
 
-/* Input Tabs (Responsive Multi-Column Wrap — Never Squishes Text Vertically) */
+/* Input Tabs (Balanced Responsive Grid — 2x3 on Narrow Split-Screen, 3x2 on Desktop, Zero Vertical Squishing!) */
 .input-tabs {
-  display: flex;
-  flex-wrap: wrap;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(215px, 1fr));
   width: 100%;
-  background: rgba(255, 255, 255, 0.05);
-  padding: 6px;
-  border-radius: 13px;
-  margin-bottom: 18px;
-  gap: 6px;
+  background: rgba(15, 23, 42, 0.55);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  padding: 7px;
+  border-radius: 14px;
+  margin-bottom: 16px;
+  gap: 7px;
 }
 
 .tab-btn {
-  flex: 1 1 205px;
-  border: 1px solid rgba(255, 255, 255, 0.08);
-  background: rgba(15, 23, 42, 0.48);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 44px;
+  border: 1px solid rgba(255, 255, 255, 0.09);
+  background: rgba(15, 23, 42, 0.62);
   color: var(--text-muted);
-  font-size: 13.5px;
+  font-size: 13.2px;
   font-weight: 650;
-  line-height: 1.35;
-  padding: 10px 14px;
+  line-height: 1.32;
+  padding: 10px 12px;
   border-radius: 10px;
   cursor: pointer;
   text-align: center;
+  word-break: keep-all;
+  overflow-wrap: break-word;
   transition: all 0.2s;
 }
 .tab-btn:hover {

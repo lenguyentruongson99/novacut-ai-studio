@@ -127,7 +127,7 @@ class TalkingAvatarRequest(BaseModel):
 class CookingVlogRequest(BaseModel):
     title: str = "Dậy Sớm Nấu Cơm Hộp Cho Chồng"
     preset_id: str = "kim_anh_lunchbox"
-    dish_name: str = "Cơm trắng, canh bí đỏ, gà áp chảo tiêu đen, rau củ luộc đóng hộp 4 ngăn"
+    dish_name: str = "Cơm trắng dẻo, canh bí đỏ cà rốt, gà áp chảo rắc tiêu đen, bắp cải luộc dưa leo cà chua bi"
     custom_cook_prompt: str = ""
     custom_steps_vi: str = ""  # Optional line-by-line custom cooking steps
     precomputed_cook_path: str = ""  # Optional KOC model portrait bridged from Dance Studio

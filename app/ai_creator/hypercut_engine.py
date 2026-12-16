@@ -28,7 +28,7 @@ import numpy as np
 from PIL import Image, ImageEnhance
 
 from .config import BASE_DIR, ensure_ffmpeg
-from .dance_studio import _prepare_static_room_fg_layers
+from .limb_kinematics import build_anatomical_human_rig, render_articulated_human_frame
 from .video_engines import _fit_cover, ffmpeg_has_videotoolbox
 
 CutCadenceType = Literal["hyper_0_6s", "rapid_1_0s", "lively_1_8s", "classic_4_2s"]
@@ -268,7 +268,7 @@ def extract_cinematic_subshot(
 
 
 _MESH_CACHE: dict[tuple[int, int], tuple[np.ndarray, np.ndarray, np.ndarray]] = {}
-_ISO_CACHE: dict[tuple, Optional[tuple[np.ndarray, np.ndarray]]] = {}
+_ISO_CACHE: dict[tuple, Optional[dict]] = {}
 
 
 def _get_cached_mesh(width: int, height: int) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
@@ -307,33 +307,35 @@ def render_lifelike_60fps_human_shot(
     whip_entry: bool = True,
     rec_overlay_rgba: Optional[np.ndarray] = None,
     seed: int = 2030,
+    motion_style: str = "cook_stir_scoop",
+    bpm: float = 122.0,
 ) -> Path:
     """
-    Renders a single ultra-lively 60fps real-human smartphone clip with:
-      - 3D foreground/background depth separation & 1.75x binocular handheld parallax
-      - Physiological human iPhone hand-hold gyro drift + articulated human body/head kinematics
+    Renders a single ultra-lively 60fps real-human smartphone clip powered by:
+      - 17-Joint MoveNet-Thunder Continuous Line-Segment Rigid Bone Limb Kinematics
+        (arms, hands, shoulders, head, waist/hips, knees & legs ACTUALLY moving!)
+      - 3D foreground/background depth separation & handheld iPhone IMU parallax
       - Volumetric rising steam wisps on hot food shots
-      - Crisp 3-frame (50ms) velocity whip-entry shutter motion blur for seamless 1-second rapid cuts!
+      - Crisp 2-frame velocity whip-entry shutter motion blur for seamless rapid cuts!
     """
     ffmpeg, _ = ensure_ffmpeg()
     src_pil = Image.open(image_path).convert("RGB")
     shot_pil = extract_cinematic_subshot(src_pil, width, height, framing, variant_seed=seed)
 
-    # Separate human foreground when not an overhead food-only flat-lay (cached across rapid sub-shots!)
     if framing == "overhead_showcase":
-        iso = None
+        rig = None
     else:
-        c_key = (str(image_path), image_path.stat().st_mtime_ns, framing, seed % 7, width, height)
+        c_key = (str(image_path), image_path.stat().st_mtime_ns, framing, width, height)
         if c_key not in _ISO_CACHE:
-            if len(_ISO_CACHE) >= 12:
+            if len(_ISO_CACHE) >= 36:
                 _ISO_CACHE.pop(next(iter(_ISO_CACHE)))
-            _ISO_CACHE[c_key] = _prepare_static_room_fg_layers(shot_pil, width, height)
-        iso = _ISO_CACHE[c_key]
+            _ISO_CACHE[c_key] = build_anatomical_human_rig(shot_pil, width, height)
+        rig = _ISO_CACHE[c_key]
 
     total_frames = max(12, int(round(duration * fps)))
     enc = "h264_videotoolbox" if ffmpeg_has_videotoolbox() else "libx264"
     cmd = [
-        ffmpeg, "-y", "-f", "rawvideo", "-pix_fmt", "rgb24",
+        ffmpeg, "-y", "-nostats", "-loglevel", "error", "-f", "rawvideo", "-pix_fmt", "rgb24",
         "-s", f"{width}x{height}", "-r", str(fps), "-i", "-",
         "-c:v", enc, "-pix_fmt", "yuv420p", "-tag:v", "avc1",
     ]
@@ -346,26 +348,14 @@ def render_lifelike_60fps_human_shot(
     rng = np.random.default_rng(abs(int(seed)) % 2_147_483_647)
     ph_a = float(rng.uniform(0.0, 2.0 * math.pi))
     ph_b = float(rng.uniform(0.0, 2.0 * math.pi))
+    t_offset = float(rng.uniform(0.0, 1.2))
     dir_sign = 1.0 if (seed % 2 == 0) else -1.0
 
     steam_field = _make_steam_wisps_field(width, height, seed) if has_steam else None
 
-    if iso is not None:
-        fg_rgba, bg_rgb = iso
-        # Overscan background slightly by 3.5% so handheld iPhone gyro drift never reveals black borders
-        bg_pad = cv2.resize(bg_rgb, (int(width * 1.04), int(height * 1.04)), interpolation=cv2.INTER_LINEAR)
-        pad_x = (bg_pad.shape[1] - width) // 2
-        pad_y = (bg_pad.shape[0] - height) // 2
-
-        grid_x, grid_y, norm_y = _get_cached_mesh(width, height)
-        mx_buf = np.empty_like(grid_x)
-        my_buf = np.empty_like(grid_y)
-        torso_bell = np.exp(-((norm_y - 0.52) / 0.24) ** 2)
-        shoulder_bell = np.exp(-((norm_y - 0.30) / 0.16) ** 2)
-        head_bell = np.exp(-((norm_y - 0.16) / 0.12) ** 2)
-        upper_w = np.clip(1.0 - (norm_y - 0.10) / 0.88, 0.0, 1.0)
-    else:
-        fg_rgba = None
+    bg_pad = None
+    pad_x = pad_y = 0
+    if rig is None:
         bg_pad = np.asarray(
             _fit_cover(shot_pil, int(width * 1.10), int(height * 1.10)),
             dtype=np.uint8,
@@ -382,42 +372,26 @@ def render_lifelike_60fps_human_shot(
         t_sec = f_idx / float(fps)
         u_prog = f_idx / max(1, total_frames - 1)
 
-        # Velocity whip-entry easing on first 3 frames (50ms at 60fps) for energetic real-editor snap
         whip_px = 0.0
         if whip_entry and f_idx < 3:
-            whip_px = dir_sign * (3 - f_idx) * (width * 0.012)
+            whip_px = dir_sign * (3 - f_idx) * (width * 0.011)
 
-        # Physiological iPhone handheld IMU drift (0.85 Hz breath + 2.15 Hz wrist micro-sway + subtle push)
-        cam_dx = dir_sign * (width * 0.0085) * math.sin(2.0 * math.pi * 0.85 * t_sec + ph_a) + (width * 0.0025) * math.sin(2.0 * math.pi * 2.15 * t_sec + ph_b) + whip_px * 0.45
-        cam_dy = (height * 0.0045) * math.cos(2.0 * math.pi * 0.92 * t_sec + ph_b)
+        cam_dx = dir_sign * (width * 0.0065) * math.sin(2.0 * math.pi * 0.85 * t_sec + ph_a) + whip_px * 0.45
+        cam_dy = (height * 0.0038) * math.cos(2.0 * math.pi * 0.92 * t_sec + ph_b)
 
-        if fg_rgba is not None:
-            bx0 = max(0, min(bg_pad.shape[1] - width, int(round(pad_x + cam_dx))))
-            by0 = max(0, min(bg_pad.shape[0] - height, int(round(pad_y + cam_dy))))
-            bg_view = bg_pad[by0 : by0 + height, bx0 : bx0 + width].astype(np.uint16)
-
-            # Foreground moves at 1.75x camera parallax + natural articulated human torso/shoulder/head motion!
-            human_dx = (
-                -cam_dx * 1.75
-                + dir_sign * (width * 0.013) * math.sin(2.0 * math.pi * 0.95 * t_sec + ph_a) * torso_bell
-                + (width * 0.008) * math.sin(2.0 * math.pi * 1.65 * t_sec + ph_b) * shoulder_bell
-                + (width * 0.0065) * math.cos(2.0 * math.pi * 1.10 * t_sec + ph_a) * head_bell
-                - whip_px * 0.55
+        if rig is not None:
+            comp = render_articulated_human_frame(
+                rig=rig,
+                width=width,
+                height=height,
+                t_sec=t_sec + t_offset,
+                bpm=bpm,
+                style=motion_style,
+                cam_dx=cam_dx,
+                cam_dy=cam_dy,
             )
-            human_dy = (
-                -cam_dy * 1.55
-                + (height * 0.0075 * (0.5 + 0.5 * math.sin(2.0 * math.pi * 1.45 * t_sec + ph_b))) * upper_w
-            )
-            np.subtract(grid_x, human_dx[:, None].astype(np.float32), out=mx_buf)
-            np.subtract(grid_y, human_dy[:, None].astype(np.float32), out=my_buf)
-            warped = cv2.remap(
-                fg_rgba, mx_buf, my_buf, interpolation=cv2.INTER_LINEAR,
-                borderMode=cv2.BORDER_CONSTANT, borderValue=(0, 0, 0, 0),
-            )
-            a16 = warped[:, :, 3:4].astype(np.uint16)
-            comp = ((warped[:, :, :3].astype(np.uint16) * a16 + bg_view * (255 - a16) + 127) // 255).astype(np.uint8)
         else:
-            # Smooth handheld push-in + gyro drift on macro/overhead showcase shot
+            assert bg_pad is not None
             z_scale = 0.96 - 0.045 * (0.5 - 0.5 * math.cos(math.pi * u_prog))
             cw = int(round(width * z_scale))
             ch = int(round(height * z_scale))
@@ -427,7 +401,6 @@ def render_lifelike_60fps_human_shot(
             y0 = max(0, min(bg_pad.shape[0] - ch, int(round(cy - ch * 0.5))))
             comp = cv2.resize(bg_pad[y0 : y0 + ch, x0 : x0 + cw], (width, height), interpolation=cv2.INTER_LINEAR)
 
-        # Rising translucent kitchen steam wisps at 60fps (fast C++ uint8 saturating add)
         if steam_field is not None:
             rise_px = int(round(t_sec * height * 0.085)) % height
             if rise_px > 0:
@@ -435,9 +408,8 @@ def render_lifelike_60fps_human_shot(
             else:
                 comp = cv2.add(comp, steam_field)
 
-        # Directional shutter motion blur on first 2 frames of rapid whip-entry cut
         if whip_entry and f_idx < 2:
-            k_sz = 13 if f_idx == 0 else 7
+            k_sz = 11 if f_idx == 0 else 6
             kern = np.zeros((1, k_sz), dtype=np.float32)
             kern[0, :] = 1.0 / k_sz
             comp = cv2.filter2D(comp, -1, kern)
@@ -450,5 +422,5 @@ def render_lifelike_60fps_human_shot(
     proc.stdin.close()
     err = proc.stderr.read().decode("utf-8", errors="replace") if proc.stderr else ""
     if proc.wait() != 0:
-        raise RuntimeError(f"Lỗi xuất cảnh 60fps sống động: {err[-260:]}")
+        raise RuntimeError(f"Lỗi xuất cảnh 60fps chuyển động tay chân: {err[-260:]}")
     return out_mp4
