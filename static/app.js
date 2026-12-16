@@ -6757,6 +6757,10 @@
       framing_mode: document.getElementById("danceFramingSelect").value || "auto_preset",
       stage_particles: stagePart,
       shop_tag_text: document.getElementById("shopTagTextInput").value.trim(),
+      tiktok_format: document.getElementById("danceTiktokFormatSelect")?.value || "standard_dance",
+      conversion_pill_style: document.getElementById("danceConversionPillSelect")?.value || "none",
+      hook_headline_vi: document.getElementById("danceHookHeadlineInput")?.value.trim() || "",
+      model_size_badge: document.getElementById("danceModelSizeBadgeInput")?.value.trim() || "",
       shop_safe_audio: Boolean(document.getElementById("shopSafeAudioCheck").checked),
       driving_dance_url: document.getElementById("drivingDanceUrlInput").value.trim(),
       builtin_beat_id: document.getElementById("builtinBeatSelect").value,
@@ -7033,7 +7037,32 @@
   // ===========================================================================
   // LONG-FORM REAL-HUMAN COOKING VLOG STUDIO (KIM ANH FB REELS FORMAT 30-90s)
   // ===========================================================================
-  const CLIENT_APP_VERSION = "9.9.0";
+  document.querySelectorAll(".tt-viral-quick-btn").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const fmt = btn.dataset.ttfmt || "standard_dance";
+      const pid = btn.dataset.ttpreset || "";
+      const pill = btn.dataset.ttpill || "none";
+      const fmtEl = document.getElementById("danceTiktokFormatSelect");
+      const pillEl = document.getElementById("danceConversionPillSelect");
+      if (fmtEl) fmtEl.value = fmt;
+      if (pillEl) pillEl.value = pill;
+      if (pid && document.getElementById("dancerPresetSelect")) {
+        document.getElementById("dancerPresetSelect").value = pid;
+        document.getElementById("dancerPresetSelect").dispatchEvent(new Event("change"));
+      }
+      const hookEl = document.getElementById("danceHookHeadlineInput");
+      const sizeEl = document.getElementById("danceModelSizeBadgeInput");
+      if (pill === "pain_point_yellow") {
+        if (hookEl && !hookEl.value.trim()) hookEl.value = "Che bắp tay • Mỡ lưng • Lên form tôn eo đỉnh ✨";
+        if (sizeEl && !sizeEl.value.trim()) sizeEl.value = "Mẫu 1m60 - 47kg (Mặc Size S) • Sẵn giỏ hàng 🛒";
+      } else if (fmt === "split_50_50_compare") {
+        if (hookEl && !hookEl.value.trim()) hookEl.value = "Ở nhà hay Lên đồ cháy phố hợp hơn mấy bà? 💕";
+      }
+      showAppToast(`🔥 Đã nạp mẫu kịch bản xu hướng TikTok: ${btn.textContent.trim()}!`);
+    });
+  });
+
+  const CLIENT_APP_VERSION = "10.0.0";
   window.addEventListener("focus", async () => {
     try {
       const r = await fetch("/api/config", { cache: "no-store" });
@@ -7147,6 +7176,10 @@
     document.querySelectorAll(".cook-preset-btn").forEach((b) => {
       b.classList.toggle("active", b.dataset.cookpreset === p.id);
     });
+    const styleSel = document.getElementById("cookTiktokVlogStyleSelect");
+    if (styleSel && p.id === "cottagecore_garden_minivlog") {
+      styleSel.value = "cottagecore_minivlog";
+    }
   }
 
   document.querySelectorAll(".cook-preset-btn").forEach((btn) => {
@@ -7230,6 +7263,7 @@
         duration_seconds: parseFloat(document.getElementById("cookDurRange").value || "39"),
         aspect_ratio: "9:16",
         audio_mode: document.getElementById("cookAudioModeSelect").value || "voiceover_bgm",
+        tiktok_vlog_style: document.getElementById("cookTiktokVlogStyleSelect")?.value || "kim_anh_rec",
         voice_id: document.getElementById("cookVoiceSelect").value || "vi-VN-HoaiMyNeural",
         voiceover_script_vi: document.getElementById("cookVoiceoverScriptInput").value.trim(),
         music_url: document.getElementById("cookMusicUrlInput").value.trim(),

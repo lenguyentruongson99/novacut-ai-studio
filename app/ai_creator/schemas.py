@@ -92,6 +92,20 @@ class DanceGenerateRequest(BaseModel):
     framing_mode: Literal["auto_preset", "three_quarter_thigh", "full_body_shoes"] = "auto_preset"
     stage_particles: Literal["none", "sparkles", "sakura", "lasers"] = "none"
     shop_tag_text: str = ""  # Optional subtle corner product/shop badge (empty = 100% clean canvas like the 7 TikTok refs)
+    tiktok_format: Literal[
+        "standard_dance",
+        "beat_drop_transform",
+        "split_50_50_compare",
+        "tryon_set1_set2_haul",
+    ] = "standard_dance"
+    conversion_pill_style: Literal[
+        "none",
+        "pain_point_yellow",
+        "meme_vs_check",
+        "comic_set_sparkle",
+    ] = "none"
+    model_size_badge: str = ""  # VD: Mẫu 1m60 - 47kg (Mặc Size S) • Sẵn giỏ hàng 🛒
+    hook_headline_vi: str = ""  # VD: Che bắp tay • Mỡ lưng • Tôn vòng eo đỉnh ✨
     shop_safe_audio: bool = True  # Micro-pitch audio shield so attaching TikTok Shop yellow basket avoids music mute
     driving_dance_url: str = ""  # Optional TikTok/Shorts video URL whose exact dance moves will be cloned!
     song_banner_text: str = ""
@@ -133,7 +147,14 @@ class CookingVlogRequest(BaseModel):
     precomputed_cook_path: str = ""  # Optional KOC model portrait bridged from Dance Studio
     duration_seconds: float = Field(default=39.0, ge=20.0, le=95.0)
     aspect_ratio: AspectRatioType = "9:16"
-    audio_mode: Literal["bgm_only", "voiceover_bgm", "music_url"] = "voiceover_bgm"
+    audio_mode: Literal["bgm_only", "voiceover_bgm", "vinahouse_bgm", "music_url"] = "voiceover_bgm"
+    tiktok_vlog_style: Literal[
+        "kim_anh_rec",
+        "morning_5am_clock",
+        "reverse_hook_tasting",
+        "bento_labels_d42",
+        "cottagecore_minivlog",
+    ] = "kim_anh_rec"
     voice_id: str = "vi-VN-HoaiMyNeural"
     voiceover_script_vi: str = ""
     music_url: str = ""

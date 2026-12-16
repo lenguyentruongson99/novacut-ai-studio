@@ -190,7 +190,7 @@ from .yt_reup_studio import (
 
 app = FastAPI(
     title="NovaCut AI Studio — Tải 4K • Dịch Lồng Tiếng • Giọng TTS • Edit Logo/Làm Mờ • Phim AI Cử Động Tay Chân 60fps",
-    version="9.9.0",
+    version="10.0.0",
 )
 
 
@@ -253,7 +253,7 @@ async def _on_startup() -> None:
 @app.get("/api/config")
 async def get_config() -> dict:
     return {
-        "app_version": "9.9.0",
+        "app_version": "10.0.0",
         "output_root": str(get_output_root()),
         "voices": SUPPORTED_VOICES,
         "narration_voices": NARRATION_VOICES,

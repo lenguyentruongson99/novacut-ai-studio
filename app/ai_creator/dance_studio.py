@@ -1241,6 +1241,188 @@ async def create_female_dance_video(
         or req.custom_character_prompt.strip()
         or req.outfit_prompt.strip()
     )
+
+    def _apply_optional_conversion_pill(target_mp4: Path, fps_v: int) -> None:
+        if req.conversion_pill_style == "none":
+            return
+        from .tiktok_viral_formats import make_fashion_conversion_overlay_rgba
+
+        ov_arr = make_fashion_conversion_overlay_rgba(
+            width, height, req.conversion_pill_style, req.hook_headline_vi, req.model_size_badge
+        )
+        if ov_arr is None:
+            return
+        pill_png = proj_dir / "tt_conv_pill.png"
+        Image.fromarray(ov_arr, mode="RGBA").save(pill_png)
+        tmp_mp4 = proj_dir / "tt_conv_out.mp4"
+        ffmpeg_bin, _ = ensure_ffmpeg()
+        enc_c = "h264_videotoolbox" if ffmpeg_has_videotoolbox() else "libx264"
+        enc_a = (
+            ["-c:v", enc_c, "-q:v", "74", "-pix_fmt", "yuv420p", "-tag:v", "avc1"]
+            if enc_c == "h264_videotoolbox"
+            else ["-c:v", "libx264", "-preset", "veryfast", "-crf", "18", "-pix_fmt", "yuv420p", "-tag:v", "avc1"]
+        )
+        subprocess.run(
+            [
+                ffmpeg_bin, "-y", "-nostats", "-loglevel", "error",
+                "-i", str(target_mp4), "-i", str(pill_png),
+                "-filter_complex", f"[0:v][1:v]overlay=0:0,fps={fps_v},format=yuv420p[vout]",
+                "-map", "[vout]", "-map", "0:a?", *enc_a, "-c:a", "copy", "-movflags", "+faststart", str(tmp_mp4),
+            ],
+            check=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+        )
+        tmp_mp4.replace(target_mp4)
+
+    # =========================================================================
+    # MODE 0 (VIRAL TIKTOK FORMATS v10.0): BEAT-DROP TRANSFORM / 50-50 SPLIT / MULTI-SET HAUL
+    # =========================================================================
+    if req.tiktok_format in ("beat_drop_transform", "split_50_50_compare", "tryon_set1_set2_haul"):
+        from .tiktok_viral_formats import (
+            make_fashion_conversion_overlay_rgba,
+            render_beat_drop_transformation_video,
+            render_split_50_50_compare_video,
+        )
+        from .hypercut_engine import render_lifelike_60fps_human_shot
+
+        hc_dir = BASE_DIR / "static" / "realistic_hypercut"
+        fps_v = 60 if int(req.target_fps) >= 50 else 30
+        out_mp4 = proj_dir / "output.mp4"
+        v_previews: list[str] = []
+
+        before_src = hc_dir / "tt_trans_before_home.jpg"
+        if uploaded_photo and uploaded_photo.exists() and uploaded_garment and uploaded_garment.exists():
+            dressed_img, v_previews, vton_lbl = await prepare_fashion_model_portrait(
+                req=req, proj_dir=proj_dir, width=width, height=height,
+                uploaded_photo=uploaded_photo, uploaded_garment=uploaded_garment, progress_cb=progress_cb,
+            )
+            before_src = proj_dir / "model_base.jpg" if (proj_dir / "model_base.jpg").exists() else uploaded_photo
+            after_srcs = [dressed_img]
+        elif user_had_custom_photo:
+            dressed_img, v_previews, vton_lbl = await prepare_fashion_model_portrait(
+                req=req, proj_dir=proj_dir, width=width, height=height,
+                uploaded_photo=uploaded_photo, uploaded_garment=uploaded_garment, progress_cb=progress_cb,
+            )
+            after_srcs = [dressed_img]
+        else:
+            vton_lbl = ""
+            if preset["id"] == "tt_vanity_fitcheck_crop":
+                after_srcs = [hc_dir / "tt_mirror_fitcheck_01.jpg", hc_dir / "tt_mirror_fitcheck_02.jpg"]
+            elif preset["id"] == "tt_cardigan_bedroom":
+                after_srcs = [hc_dir / "seq_dance_02.jpg", hc_dir / "seq_dance_03.jpg", hc_dir / "seq_dance_04.jpg"]
+            else:
+                after_srcs = [hc_dir / "tt_trans_after_glam_01.jpg", hc_dir / "tt_trans_after_glam_02.jpg"]
+
+        before_fit = proj_dir / "pose_before.jpg"
+        _fit_cover(Image.open(before_src), width, height).save(before_fit, format="JPEG", quality=93)
+        if before_fit.name not in v_previews:
+            v_previews.append(before_fit.name)
+        after_fits: list[Path] = []
+        for idx_a, ap in enumerate(after_srcs, start=1):
+            if ap.exists():
+                af = proj_dir / f"pose_after_{idx_a:02d}.jpg"
+                _fit_cover(Image.open(ap), width, height).save(af, format="JPEG", quality=93)
+                after_fits.append(af)
+                if af.name not in v_previews:
+                    v_previews.append(af.name)
+
+        if req.tiktok_format == "beat_drop_transform":
+            if progress_cb:
+                progress_cb(62, f"✨ Đang dựng Biến Hình Đập Nhịp Beat-Drop ({fps_v}fps • {bpm} BPM)...")
+            await asyncio.to_thread(
+                render_beat_drop_transformation_video,
+                before_fit, after_fits or [before_fit], music_wav, out_mp4,
+                width, height, fps_v, bpm,
+                req.conversion_pill_style, req.hook_headline_vi, req.model_size_badge, req.shop_safe_audio,
+            )
+            eng_lbl = f"TikTok Biến Hình Beat-Drop {fps_v}fps (MoveNet 17-Khớp{' + ' + vton_lbl if vton_lbl else ''})"
+        elif req.tiktok_format == "split_50_50_compare":
+            if progress_cb:
+                progress_cb(62, f"⚖️ Đang dựng So Kè Đôi 50/50 Trước & Sau ({fps_v}fps • {bpm} BPM)...")
+            await asyncio.to_thread(
+                render_split_50_50_compare_video,
+                before_fit, (after_fits[0] if after_fits else before_fit), music_wav, out_mp4,
+                width, height, fps_v, bpm,
+                req.hook_headline_vi, req.model_size_badge, req.shop_safe_audio,
+            )
+            eng_lbl = f"TikTok So Kè 50/50 Song Song {fps_v}fps (MoveNet 17-Khớp)"
+        else:
+            # tryon_set1_set2_haul: Multi-Set Try-On Haul (Set 1 -> Set 2 -> Set 3) with CapCut sparkle badges!
+            if progress_cb:
+                progress_cb(62, f"🛍️ Đang dựng Haul Thử Đồ Đa Set (Set 1 → Set 2 → Set 3 • {fps_v}fps)...")
+            haul_sets = (
+                after_fits
+                if user_had_custom_photo and len(after_fits) >= 1
+                else [
+                    p for p in [
+                        hc_dir / "seq_dance_02.jpg",
+                        hc_dir / "tt_mirror_fitcheck_02.jpg",
+                        hc_dir / "tt_trans_after_glam_02.jpg",
+                    ] if p.exists()
+                ]
+            )
+            v_previews = []
+            for idx_h, hp in enumerate(haul_sets, start=1):
+                dst_h = proj_dir / f"haul_set_{idx_h:02d}.jpg"
+                _fit_cover(Image.open(hp), width, height).save(dst_h, format="JPEG", quality=93)
+                v_previews.append(dst_h.name)
+            n_shots = max(6, int(round(actual_dur / 1.15)))
+            sub_dur = actual_dur / n_shots
+            haul_clips: list[Path] = []
+            for si in range(n_shots):
+                set_no = ((si * len(haul_sets)) // n_shots) % len(haul_sets)
+                ov_set = make_fashion_conversion_overlay_rgba(
+                    width, height,
+                    req.conversion_pill_style if req.conversion_pill_style != "none" else "comic_set_sparkle",
+                    hook_text=req.hook_headline_vi,
+                    size_badge_text=req.model_size_badge,
+                    set_label=f"Set {set_no + 1} ✨",
+                )
+                c_p = proj_dir / f"haul_clip_{si + 1:02d}.mp4"
+                frm = ["wide_24mm", "medium_35mm", "face_reaction_85mm"][si % 3]
+                await asyncio.to_thread(
+                    render_lifelike_60fps_human_shot,
+                    haul_sets[set_no], c_p, sub_dur, width, height, fps_v,
+                    frm, False, si > 0, ov_set, req.seed + si * 11, "dance_soi_dong", bpm,
+                )
+                haul_clips.append(c_p)
+            ffmpeg_bin, _ = ensure_ffmpeg()
+            ct = proj_dir / "haul_concat.txt"
+            ct.write_text("\n".join(f"file '{c.name}'" for c in haul_clips), encoding="utf-8")
+            vo = proj_dir / "haul_vo.mp4"
+            await asyncio.to_thread(
+                subprocess.run,
+                [ffmpeg_bin, "-y", "-nostats", "-loglevel", "error", "-f", "concat", "-safe", "0", "-i", str(ct), "-c:v", "copy", str(vo)],
+                cwd=str(proj_dir), check=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+            )
+            af = "asetrate=44100*1.018,aresample=44100,atempo=0.9823,alimiter=limit=0.96" if req.shop_safe_audio else "aresample=44100"
+            await asyncio.to_thread(
+                subprocess.run,
+                [
+                    ffmpeg_bin, "-y", "-nostats", "-loglevel", "error",
+                    "-i", str(vo), "-t", f"{actual_dur:.3f}", "-i", str(music_wav),
+                    "-filter_complex", f"[1:a]{af}[aout]", "-map", "0:v:0", "-map", "[aout]",
+                    "-c:v", "copy", "-c:a", "aac", "-b:a", "192k", "-shortest", "-movflags", "+faststart", str(out_mp4),
+                ],
+                check=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+            )
+            eng_lbl = f"TikTok Haul Thử Đồ Đa Set {fps_v}fps ({len(haul_sets)} Set • MoveNet 17-Khớp)"
+
+        thumb_src = after_fits[0] if after_fits else before_fit
+        thumb = await asyncio.to_thread(
+            generate_viral_thumbnail, thumb_src, proj_dir / "thumbnail.jpg",
+            req.hook_headline_vi.strip() or req.title, f"TIKTOK TREND • {bpm} BPM", width, height,
+        )
+        return {
+            "output_mp4": out_mp4,
+            "thumbnail": thumb.name,
+            "preview_images": v_previews,
+            "bpm": bpm,
+            "shop_caption_pack": build_tiktok_shop_caption_pack(req, bpm),
+            "is_real_motion": True,
+            "motion_engine_used": eng_lbl,
+            "motion_warning": None,
+        }
+
     # =========================================================================
     # MODE 1 (NEW DEFAULT): REALISTIC WAN 2.2 / VIGGLE MOTION-CLONE / KLING DANCE
     # =========================================================================
@@ -1495,14 +1677,19 @@ async def create_female_dance_video(
 
     # Instant 100% Free Photorealistic Limb-Kinematics & Multi-Pose Choreography Modes
     hc_seq_dir = BASE_DIR / "static" / "realistic_hypercut"
-    use_bundled_multipose = (not user_had_custom_photo) and (preset["id"] == "tt_cardigan_bedroom")
-
-    if use_bundled_multipose:
-        seq_names = (
+    preset_multipose_map = {
+        "tt_cardigan_bedroom": (
             ["seq_dance_full_01.jpg", "seq_dance_full_02.jpg", "seq_dance_full_03.jpg"]
             if req.framing_mode == "full_body_shoes"
             else ["seq_dance_01.jpg", "seq_dance_02.jpg", "seq_dance_03.jpg", "seq_dance_04.jpg"]
-        )
+        ),
+        "tt_beatdrop_glam_red": ["tt_trans_after_glam_01.jpg", "tt_trans_after_glam_02.jpg"],
+        "tt_vanity_fitcheck_crop": ["tt_mirror_fitcheck_01.jpg", "tt_mirror_fitcheck_02.jpg"],
+    }
+    use_bundled_multipose = (not user_had_custom_photo) and (preset["id"] in preset_multipose_map)
+
+    if use_bundled_multipose:
+        seq_names = preset_multipose_map[preset["id"]]
         seq_candidates = [hc_seq_dir / nm for nm in seq_names if (hc_seq_dir / nm).exists()]
         if len(seq_candidates) >= 2:
             for idx_s, sp in enumerate(seq_candidates, start=1):
@@ -1618,6 +1805,8 @@ async def create_female_dance_video(
             req.shop_tag_text,
             req.shop_safe_audio,
         )
+
+        await asyncio.to_thread(_apply_optional_conversion_pill, out_mp4, fps_out)
 
     thumb = await asyncio.to_thread(
         generate_viral_thumbnail,

@@ -573,6 +573,28 @@ async def create_long_cooking_vlog_video(
     hc_assets = get_hypercut_assets_dir()
     total_visual_cuts = 0
 
+    from .tiktok_viral_formats import make_cooking_tiktok_step_overlay_rgba
+
+    # Optional 1.65s Reverse-Hook First-Bite Tasting Teaser at 0:00 (@chou.iu 937K-like TikTok hook!)
+    teaser_dur = 0.0
+    if req.tiktok_vlog_style == "reverse_hook_tasting":
+        taste_src = hc_assets / "tt_cook_taste_hook.jpg"
+        if taste_src.exists():
+            teaser_dur = 1.65
+            teaser_ov = make_cooking_tiktok_step_overlay_rgba(
+                width, height, req.tiktok_vlog_style, 0, n_steps,
+                step_title_vi="Thử miếng đầu tiên nóng hổi!", dish_name_vi=req.dish_name,
+                is_overhead=False, is_teaser_hook=True,
+            )
+            teaser_mp4 = proj_dir / "cook_norm_00_teaser.mp4"
+            await asyncio.to_thread(
+                render_lifelike_60fps_human_shot,
+                taste_src, teaser_mp4, teaser_dur, width, height, fps_int,
+                "wide_24mm", True, False, teaser_ov, req.seed + 99, "cook_stir_scoop", 120.0,
+            )
+            norm_clips.append(teaser_mp4)
+            total_visual_cuts += 1
+
     caps = motion_capabilities(req.hf_token, req.muse_api_key, req.gemini_api_key)
     has_any_gpu_key = any(caps.values())
     consecutive_anon_failures = 0
@@ -675,6 +697,24 @@ async def create_long_cooking_vlog_video(
 
         use_rec = rec_png if (i == n_steps - 1 and rec_png is not None) else None
         use_rec_rgba = rec_rgba_arr if (i == n_steps - 1 and rec_rgba_arr is not None) else None
+        tiktok_step_ov = make_cooking_tiktok_step_overlay_rgba(
+            width, height, req.tiktok_vlog_style, i, n_steps,
+            step_title_vi=st.get("title_vi", ""), dish_name_vi=req.dish_name,
+            is_overhead=is_overhead, is_teaser_hook=False,
+        )
+        if tiktok_step_ov is not None and use_rec_rgba is not None:
+            a_t = tiktok_step_ov[:, :, 3:4].astype(np.float32) / 255.0
+            a_r = use_rec_rgba[:, :, 3:4].astype(np.float32) / 255.0
+            a_o = np.clip(a_t + a_r * (1.0 - a_t), 1e-6, 1.0)
+            rgb_o = (tiktok_step_ov[:, :, :3].astype(np.float32) * a_t + use_rec_rgba[:, :, :3].astype(np.float32) * a_r * (1.0 - a_t)) / a_o
+            combined_ov_rgba: Optional[np.ndarray] = np.dstack([np.clip(rgb_o, 0, 255).astype(np.uint8), np.clip(a_o * 255.0, 0, 255).astype(np.uint8)])
+        else:
+            combined_ov_rgba = tiktok_step_ov if tiktok_step_ov is not None else use_rec_rgba
+        if combined_ov_rgba is not None and use_rec is None:
+            step_ov_png = proj_dir / f"step_ov_{i + 1:02d}.png"
+            Image.fromarray(combined_ov_rgba, mode="RGBA").save(step_ov_png)
+            use_rec = step_ov_png
+        use_rec_rgba = combined_ov_rgba
         blob_k = f"{st.get('key', '')} {st.get('title_vi', '')} {st.get('image_action', '')}".lower()
         step_has_steam = any(w in blob_k for w in ("rice", "soup", "meat", "sear", "stirfry", "braise", "fire", "cơm", "canh", "áp chảo", "xào", "kho", "nóng"))
         if i == n_steps - 1 or "wave" in blob_k or "vẫy" in blob_k:
@@ -704,6 +744,10 @@ async def create_long_cooking_vlog_video(
             elif i == n_steps - 1 or "wave" in blob_k:
                 if (hc_assets / "seq_cook_05.jpg").exists():
                     step_pose_pool.append(hc_assets / "seq_cook_05.jpg")
+        elif not has_custom_visual and preset["id"] == "cottagecore_garden_minivlog" and not is_overhead:
+            for nm in ("tt_minivlog_garden_01.jpg", "tt_minivlog_garden_02.jpg"):
+                if (hc_assets / nm).exists():
+                    step_pose_pool.append(hc_assets / nm)
 
         if got_real_3d:
             if is_rapid_cut and step_dur >= shot_target_sec * 1.6:
@@ -829,9 +873,9 @@ async def create_long_cooking_vlog_video(
         stderr=subprocess.PIPE,
     )
 
-    total_dur = sum(step_durs)
+    total_dur = teaser_dur + sum(step_durs)
 
-    # 4. Build master audio track (Voiceover + Cozy BGM, or Music URL/Upload, or Cozy BGM Only)
+    # 4. Build master audio track (Voiceover + Cozy BGM, Upbeat Vinahouse BGM, Music URL/Upload, or Cozy BGM Only)
     master_wav = proj_dir / "cook_master.wav"
     srt_path: Optional[Path] = None
 
@@ -840,6 +884,11 @@ async def create_long_cooking_vlog_video(
         await asyncio.to_thread(prepare_uploaded_music, uploaded_music, bgm_wav, total_dur + 1.0)
     elif req.audio_mode == "music_url" and req.music_url.strip():
         bgm_wav, _ = await asyncio.to_thread(download_music_from_url, req.music_url.strip(), proj_dir, total_dur + 1.0)
+    elif req.audio_mode == "vinahouse_bgm":
+        from .dance_studio import synthesize_dance_music
+
+        bgm_wav = proj_dir / "cook_vinahouse_bgm.wav"
+        await asyncio.to_thread(synthesize_dance_music, bgm_wav, total_dur + 1.0, 134, "vinahouse")
     else:
         bgm_wav = proj_dir / "cook_cozy_bgm.wav"
         await asyncio.to_thread(_synthesize_cozy_morning_vlog_bgm, bgm_wav, total_dur + 1.0)
@@ -856,7 +905,7 @@ async def create_long_cooking_vlog_video(
 
     if req.audio_mode == "voiceover_bgm":
         mix = bgm_arr * 0.22
-        cursor_s = 0.0
+        cursor_s = teaser_dur
         srt_lines: list[str] = []
         srt_idx = 1
         for i, dur_i in enumerate(step_durs):
@@ -891,7 +940,7 @@ async def create_long_cooking_vlog_video(
     else:
         mix = bgm_arr * 0.82
         if req.kitchen_asmr:
-            cursor_s = 0.0
+            cursor_s = teaser_dur
             for i, dur_i in enumerate(step_durs):
                 a0 = int(round(cursor_s * SAMPLE_RATE))
                 foley = _synthesize_step_kitchen_asmr(steps_raw[i], dur_i, req.seed + i * 19)

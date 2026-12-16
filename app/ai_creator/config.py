@@ -341,6 +341,51 @@ DANCER_PRESETS = [
             "sharp natural smartphone depth of field without fake CGI bokeh, completely real human"
         ),
     },
+    {
+        "id": "tt_beatdrop_glam_red",
+        "name": "✨ Biến Hình Lên Đồ Đập Nhịp Beat-Drop (Đồ Ngủ Ở Nhà → Đầm Đỏ Đô Trễ Vai Sang Chảnh • Chuẩn Trend TikTok 220K Tim)",
+        "framing": "three_quarter_thigh",
+        "ref_tiktok_url": "https://www.tiktok.com/@linh_linh2208/video/7698358861639585045",
+        "base_person_prompt": (
+            "Unedited candid vertical 9:16 iPhone 15 video frame of a real 22-year-old Vietnamese young woman in a sunlit bedroom, "
+            "3/4 full-thigh framing, natural fair skin with visible pores, glossy shoulder-length dark layered hair in soft waves with wispy bangs, "
+            "radiant charismatic smile walking confidently toward camera"
+        ),
+        "default_outfit_prompt": "wearing a chic fitted burgundy-red off-shoulder ruched mini dress",
+        "room_prompt": (
+            "inside a sunlit Vietnamese bedroom with light oak wooden wardrobe on left, white sheer window curtains on right and wooden floor, "
+            "sharp unblurred smartphone depth of field, zero CGI, completely real human"
+        ),
+        "identity_prompt": (
+            "Unedited candid vertical 9:16 iPhone 15 video frame of a real 22-year-old Vietnamese young woman in a sunlit bedroom, "
+            "3/4 full-thigh framing, natural fair skin with visible pores, glossy shoulder-length dark layered hair in soft waves with wispy bangs, "
+            "wearing a chic fitted burgundy-red off-shoulder ruched mini dress, "
+            "inside a sunlit Vietnamese bedroom with light oak wooden wardrobe on left, white sheer window curtains on right and wooden floor, "
+            "sharp unblurred smartphone depth of field, zero CGI, completely real human"
+        ),
+    },
+    {
+        "id": "tt_vanity_fitcheck_crop",
+        "name": "🪞 Gương Bàn Trang Điểm Khoe Eo & Độ Co Giãn Cạp Quần (Croptop Đen + Quần Suông Cạp Cao Kem • Chuẩn Shop 76K Tim)",
+        "framing": "three_quarter_thigh",
+        "ref_tiktok_url": "https://www.tiktok.com/@nguyennhatha0710",
+        "base_person_prompt": (
+            "Unedited candid vertical 9:16 iPhone 15 video frame of a real 22-year-old Vietnamese fashion shop girl, 3/4 knee-up framing, "
+            "natural fair skin with real pores, dark layered hair with stray baby hairs, bright friendly smile while demonstrating outfit waist fit"
+        ),
+        "default_outfit_prompt": "wearing a fitted black ribbed short-sleeve crop top and high-waisted cream wide-leg trousers",
+        "room_prompt": (
+            "inside a warm-lit Vietnamese vanity bedroom with wooden dresser, warm mirror glow and cream wall, "
+            "sharp unblurred smartphone depth of field, zero DSLR bokeh, completely real human"
+        ),
+        "identity_prompt": (
+            "Unedited candid vertical 9:16 iPhone 15 video frame of a real 22-year-old Vietnamese fashion shop girl, 3/4 knee-up framing, "
+            "natural fair skin with real pores, dark layered hair with stray baby hairs, bright friendly smile, "
+            "wearing a fitted black ribbed short-sleeve crop top and high-waisted cream wide-leg trousers, "
+            "inside a warm-lit Vietnamese vanity bedroom with wooden dresser, warm mirror glow and cream wall, "
+            "sharp unblurred smartphone depth of field, zero DSLR bokeh, completely real human"
+        ),
+    },
 ]
 
 MC_AVATAR_PRESETS = [
@@ -827,6 +872,62 @@ COOKING_VLOG_PRESETS = [
                 "image_action": "snapping the natural bamboo lid onto the glass bento container, holding it up briefly with a cheerful natural smile and playful wave toward the camera",
                 "motion_prompt": "The woman closes the bamboo lid onto the glass bento box, lifts it gently with a cheerful natural smile toward the camera and gives a quick friendly wave, static tripod smartphone camera.",
                 "dur": 6.0,
+            },
+        ],
+    },
+    {
+        "id": "cottagecore_garden_minivlog",
+        "name": "🌿 Mẫu #5 Bếp Cửa Sổ Vườn Nắng \"Mini vlog\" (Nón Cói • Tóc Tết • Chả Giò & Rau Vườn • Chuẩn Trend Cô Thỏ 26K Tim)",
+        "default_title": "Mini Vlog Bếp Nhỏ Ngập Nắng Làm Bữa Trưa Bình Yên",
+        "default_dish": "Chả giò vàng giòn nhà làm, bún tươi, rau thơm vườn nhà & nước chấm chua ngọt",
+        "cook_dna": (
+            "real 24-year-old Vietnamese young woman, natural unretouched fair skin, wearing a woven straw hat over a single long dark braid down her back, "
+            "a cream fitted long-sleeve cotton top and a blue-and-white gingham check midi skirt"
+        ),
+        "kitchen_dna": (
+            "cozy rustic Vietnamese countryside kitchen with warm wooden countertop and white ceramic apron sink facing a large open window "
+            "overlooking a bright sunlit lush green garden, woven baskets, ceramic dishes, unedited candid vertical 9:16 iPhone 15 video frame, sharp unblurred background, zero CGI"
+        ),
+        "steps": [
+            {
+                "key": "mv_01_rinse",
+                "title_vi": "Rửa rau thơm bên khung cửa sổ ngập nắng vườn",
+                "narration_vi": "Một buổi sáng cuối tuần bình yên bên góc bếp nhỏ ngập nắng, mình ra vườn hái mớ rau thơm vào rửa sạch nè.",
+                "image_action": "seen from a 3/4 back-side angle at the wooden countertop and white ceramic sink facing the sunlit green garden window, rinsing fresh green herbs and lettuce in open sunlight",
+                "motion_prompt": "The young Vietnamese woman in a straw hat and gingham skirt gently rinses fresh green herbs at the ceramic sink facing the sunny green garden window, natural arm and hand movements, static smartphone camera.",
+                "dur": 6.5,
+            },
+            {
+                "key": "mv_02_prep",
+                "title_vi": "Cuốn chả giò thủ công gọn gàng trên thớt gỗ",
+                "narration_vi": "Tự tay cuốn từng cuốn chả giò nhỏ xinh trên mặt bàn gỗ ấm áp, nghe tiếng chim hót ngoài vườn thấy nhẹ lòng ghê.",
+                "image_action": "at the warm wooden countertop facing the sunlit garden window, rolling fresh Vietnamese spring rolls on a wooden cutting board with neat natural hands",
+                "motion_prompt": "The woman neatly rolls spring rolls on the wooden counter by the sunlit garden window, brisk natural hand movements, static tripod smartphone camera.",
+                "dur": 6.5,
+            },
+            {
+                "key": "mv_03_fry",
+                "title_vi": "Chiên chả giò vàng ươm giòn rụm thơm nức",
+                "narration_vi": "Thả chả giò vào chảo dầu sôi lăn tăn cho tới khi lớp vỏ chuyển màu vàng ươm giòn rụm thơm nức cả gian bếp.",
+                "image_action": "standing at the wooden kitchen counter turning golden crispy Vietnamese spring rolls in a small pan with bamboo chopsticks, gentle steam rising",
+                "motion_prompt": "The woman turns sizzling golden spring rolls in the pan using bamboo chopsticks with natural wrist motion and light rising steam, static tripod camera.",
+                "dur": 6.5,
+            },
+            {
+                "key": "mv_04_plate",
+                "title_vi": "Bày mâm bún chả giò & rau vườn ra đĩa gốm",
+                "narration_vi": "Xếp chả giò nóng hổi ra đĩa gốm cùng bún tươi, rau sống xanh mướt và chén nước chấm chua ngọt.",
+                "image_action": "OVERHEAD_ONLY: Unedited 45-degree top-down iPhone 15 close-up (NO person) of a rustic ceramic plate of crispy golden Vietnamese spring rolls, white rice vermicelli, fresh green garden herbs and dipping sauce on a sunlit wooden kitchen counter by a green garden window",
+                "motion_prompt": "Gentle handheld close-up hovering over a sunlit ceramic plate of crispy golden spring rolls, fresh garden herbs and dipping sauce on a warm wooden counter.",
+                "dur": 5.5,
+            },
+            {
+                "key": "mv_05_smile",
+                "title_vi": "Quay lại mỉm cười mời cả nhà thưởng thức",
+                "narration_vi": "Mâm cơm nhà giản dị đã xong rồi, mời cả nhà cùng thưởng thức bữa trưa bình yên với mình nha!",
+                "image_action": "turning 3/4 toward the camera with a warm joyful candid smile while holding the ceramic plate of freshly fried golden Vietnamese spring rolls and herbs in the sunlit garden-window kitchen",
+                "motion_prompt": "The woman turns warmly toward the camera holding the plate of golden spring rolls with a gentle joyful smile and slight head nod in sunlit kitchen, static smartphone camera.",
+                "dur": 6.5,
             },
         ],
     },
