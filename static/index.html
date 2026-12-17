@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>NovaCut AI Studio — Tải 4K • Dịch Đa Ngữ • Giọng Đọc TTS • Edit Logo & Làm Mờ • Tạo Phim AI</title>
-  <link rel="stylesheet" href="/style.css?v=10.2" />
+  <link rel="stylesheet" href="/style.css?v=11.0.1" />
 </head>
 <body>
   <div class="bg-glow bg-glow-pink"></div>
@@ -54,6 +54,7 @@
       <button type="button" class="ws-btn" data-ws="creator">🎬 6. Phim AI • Nhảy &amp; Nấu Ăn</button>
       <button type="button" class="ws-btn" data-ws="livepub">📡 7. Live • Đăng Kênh • Telegram</button>
       <button type="button" class="ws-btn" data-ws="vault">📂 8. Kho Tệp Máy Mac</button>
+      <button type="button" class="ws-btn" data-ws="dramahub" style="border-color:rgba(245,158,11,0.58);color:#fde68a;font-weight:750;">🐉 9. Phim Ngắn Bilibili/Douyin A→Z (DramaHub)</button>
     </nav>
 
     <!-- ======================================================================= -->
@@ -3411,6 +3412,408 @@
         <div class="dl-items-list" id="vaultGrid"></div>
       </section>
     </div>
+
+    <!-- ======================================================================= -->
+    <!-- PHÒNG 9: DRAMAHUB PRO — SĂN & DỊCH PHIM NGẮN TRUNG QUỐC A→Z TỰ ĐỘNG    -->
+    <!-- ======================================================================= -->
+    <div id="ws-dramahub" class="ws-pane">
+      <div class="input-tabs" style="margin-bottom:12px;">
+        <button type="button" class="tab-btn active" data-dhtab="dh-explore" style="border-color:rgba(245,158,11,0.55);color:#fde68a;font-weight:700;">🔎 1. Săn Phim Ngắn Hot (Bilibili • Douyin • YT)</button>
+        <button type="button" class="tab-btn" data-dhtab="dh-factory" style="border-color:rgba(244,63,94,0.55);color:#fecdd3;font-weight:700;">⚡ 2. Xưởng Làm Phim Tự Động A→Z &amp; Cắt Tập</button>
+        <button type="button" class="tab-btn" data-dhtab="dh-poster" style="border-color:rgba(168,85,247,0.55);color:#e9d5ff;font-weight:700;">👑 3. Vẽ Ảnh Bìa Poster 3D Vương Miện</button>
+        <button type="button" class="tab-btn" data-dhtab="dh-autopost" style="border-color:rgba(16,185,129,0.55);color:#a7f3d0;font-weight:700;">📅 4. Đăng Loạt Cả Bộ N Tập &amp; Lịch Giờ Vàng</button>
+      </div>
+
+      <!-- TAB 9.1: SĂN PHIM NGẮN HOT BILIBILI / DOUYIN / YOUTUBE & QUÉT QR BILIBILI -->
+      <div id="dh-explore" class="dhtab-pane card">
+        <div class="dl-hero-head">
+          <div>
+            <h2>🔎 Săn Phim Ngắn Trung Quốc Đang Hot (<code>短剧</code>) — Tự Chấm Điểm Cuốn View &amp; Đặt Tên Tiếng Việt 2 Vế</h2>
+            <p class="field-hint">Bấm chọn chủ đề hoặc gõ tiếng Việt (tự dịch sang tiếng Trung + lọc bỏ vlog/tóm tắt/phim khoá trả phí). Bấm <strong>⚡ Làm Phim Này A→Z</strong> để máy tự tải, dịch đúng xưng hô, phân vai giọng CapCut, che Sub/Logo Bilibili, vẽ Poster 3D &amp; cắt thành N tập!</p>
+          </div>
+          <div style="display:flex;gap:7px;flex-wrap:wrap;align-items:center;">
+            <span class="pill pill-tech" id="dhBiliCookieBadge">Bilibili: Chưa quét QR</span>
+            <button type="button" class="btn-probe" id="dhToggleCookiePanelBtn" style="padding:6px 11px;font-size:12px;border-color:#38bdf8;color:#bae6fd;">📱 Đăng Nhập QR Bilibili / Cookie Douyin</button>
+          </div>
+        </div>
+
+        <!-- BẢNG QUÉT MÃ QR APP BILIBILI & DÁN COOKIE DOUYIN MIỄN PHÍ -->
+        <div id="dhCookiePanel" class="subpanel hidden" style="margin:10px 0 12px 0;border-color:rgba(56,189,248,0.52);background:rgba(12,24,46,0.82);">
+          <div class="grid-2-gap">
+            <div>
+              <h4 style="color:#7dd3fc;margin-bottom:6px;">📱 Cách 1 (Nhanh nhất): Quét Mã QR App Bilibili Trên Điện Thoại</h4>
+              <p class="small-note" style="margin-bottom:8px;">Mở ứng dụng Bilibili trên điện thoại → bấm biểu tượng Quét QR → quét mã dưới đây để tự lưu Cookie VIP 1080p &amp; không bao giờ bị Bilibili chặn tìm kiếm!</p>
+              <button type="button" class="btn-probe" id="dhStartBiliQrBtn">📲 Tạo Mã QR Đăng Nhập Bilibili Ngay</button>
+              <div id="dhQrStatusText" class="small-note" style="margin-top:7px;color:#fde68a;font-weight:600;"></div>
+              <div id="dhQrSvgBox" class="hidden" style="margin-top:8px;width:185px;height:185px;padding:8px;background:#fff;border-radius:12px;"></div>
+            </div>
+            <div>
+              <h4 style="color:#a7f3d0;margin-bottom:6px;">🔑 Cách 2: Dán Cookie Bilibili &amp; Cookie Douyin (Tải Phim Douyin Miễn Phí Không Tốn TikHub)</h4>
+              <div class="form-group" style="margin-bottom:7px;">
+                <label class="field-label">Cookie Bilibili (SESSDATA=...; bili_jct=...)</label>
+                <input type="password" id="dhBiliCookieInput" placeholder="Dán dòng Cookie Bilibili (hoặc dùng Quét QR bên trái)..." />
+              </div>
+              <div class="form-group" style="margin-bottom:8px;">
+                <label class="field-label">Cookie Douyin (để tải thẳng link phim Douyin miễn phí)</label>
+                <input type="password" id="dhDouyinCookieInput" placeholder="Mở douyin.com → F12 Network → chép dòng Cookie dán vào đây..." />
+              </div>
+              <button type="button" class="btn-save-dl" id="dhSaveCookiesBtn" style="width:100%;">💾 Lưu &amp; Đồng Bộ Cookie Cho Toàn Bộ Tool</button>
+            </div>
+          </div>
+        </div>
+
+        <!-- 12 CHỦ ĐỀ PHIM NGẮN HOT (BẤM LẠI SẼ XOAY VÒNG NHÓM TỪ KHOÁ MỚI) -->
+        <div class="lang-chips" id="dhTopicChips" style="margin:10px 0;"></div>
+
+        <div class="grid-2-gap" style="margin-bottom:10px;">
+          <div style="display:flex;gap:7px;flex-wrap:wrap;">
+            <input type="text" id="dhSearchInput" placeholder="Gõ tiếng Việt (VD: mẹ chồng ép ly hôn, tổng tài sủng vợ, lão tổ...) hoặc dán link Bilibili / Douyin / YT..." style="flex:1;min-width:230px;" />
+            <button type="button" class="btn-primary" id="dhRunSearchBtn" style="margin:0;width:auto;padding:10px 18px;">🔎 Tìm Phim Ngay</button>
+          </div>
+          <div class="quick-row-3" style="gap:7px;">
+            <select id="dhSearchSourceSelect">
+              <option value="both" selected>🌐 Bilibili + YouTube Phim Ngắn</option>
+              <option value="bilibili">📺 Chỉ Bilibili (Miễn phí)</option>
+              <option value="youtube">▶️ Chỉ YouTube Phim Ngắn</option>
+            </select>
+            <select id="dhSearchDurSelect">
+              <option value="all" selected>⏱️ Mọi thời lượng</option>
+              <option value="full_20_180m">🎬 Trọn bộ dài (15 – 180 phút)</option>
+              <option value="short_under_20m">⚡ Tập lẻ ngắn (&lt; 20 phút)</option>
+            </select>
+            <select id="dhSearchOrderSelect">
+              <option value="totalrank" selected>🏆 Đang Hot Nhất</option>
+              <option value="click">👀 Nhiều Lượt Xem Nhất</option>
+              <option value="pubdate">🆕 Mới Đăng (Ít Kênh Đụng Hàng)</option>
+            </select>
+          </div>
+        </div>
+
+        <div id="dhSearchMetaBanner" class="small-note" style="margin-bottom:8px;color:#93c5fd;"></div>
+
+        <!-- BẢNG XEM ĐỦ CÁC TẬP CỦA BỘ PHIM (HIỆN KHI BẤM "XEM ĐỦ TẬP") -->
+        <div id="dhSeriesEpisodesPanel" class="subpanel hidden" style="margin-bottom:12px;border-color:rgba(250,204,21,0.55);background:rgba(15,23,42,0.90);">
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:8px;">
+            <strong id="dhSeriesPanelTitle" style="color:#fde68a;font-size:14px;">📑 Danh sách các tập trong bộ phim</strong>
+            <button type="button" class="btn-ghost-sm" id="dhCloseSeriesPanelBtn">✖ Đóng danh sách tập</button>
+          </div>
+          <div id="dhSeriesEpisodesList" class="layer-list" style="max-height:240px;overflow-y:auto;"></div>
+        </div>
+
+        <div id="dhSearchResultsGrid" class="dl-items-list"></div>
+      </div>
+
+      <!-- TAB 9.2: XƯỞNG LÀM PHIM NGẮN TỰ ĐỘNG A→Z (CHUẨN DRAMAHUB 1.0.24) -->
+      <div id="dh-factory" class="dhtab-pane card hidden">
+        <div class="dl-hero-head">
+          <div>
+            <h2>⚡ Xưởng Làm Phim Ngắn Tự Động A→Z — Dịch Đúng Vai Nam/Nữ • Che Sub &amp; Chữ Bilibili • Poster 3D • Cắt Tập</h2>
+            <p class="field-hint">Quy trình 6 bước khép kín chạy thẳng trên chip Apple M1: <strong>Tải phim → Nghe &amp; căn mốc mở miệng → Phân vai F0 &amp; Soát xưng hô → Lồng tiếng CapCut → Che Sub Trung + Che Logo Bilibili → Vẽ Poster 3D &amp; Cắt N Tập kèm 3s Mở đầu gay cấn!</strong></p>
+          </div>
+        </div>
+
+        <div class="subpanel" style="margin-bottom:12px;border-color:rgba(244,63,94,0.45);">
+          <label class="field-label">1. Nguồn Phim Ngắn Cần Làm Tự Động (Dán Link Bilibili / Douyin / YouTube, Chọn từ Kho Tệp hoặc Tải Tệp Lên)</label>
+          <div class="grid-2-gap">
+            <div class="form-group">
+              <input type="text" id="dhAutoUrlInput" placeholder="Dán link Bilibili (BV...), Douyin hoặc YouTube phim ngắn vào đây..." />
+            </div>
+            <div class="form-group">
+              <select id="dhAutoVaultSelect"><option value="">-- Hoặc chọn Video có sẵn từ Kho Tệp Máy Mac --</option></select>
+            </div>
+            <div class="form-group">
+              <input type="text" id="dhAutoTitleInput" placeholder="Tên phim Tiếng Việt (Bỏ trống = AI tự đặt tên 2 vế hút view từ tên gốc)" />
+            </div>
+            <div class="form-group">
+              <input type="file" id="dhAutoVideoFileInput" accept="video/*" />
+            </div>
+          </div>
+        </div>
+
+        <div class="grid-2-gap">
+          <!-- CỘT TRÁI: PHÂN VAI GIỌNG CAPCUT & XƯNG HÔ ĐÚNG VAI -->
+          <div class="subpanel" style="border-color:rgba(56,189,248,0.4);">
+            <h4 style="margin-bottom:8px;">🎭 2. Phân Vai Giọng Nam / Nữ / Bé Con &amp; Soát Xưng Hô Đúng Vai</h4>
+            <div class="form-group" style="margin-bottom:8px;">
+              <label class="field-label">👨 Giọng Nam Chính (Tổng tài / Nam thần / Lão tổ)</label>
+              <select id="dhMaleVoiceSelect"></select>
+            </div>
+            <div class="form-group" style="margin-bottom:8px;">
+              <label class="field-label">👩 Giọng Nữ Chính (Ngôn tình / Gia đình / Review)</label>
+              <select id="dhFemaleVoiceSelect"></select>
+            </div>
+            <div class="form-group" style="margin-bottom:8px;">
+              <label class="field-label">👧 Giọng Trẻ Em / Thiếu Nữ (Tự kích hoạt khi F0 &gt; 268Hz)</label>
+              <select id="dhChildVoiceSelect"></select>
+            </div>
+            <div class="checkbox-stack" style="margin-bottom:8px;">
+              <label class="check-item"><input type="checkbox" id="dhAutoPitchCastCheck" checked /><span>🎯 <strong>Tự đo cao độ F0 từng câu</strong> để phân vai giọng Nam / Nữ / Bé con tự động</span></label>
+              <label class="check-item"><input type="checkbox" id="dhReviewPronounCheck" checked /><span>🧠 <strong>Lập bảng nhân vật &amp; soát xưng hô đúng vai</strong> (không đảo ngược anh/em, vợ/chồng, mẹ/con)</span></label>
+            </div>
+            <div class="form-group">
+              <label class="field-label">📝 Ghi chú tên riêng / cặp xưng hô cố định (tuỳ chọn)</label>
+              <input type="text" id="dhGlossaryInput" placeholder="VD: Lâm Phong = Tổng tài (xưng tôi - cô); Tô Uyển = Vợ..." />
+            </div>
+          </div>
+
+          <!-- CỘT PHẢI: KHUNG HÌNH, TỰ CHE SUB GỐC, CHE LOGO BILIBILI & CHỮ CHẠY -->
+          <div class="subpanel" style="border-color:rgba(16,185,129,0.4);">
+            <h4 style="margin-bottom:8px;">🛡️ 3. Khung Hình Reels/YouTube • Tự Che Phụ Đề Gốc &amp; Chữ Chìm Bilibili</h4>
+            <div class="grid-2-gap" style="margin-bottom:8px;">
+              <div class="form-group">
+                <label class="field-label">Làm phim để đăng lên</label>
+                <select id="dhAspectSelect">
+                  <option value="vertical_9_16" selected>📱 Dọc 9:16 (FB Reels / TikTok — Phủ nền mờ không viền đen)</option>
+                  <option value="horizontal_16_9">🖥️ Ngang 16:9 (YouTube / Bài Fanpage Full)</option>
+                  <option value="keep_original">🎞️ Giữ nguyên khung hình gốc</option>
+                </select>
+              </div>
+              <div class="form-group">
+                <label class="field-label">Kiểu chữ Phụ đề Tiếng Việt</label>
+                <select id="dhSubThemeSelect"></select>
+              </div>
+            </div>
+            <div class="checkbox-stack" style="margin-bottom:8px;">
+              <label class="check-item"><input type="checkbox" id="dhAutoBlurSubCheck" checked /><span>🌫️ <strong>Tự động dò &amp; làm mờ khít dải phụ đề tiếng Trung gốc</strong></span></label>
+              <label class="check-item"><input type="checkbox" id="dhAutoCoverWmCheck" checked /><span>🛡️ <strong>Tự tìm chữ chìm "bilibili" / logo góc</strong> &amp; đặt Logo kênh che đúng chỗ</span></label>
+              <label class="check-item"><input type="checkbox" id="dhShowTitleBarCheck" checked /><span>🏷️ Hiện <strong>Thanh tên phim cố định</strong> phía trên suốt tập phim</span></label>
+            </div>
+            <div class="grid-2-gap" style="margin-bottom:8px;">
+              <div class="form-group">
+                <label class="field-label">🖼️ Tải Logo kênh của bạn (tự cắt viền trong suốt thừa)</label>
+                <input type="file" id="dhLogoFileInput" accept="image/*" />
+              </div>
+              <div class="form-group" style="display:flex;align-items:flex-end;">
+                <button type="button" class="btn-ghost-sm" id="dhTestDetectMaskBtn" style="width:100%;border-color:#34d399;color:#6ee7b7;">🔍 Xem Thử Vùng Tự Dò Sub &amp; Logo Gốc</button>
+              </div>
+            </div>
+            <div class="form-group">
+              <label class="field-label">📢 Chữ chạy IN HOA giới thiệu kênh trên đầu phim (5 phút/lần, không gãy 2 dòng)</label>
+              <input type="text" id="dhMarqueeInput" placeholder="VD: PHIM ĐƯỢC VIỆT HOÁ & LỒNG TIẾNG ĐỘC QUYỀN BỞI KÊNH CỦA BẠN - BẤM THEO DÕI ĐỂ XEM TẬP MỚI..." />
+            </div>
+            <div id="dhDetectPreviewBox" class="hidden" style="margin-top:8px;"></div>
+          </div>
+        </div>
+
+        <!-- BƯỚC 4: POSTER 3D, MỞ ĐẦU 3S GAY CẤN, CẮT TẬP KHOẢNG LẶNG & TỰ ĐỘNG ĐĂNG -->
+        <div class="subpanel" style="margin-top:12px;border-color:rgba(245,158,11,0.48);">
+          <h4 style="color:#fde68a;margin-bottom:8px;">👑 4. Ảnh Bìa Poster 3D • Mở Đầu 3 Giây Cảnh Gay Cấn • Cắt Tập Khoảng Lặng &amp; Tự Xếp Hàng Đăng</h4>
+          <div class="quick-row-3" style="margin-bottom:8px;">
+            <div class="form-group">
+              <label class="field-label">Phong cách Ảnh bìa Poster 3D</label>
+              <select id="dhFactoryPosterStyleSelect"></select>
+            </div>
+            <div class="form-group">
+              <label class="field-label">Thời lượng mỗi tập cắt ra (phút): <strong id="dhEpMinLbl">3.5 phút</strong></label>
+              <input type="range" id="dhEpMinRange" min="1" max="15" step="0.5" value="3.5" />
+            </div>
+            <div class="form-group">
+              <label class="field-label">Cỡ chữ Phụ đề (<strong id="dhFontScaleLbl">100%</strong>) &amp; Âm nền gốc (<strong id="dhBgmVolLbl">22%</strong>)</label>
+              <div class="clip-range-pair">
+                <input type="range" id="dhFontScaleRange" min="60" max="150" step="5" value="100" />
+                <input type="range" id="dhBgmVolRange" min="5" max="60" step="5" value="22" />
+              </div>
+            </div>
+          </div>
+          <div class="grid-2-gap">
+            <div class="checkbox-stack">
+              <label class="check-item"><input type="checkbox" id="dhSplitEpsCheck" checked /><span>✂️ <strong>Tự cắt phim dài thành nhiều tập</strong> đúng vào khoảng lặng giữa hai câu thoại</span></label>
+              <label class="check-item"><input type="checkbox" id="dhThreadsSafeCheck" checked /><span>⏱️ <strong> Luôn giữ mỗi tập dưới 4 phút 50 giây</strong> (chuẩn đăng FB Reels &amp; Threads không bị từ chối)</span></label>
+              <label class="check-item"><input type="checkbox" id="dhStampEpBadgeCheck" checked /><span>🔢 <strong>Ghi nhãn số tập «TẬP k/N»</strong> ở góc trên trái phủ suốt mỗi tập</span></label>
+            </div>
+            <div class="checkbox-stack">
+              <label class="check-item"><input type="checkbox" id="dhColdOpen3sCheck" checked /><span>🔥 <strong>Mở đầu 3 giây Cảnh Gay Cấn + Chữ Móc Vàng 3 Tầng</strong> vào đầu mỗi tập giữ chân người lướt</span></label>
+              <label class="check-item"><input type="checkbox" id="dhAutoPosterCheck" checked /><span>👑 <strong>Tự vẽ Ảnh Bìa Poster 3D Vương Miện</strong> cho trọn bộ &amp; từng tập</span></label>
+              <label class="check-item"><input type="checkbox" id="dhAutoQueuePubCheck" /><span>🚀 <strong>Tự động hoàn toàn:</strong> Xuất xong tự xếp tất cả các tập vào Hàng Đăng Loạt (cách nhau 30 phút)</span></label>
+            </div>
+          </div>
+        </div>
+
+        <button type="button" class="btn-primary" id="dhStartAutoDramaBtn" style="margin-top:14px;background:linear-gradient(135deg,#f59e0b,#e11d48);font-size:15px;">
+          🐉 Bắt Đầu Làm Phim Ngắn Tự Động A→Z (Dịch Đúng Vai • Lồng Tiếng • Poster 3D • Cắt Tập)
+        </button>
+
+        <!-- TIẾN TRÌNH & KẾT QUẢ BỘ PHIM NGẮN -->
+        <div id="dhActiveJobCard" class="subpanel hidden" style="margin-top:14px;border-color:rgba(250,204,21,0.55);">
+          <div class="history-header">
+            <div>
+              <h3 id="dhJobTitle" style="color:#fde68a;">Đang xử lý phim ngắn...</h3>
+              <p id="dhJobMsg" class="progress-msg"></p>
+            </div>
+            <div class="progress-pct" id="dhJobPct">0%</div>
+          </div>
+          <div class="progress-bar-track"><div class="progress-bar-fill" id="dhJobFill" style="width:0%"></div></div>
+          <div id="dhJobSummaryBadges" class="small-note" style="margin-top:8px;color:#a7f3d0;"></div>
+          <div id="dhJobCompletedBox" class="hidden" style="margin-top:12px;">
+            <div class="grid-2-gap" style="align-items:start;">
+              <div>
+                <div class="small-note" style="margin-bottom:5px;color:#fde68a;font-weight:700;">👑 Ảnh Bìa Poster 3D Đã Tạo:</div>
+                <img id="dhResPosterImg" src="" alt="Drama Poster" style="width:100%;max-height:380px;object-fit:contain;border-radius:11px;background:#090d16;border:1px solid rgba(250,204,21,0.35);" />
+              </div>
+              <div>
+                <div class="small-note" style="margin-bottom:5px;color:#7dd3fc;font-weight:700;">🎬 Xem Trước Video Thành Phẩm:</div>
+                <video id="dhResMasterVideo" controls playsinline style="width:100%;max-height:380px;border-radius:11px;background:#000;"></video>
+              </div>
+            </div>
+            <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:10px;">
+              <button type="button" class="btn-primary" id="dhQueueAllEpsBtn" style="margin:0;width:auto;padding:9px 16px;">🚀 Đăng Tất Cả Các Tập Của Bộ Phim Này (Xếp Hàng Tự Động)</button>
+              <button type="button" class="btn-probe" id="dhRevealMasterBtn">📂 Mở Tệp Trong Finder</button>
+            </div>
+            <div id="dhEpisodesOutputList" class="dl-items-list" style="margin-top:12px;"></div>
+          </div>
+        </div>
+
+        <div class="subpanel" style="margin-top:16px;">
+          <div class="history-header">
+            <h4 style="color:#f8fafc;">📚 Lịch Sử Các Bộ Phim Ngắn DramaHub Đã Làm</h4>
+            <button type="button" class="btn-ghost-sm" id="dhRefreshJobsBtn">🔄 Làm mới</button>
+          </div>
+          <div id="dhHistoryJobsList" class="dl-items-list" style="margin-top:10px;"></div>
+        </div>
+      </div>
+
+      <!-- TAB 9.3: THIẾT KẾ ẢNH BÌA POSTER PHIM NGẮN 3D VƯƠNG MIỆN -->
+      <div id="dh-poster" class="dhtab-pane card hidden">
+        <div class="dl-hero-head">
+          <div>
+            <h2>👑 Thiết Kế Ảnh Bìa Poster Phim Ngắn 3D — Vương Miện Vàng • Dải Cọ Đỏ • Chuẩn Kênh Phim Dịch Triệu View</h2>
+            <p class="field-hint">Tự đặt chữ bìa 3 dòng đọc liền thành 1 câu gây tò mò mạnh. Hỗ trợ cả <strong>Dọc 9:16</strong> và <strong>Ngang 16:9 Gom Giữa 30% An Toàn Cho Reels</strong> (đăng video ngang lên Facebook Reels bị cắt khung giữa vẫn đủ 100% mặt nhân vật &amp; chữ!).</p>
+          </div>
+        </div>
+
+        <div class="editor-layout">
+          <div>
+            <div class="form-group" style="margin-bottom:10px;">
+              <label class="field-label">Nhập tên phim / ý tưởng cốt truyện để AI tự tách 3 dòng chữ bìa cực đắt</label>
+              <div style="display:flex;gap:7px;flex-wrap:wrap;">
+                <input type="text" id="dhPosterIdeaInput" value="Bị Chồng Ép Ly Hôn, Cô Vợ Quê Mùa Hoá Ra Là Nữ Tỷ Phú Nghìn Tỷ" style="flex:1;min-width:220px;" />
+                <button type="button" class="btn-probe" id="dhComposePosterCopyBtn">✨ Tự Đặt Chữ Bìa 3 Dòng</button>
+              </div>
+            </div>
+
+            <div class="grid-2-gap">
+              <div class="form-group">
+                <label class="field-label">1. Dòng băng cọ trên (Tình huống mở đầu sốc)</label>
+                <input type="text" id="dhPosterLine1Input" value="Bị chồng ép ly hôn" />
+              </div>
+              <div class="form-group">
+                <label class="field-label">2. Dòng nối phát sáng (Cầu nối cú ngoặt)</label>
+                <input type="text" id="dhPosterLine2Input" value="ai ngờ cô vợ quê mùa là" />
+              </div>
+              <div class="form-group">
+                <label class="field-label">3. Chữ chính 3D Lớn Nhất (Thân phận / Cú đấm)</label>
+                <input type="text" id="dhPosterLine3Input" value="NỮ TỶ PHÚ" />
+              </div>
+              <div class="form-group">
+                <label class="field-label">4. Nhãn khung dưới &amp; Nhãn Tập góc trái</label>
+                <div class="clip-range-pair">
+                  <input type="text" id="dhPosterBadgeInput" value="TRỌN BỘ" placeholder="TRỌN BỘ / MÙA 1" />
+                  <input type="text" id="dhPosterEpCornerInput" placeholder="VD: TẬP 1/12 (tuỳ chọn)" />
+                </div>
+              </div>
+              <div class="form-group">
+                <label class="field-label">Phong cách chữ 3D theo thể loại phim</label>
+                <select id="dhPosterStyleSelect"></select>
+              </div>
+              <div class="form-group">
+                <label class="field-label">Khung hình xuất Poster</label>
+                <select id="dhPosterOrientSelect">
+                  <option value="vertical_9_16" selected>📱 Dọc 9:16 (1080×1920 • Reels / TikTok / Shorts)</option>
+                  <option value="horizontal_16_9_reels_safe">🖥️ Ngang 16:9 Gom Giữa An Toàn Cho Reels (1920×1080)</option>
+                </select>
+              </div>
+              <div class="form-group">
+                <label class="field-label">Tải ảnh nhân vật nền lên (tuỳ chọn)</label>
+                <input type="file" id="dhPosterBgFileInput" accept="image/*" />
+              </div>
+              <div class="form-group">
+                <label class="field-label">Hoặc lấy khung hình từ Video trong Kho Tệp</label>
+                <select id="dhPosterVaultVideoSelect"><option value="">-- Nền Studio mặc định hoặc lấy từ ảnh tải lên --</option></select>
+              </div>
+            </div>
+
+            <button type="button" class="btn-primary" id="dhRenderPosterBtn" style="margin-top:12px;">👑 Xuất Ảnh Bìa Poster 3D Vương Miện Ngay</button>
+          </div>
+
+          <div class="subpanel" style="text-align:center;">
+            <h4 style="margin-bottom:8px;">🖼️ Xem Trước Ảnh Bìa Poster 3D</h4>
+            <img id="dhStandalonePosterImg" src="" alt="Poster Preview" class="hidden" style="width:100%;max-height:470px;object-fit:contain;border-radius:12px;background:#090d16;border:1px solid rgba(250,204,21,0.4);" />
+            <div id="dhStandalonePosterEmpty" class="small-note" style="padding:40px 12px;color:#94a3b8;">Bấm «👑 Xuất Ảnh Bìa Poster 3D Vương Miện Ngay» để tạo và lưu ảnh bìa chất lượng cao vào Kho Tệp!</div>
+            <div id="dhStandalonePosterActions" class="hidden" style="display:flex;gap:8px;justify-content:center;flex-wrap:wrap;margin-top:10px;">
+              <a id="dhDownloadPosterLink" class="btn-download-main" href="#" download>⬇️ Tải Ảnh Poster (.JPG)</a>
+              <button type="button" class="btn-probe" id="dhRevealPosterBtn">📂 Mở Trong Finder</button>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- TAB 9.4: ĐĂNG LOẠT CẢ BỘ N TẬP & LỊCH GIỜ VÀNG HÀNG NGÀY -->
+      <div id="dh-autopost" class="dhtab-pane card hidden">
+        <div class="dl-hero-head">
+          <div>
+            <h2>📅 Đăng Loạt Tất Cả Các Tập (1 Chạm) &amp; Lịch Giờ Vàng Tự Động Hàng Ngày</h2>
+            <p class="field-hint">Tự viết mô tả chuẩn Reels (&lt;400 ký tự + câu hỏi mở cuối bài kích bình luận), tự gắn nhãn <em>Nội dung AI</em> Facebook, giới hạn chống spam tối đa 25–28 bài/24h, đăng bù trong 3 giờ nếu tắt máy và báo kết quả về Telegram!</p>
+          </div>
+          <span class="pill pill-tech" id="dh24hCountBadge">24h qua: 0 bài đã đăng</span>
+        </div>
+
+        <div class="grid-2-gap">
+          <div class="subpanel" style="border-color:rgba(244,63,94,0.45);">
+            <h4 style="color:#fda4af;margin-bottom:8px;">🚀 1. Xếp Hàng Đăng Tất Cả N Tập Của Một Bộ Phim</h4>
+            <div class="form-group" style="margin-bottom:8px;">
+              <label class="field-label">Chọn Bộ Phim Ngắn đã làm ở Xưởng DramaHub</label>
+              <select id="dhBatchDramaJobSelect"><option value="">-- Chọn bộ phim đã làm --</option></select>
+            </div>
+            <div class="form-group" style="margin-bottom:8px;">
+              <label class="field-label">Hoặc giữ Cmd/Ctrl chọn nhiều tập Video từ Kho Tệp</label>
+              <select id="dhBatchVaultMultiSelect" multiple size="4" style="height:98px;"></select>
+            </div>
+            <div class="grid-2-gap" style="margin-bottom:8px;">
+              <div class="form-group">
+                <label class="field-label">Tên Bộ Phim (tự gắn «– Tập k/N»)</label>
+                <input type="text" id="dhBatchSeriesTitleInput" placeholder="VD: Nữ Tỷ Phú Ẩn Danh" />
+              </div>
+              <div class="form-group">
+                <label class="field-label">Đăng cách nhau (phút) &amp; Tối đa/24h</label>
+                <div class="clip-range-pair">
+                  <input type="text" id="dhBatchGapMinInput" value="30" title="Số phút nghỉ giữa 2 tập (tối thiểu 10 phút)" />
+                  <input type="text" id="dhBatchDailyCapInput" value="25" title="Tối đa số bài trong 24 giờ để tránh Facebook đánh dấu spam" />
+                </div>
+              </div>
+            </div>
+            <div class="checkbox-stack" style="margin-bottom:10px;">
+              <label class="check-item"><input type="checkbox" id="dhPlatFbCheck" checked /><span>📘 Facebook Fanpage / Reels (tự gắn nhãn AI)</span></label>
+              <label class="check-item"><input type="checkbox" id="dhPlatYtCheck" /><span>▶️ YouTube Shorts / Video</span></label>
+              <label class="check-item"><input type="checkbox" id="dhPlatTtCheck" /><span>🎵 TikTok Direct Post</span></label>
+              <label class="check-item"><input type="checkbox" id="dhPlatTgCheck" checked /><span>✈️ Kênh / Nhóm Telegram</span></label>
+            </div>
+            <button type="button" class="btn-primary" id="dhCreateBatchBtn" style="margin:0;">🚀 Xếp Hàng Đăng Lần Lượt Tất Cả Các Tập</button>
+          </div>
+
+          <div class="subpanel" style="border-color:rgba(16,185,129,0.45);">
+            <h4 style="color:#6ee7b7;margin-bottom:8px;">⏰ 2. Lịch Giờ Vàng Hàng Ngày (Tự Đăng Bù Trong 3 Giờ Nếu Bật Máy Trễ)</h4>
+            <p class="small-note" style="margin-bottom:8px;">Nhập các khung giờ vàng mỗi ngày cách nhau bằng dấu phẩy (VD: <code>12:00, 19:00, 21:00</code>). Đến giờ hệ thống tự lấy tập kế tiếp trong hàng chờ đăng lên kênh &amp; nhắn báo cáo về Telegram!</p>
+            <div class="form-group" style="margin-bottom:8px;">
+              <label class="field-label">Các khung giờ đăng tự động mỗi ngày</label>
+              <input type="text" id="dhDailyTimesInput" value="12:00, 19:00, 21:00" placeholder="12:00, 19:00, 21:00" />
+            </div>
+            <label class="check-item" style="margin-bottom:10px;">
+              <input type="checkbox" id="dhDailyEnableCheck" />
+              <span>🟢 <strong>Bật Tự Động Đăng Theo Khung Giờ Vàng Mỗi Ngày</strong></span>
+            </label>
+            <button type="button" class="btn-probe" id="dhSaveDailyAutopostBtn" style="width:100%;">💾 Lưu Lịch Giờ Vàng Hàng Ngày</button>
+          </div>
+        </div>
+
+        <div class="subpanel" style="margin-top:14px;">
+          <div class="history-header">
+            <h4>📋 Danh Sách Các Loạt Tập Phim Đang Xếp Hàng Đăng</h4>
+            <button type="button" class="btn-ghost-sm" id="dhRefreshBatchesBtn">🔄 Làm mới</button>
+          </div>
+          <div id="dhBatchesList" class="dl-items-list" style="margin-top:10px;"></div>
+        </div>
+      </div>
+    </div>
   </main>
 
   <!-- HỘP THOẠI XÁC NHẬN / ĐỔI TÊN & THÔNG BÁO RIÊNG (HOẠT ĐỘNG 100% TRONG MỌI WEBVIEW) -->
@@ -3441,10 +3844,11 @@
       <div class="form-group" style="margin-bottom:12px;">
         <label class="field-label">🎯 Bộ não AI ưu tiên mặc định trên toàn bộ công cụ</label>
         <select id="hubPreferredProviderSelect">
-          <option value="auto">✨ Tự động thông minh (Ưu tiên Gemini → ChatGPT → DeepSeek → Neural Miễn phí)</option>
+          <option value="auto">✨ Tự động thông minh (Ưu tiên Gemini → ChatGPT → Groq → DeepSeek → Neural Miễn phí)</option>
           <option value="gemini">💎 Luôn ưu tiên Google Gemini</option>
           <option value="openai">🧠 Luôn ưu tiên OpenAI ChatGPT</option>
-          <option value="deepseek">🚀 Luôn ưu tiên DeepSeek / Groq</option>
+          <option value="groq">⚡ Luôn ưu tiên Groq Cloud Miễn Phí (Whisper Turbo + Llama 3.3 70B)</option>
+          <option value="deepseek">🚀 Luôn ưu tiên DeepSeek</option>
           <option value="free">🌐 Chỉ dùng Neural AI Đa Câu Miễn Phí (Không tốn API)</option>
         </select>
       </div>
@@ -3473,13 +3877,25 @@
 
         <div class="hub-provider-card">
           <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;">
-            <strong style="font-size:13.5px;color:#c084fc;">🚀 DeepSeek / Groq</strong>
+            <strong style="font-size:13.5px;color:#c084fc;">🚀 DeepSeek</strong>
             <span style="font-size:11px;color:#94a3b8;">Tương thích OpenAI</span>
           </div>
-          <input type="password" id="hubDeepseekKeyInput" placeholder="sk-... (DeepSeek / Groq Key)" style="margin-bottom:6px;" />
+          <input type="password" id="hubDeepseekKeyInput" placeholder="sk-... (DeepSeek Key)" style="margin-bottom:6px;" />
           <input type="text" id="hubDeepseekModelInput" value="deepseek-chat" placeholder="deepseek-chat" style="margin-bottom:6px;" />
           <input type="text" id="hubDeepseekBaseInput" value="https://api.deepseek.com/v1" placeholder="https://api.deepseek.com/v1" style="margin-bottom:8px;" />
           <button type="button" class="btn-ghost-sm" id="testDeepseekHubBtn" style="width:100%;">🔍 Kiểm tra DeepSeek</button>
+        </div>
+      </div>
+
+      <div class="hub-provider-card" style="margin-top:10px;border-color:rgba(245,158,11,0.5);">
+        <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:6px;">
+          <strong style="font-size:13.5px;color:#fde68a;">⚡ Groq Cloud Miễn Phí (Chuẩn DramaHub: Nghe Thoại Phim Whisper-v3-Turbo Siêu Tốc &amp; Soát Xưng Hô Llama 3.3 70B)</strong>
+          <button type="button" class="btn-ghost-sm" id="openGroqKeyUrlBtn" style="font-size:11px;padding:3px 8px;border-color:#facc15;color:#fef08a;">🔑 Lấy Khóa Groq Miễn Phí (console.groq.com)</button>
+        </div>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;">
+          <input type="password" id="hubGroqKeyInput" placeholder="gsk_... (Khóa Groq MIỄN PHÍ — nghe thoại 30 phút phim chỉ mất vài giây!)" style="flex:2;min-width:220px;" />
+          <input type="text" id="hubGroqModelInput" value="llama-3.3-70b-versatile" style="flex:1;min-width:175px;" />
+          <button type="button" class="btn-ghost-sm" id="testGroqHubBtn">🔍 Kiểm tra Groq</button>
         </div>
       </div>
 
@@ -3571,6 +3987,6 @@
     </div>
   </div>
 
-  <script src="/app.js?v=10.2"></script>
+  <script src="/app.js?v=11.0.1"></script>
 </body>
 </html>

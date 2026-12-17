@@ -35,6 +35,10 @@ def ensure_ffmpeg() -> tuple[str, str]:
 NARRATION_VOICES = [
     {"id": "vi-VN-HoaiMyNeural", "lang": "vi", "gender": "female", "name": "👩 Hoài My (Tiếng Việt - Nữ truyền cảm)"},
     {"id": "vi-VN-NamMinhNeural", "lang": "vi", "gender": "male", "name": "👨 Nam Minh (Tiếng Việt - Nam trầm ấm)"},
+    {"id": "vi-VN-CapCutReview1", "lang": "vi", "gender": "male", "name": "🎬 Giọng CapCut Review Phim 1 (Nam cuốn hút)"},
+    {"id": "vi-VN-CapCutSweetGirl", "lang": "vi", "gender": "female", "name": "🌸 Cô Gái Ngọt Ngào CapCut (Nữ ngôn tình)"},
+    {"id": "vi-VN-CapCutLivelyGirl", "lang": "vi", "gender": "female", "name": "⚡ Cô Gái Hoạt Ngôn CapCut (Nữ lanh lợi)"},
+    {"id": "vi-VN-BinhBossMale", "lang": "vi", "gender": "male", "name": "🎩 Tổng Tài Trầm Uy Quyền (Nam chính hào môn)"},
     {"id": "en-US-AriaNeural", "lang": "en", "gender": "female", "name": "👩 Aria (English - Female Cinematic)"},
     {"id": "en-US-ChristopherNeural", "lang": "en", "gender": "male", "name": "👨 Christopher (English - Male Narrator)"},
     {"id": "th-TH-PremwadeeNeural", "lang": "th", "gender": "female", "name": "👩 Premwadee (Tiếng Thái - Nữ)"},

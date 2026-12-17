@@ -13,7 +13,7 @@ AI_CONNECTIONS_FILE = WORKSPACE_DIR / "ai_connections.json"
 
 
 class AIConnectionsConfig(BaseModel):
-    preferred_provider: Literal["auto", "gemini", "openai", "deepseek", "free"] = "auto"
+    preferred_provider: Literal["auto", "gemini", "openai", "deepseek", "groq", "free"] = "auto"
 
     # Google Gemini
     gemini_api_key: str = ""
@@ -24,10 +24,14 @@ class AIConnectionsConfig(BaseModel):
     openai_model: str = "gpt-4o-mini"
     openai_base_url: str = "https://api.openai.com/v1"
 
-    # DeepSeek / Groq / OpenRouter (OpenAI-compatible)
+    # DeepSeek / OpenRouter (OpenAI-compatible)
     deepseek_api_key: str = ""
     deepseek_model: str = "deepseek-chat"
     deepseek_base_url: str = "https://api.deepseek.com/v1"
+
+    # Groq Free Cloud (Whisper-large-v3-turbo ultra-fast STT + Llama-3.3-70B Drama Pronoun LLM)
+    groq_api_key: str = ""
+    groq_model: str = "llama-3.3-70b-versatile"
 
     # Optional Free HuggingFace Token (multiplies free ZeroGPU quota 10x for Wan 2.2 AI Dance & Virtual Try-On) + Fal.ai Key
     hf_token: str = ""
@@ -35,7 +39,7 @@ class AIConnectionsConfig(BaseModel):
 
 
 class AITestRequest(BaseModel):
-    provider: Literal["gemini", "openai", "deepseek"]
+    provider: Literal["gemini", "openai", "deepseek", "groq"]
     api_key: str = ""
     model: str = ""
     base_url: str = ""
@@ -45,7 +49,7 @@ class AIAssistantRequest(BaseModel):
     mode: Literal["viral_script", "polish_subtitles", "viral_seo", "free_chat"] = "viral_script"
     prompt: str
     target_lang: str = "vi"
-    provider: Literal["auto", "gemini", "openai", "deepseek", "free"] = "auto"
+    provider: Literal["auto", "gemini", "openai", "deepseek", "groq", "free"] = "auto"
 
 
 def load_ai_connections() -> AIConnectionsConfig:
@@ -104,16 +108,18 @@ def resolve_active_llm_credentials(
     if eng == "gemini":
         order = ["gemini"]
     elif eng == "openai":
-        order = ["openai", "deepseek"]
+        order = ["openai", "deepseek", "groq"]
     elif eng == "deepseek":
-        order = ["deepseek", "openai"]
+        order = ["deepseek", "openai", "groq"]
+    elif eng == "groq":
+        order = ["groq", "gemini", "openai", "deepseek"]
     else:
         # "auto" or "auto_best": honor preferred_provider first, then any connected key
         pref = cfg.preferred_provider
         if pref == "free":
             return None
-        order = [pref] if pref in ("gemini", "openai", "deepseek") else []
-        for p in ("gemini", "openai", "deepseek"):
+        order = [pref] if pref in ("gemini", "openai", "deepseek", "groq") else []
+        for p in ("gemini", "openai", "deepseek", "groq"):
             if p not in order:
                 order.append(p)
 
@@ -141,6 +147,14 @@ def resolve_active_llm_credentials(
                 "model": (cfg.deepseek_model or "deepseek-chat").strip(),
                 "base_url": (cfg.deepseek_base_url or "https://api.deepseek.com/v1").strip().rstrip("/"),
                 "label": f"DeepSeek ({cfg.deepseek_model or 'deepseek-chat'})",
+            }
+        if prov == "groq" and cfg.groq_api_key.strip():
+            return {
+                "engine": "openai",
+                "api_key": cfg.groq_api_key.strip(),
+                "model": (cfg.groq_model or "llama-3.3-70b-versatile").strip(),
+                "base_url": "https://api.groq.com/openai/v1",
+                "label": f"Groq Cloud ({cfg.groq_model or 'llama-3.3-70b-versatile'})",
             }
     return None
 
@@ -215,6 +229,12 @@ def test_ai_provider_connection(req: AITestRequest) -> dict:
         if not key:
             raise ValueError("Vui lòng dán ChatGPT / OpenAI API Key trước khi bấm Kiểm tra.")
         creds = {"engine": "openai", "api_key": key, "model": model, "base_url": base}
+    elif req.provider == "groq":
+        key = (req.api_key or cfg.groq_api_key).strip()
+        model = (req.model or cfg.groq_model or "llama-3.3-70b-versatile").strip()
+        if not key:
+            raise ValueError("Vui lòng dán Groq API Key (gsk_...) miễn phí từ console.groq.com trước khi bấm Kiểm tra.")
+        creds = {"engine": "openai", "api_key": key, "model": model, "base_url": "https://api.groq.com/openai/v1"}
     else:
         key = (req.api_key or cfg.deepseek_api_key).strip()
         model = (req.model or cfg.deepseek_model or "deepseek-chat").strip()

@@ -11,7 +11,7 @@ import numpy as np
 from pydantic import BaseModel, Field
 import soundfile as sf
 
-from .config import SUBTITLE_THEMES, SUBTITLE_THEME_MAP, SUPPORTED_VOICES, WORKSPACE_DIR, ensure_ffmpeg
+from .config import SUBTITLE_THEMES, SUBTITLE_THEME_MAP, SUPPORTED_VOICES, WORKSPACE_DIR, ensure_ffmpeg, resolve_edge_voice_preset
 from .downloader import download_universal_media
 from .dubber import _compute_segment_prosody, _master_voice_audio, _prepare_expressive_tts_text
 from .media_utils import ffmpeg_has_encoder, get_media_info, run_cmd, run_ffmpeg_with_progress
@@ -326,11 +326,12 @@ class VideoNarratorManager:
                 async with sem:
                     for attempt in range(3):
                         try:
+                            ev_voice, ev_rate, ev_pitch = resolve_edge_voice_preset(v_id, dyn_rate, final_pitch)
                             comm = edge_tts.Communicate(
                                 text=exp_txt,
-                                voice=v_id,
-                                rate=dyn_rate,
-                                pitch=final_pitch,
+                                voice=ev_voice,
+                                rate=ev_rate,
+                                pitch=ev_pitch,
                                 volume=dyn_vol,
                             )
                             await comm.save(str(mp3_p))

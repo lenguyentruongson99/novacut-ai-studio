@@ -156,20 +156,28 @@ async def upload_to_facebook(video_file: Path, req: PublishPostRequest, acc: Soc
 
     caption = f"{req.title}\n\n{req.description}\n{req.hashtags}".strip()
     async with httpx.AsyncClient(timeout=180.0) as client:
-        with video_file.open("rb") as f_in:
-            resp = await client.post(
-                f"https://graph-video.facebook.com/v21.0/{page_id}/videos",
-                data={
-                    "access_token": token,
-                    "title": req.title[:120],
-                    "description": caption,
-                },
-                files={"source": (video_file.name, f_in, "video/mp4")},
-            )
-        if resp.status_code not in (200, 201):
+        # Meta 2026 AI-dubbed / AI-generated disclosure flag (graceful auto-retry if Page version doesn't accept it yet)
+        for include_ai_flag in (True, False):
+            post_data = {
+                "access_token": token,
+                "title": req.title[:120],
+                "description": caption,
+            }
+            if include_ai_flag:
+                post_data["is_ai_generated"] = "true"
+            with video_file.open("rb") as f_in:
+                resp = await client.post(
+                    f"https://graph-video.facebook.com/v21.0/{page_id}/videos",
+                    data=post_data,
+                    files={"source": (video_file.name, f_in, "video/mp4")},
+                )
+            if resp.status_code in (200, 201):
+                fb_id = resp.json().get("id", "")
+                return f"✅ Đã đăng lên Facebook Page (ID: {fb_id})"
+            if include_ai_flag and "is_ai_generated" in resp.text:
+                continue
             raise RuntimeError(f"Facebook Graph API ({resp.status_code}): {resp.text[:250]}")
-        fb_id = resp.json().get("id", "")
-        return f"✅ Đã đăng lên Facebook Page (ID: {fb_id})"
+        raise RuntimeError("Không thể tải video lên Facebook Page.")
 
 
 async def upload_to_tiktok(video_file: Path, req: PublishPostRequest, acc: SocialAccountsConfig) -> str:

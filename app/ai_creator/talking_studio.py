@@ -77,10 +77,13 @@ async def create_talking_mc_video(
     pause_samples = int(0.18 * SAMPLE_RATE)
 
     chunks_audio.append(np.zeros(int(cursor * SAMPLE_RATE), dtype=np.float32))
+    from ..config import resolve_edge_voice_preset
+
     for idx, sent in enumerate(sentences):
         mp3_p = proj_dir / f"mc_s{idx + 1:02d}.mp3"
         wav_p = proj_dir / f"mc_s{idx + 1:02d}.wav"
-        await edge_tts.Communicate(text=sent, voice=req.voice_id, rate="+2%").save(str(mp3_p))
+        ev_v, ev_r, ev_p = resolve_edge_voice_preset(req.voice_id, "+2%", "+0Hz")
+        await edge_tts.Communicate(text=sent, voice=ev_v, rate=ev_r, pitch=ev_p).save(str(mp3_p))
         await asyncio.to_thread(
             subprocess.run,
             [ffmpeg, "-y", "-i", str(mp3_p), "-ac", "1", "-ar", str(SAMPLE_RATE), str(wav_p)],

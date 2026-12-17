@@ -116,9 +116,18 @@ TARGET_LANGUAGES = [
 TARGET_LANG_MAP = {item["id"]: item for item in TARGET_LANGUAGES}
 
 SUPPORTED_VOICES = [
-    # 1. Vietnamese
+    # 1. Vietnamese (Standard + DramaHub / CapCut Review Viral Cast Presets)
     {"id": "vi-VN-HoaiMyNeural", "lang": "vi", "name": "👩 Hoài My (Nữ - Tiếng Việt tự nhiên)", "gender": "female"},
     {"id": "vi-VN-NamMinhNeural", "lang": "vi", "name": "👨 Nam Minh (Nam - Tiếng Việt trầm ấm)", "gender": "male"},
+    {"id": "vi-VN-CapCutReview1", "lang": "vi", "name": "🎬 Giọng CapCut Review Phim 1 (Nam cuốn hút • Chuẩn DramaHub)", "gender": "male"},
+    {"id": "vi-VN-CapCutReview2", "lang": "vi", "name": "🎬 Giọng CapCut Review Phim 2 (Nữ kể chuyện sắc sảo)", "gender": "female"},
+    {"id": "vi-VN-CapCutSweetGirl", "lang": "vi", "name": "🌸 Cô Gái Ngọt Ngào CapCut (Nữ chính ngôn tình / Hào môn)", "gender": "female"},
+    {"id": "vi-VN-CapCutLivelyGirl", "lang": "vi", "name": "⚡ Cô Gái Hoạt Ngôn CapCut (Nữ lanh lợi / Gia đình / Hài)", "gender": "female"},
+    {"id": "vi-VN-QuynhAnhNorth", "lang": "vi", "name": "👩 Quỳnh Anh (Nữ miền Bắc dịu dàng — Phim gia đình)", "gender": "female"},
+    {"id": "vi-VN-CapCutConfidentGuy", "lang": "vi", "name": "🔥 Thanh Niên Tự Tin CapCut (Nam chính lật kèo / Chiến thần)", "gender": "male"},
+    {"id": "vi-VN-BinhBossMale", "lang": "vi", "name": "🎩 Tổng Tài Trầm Uy Quyền (Nam chính hào môn / Lão tổ)", "gender": "male"},
+    {"id": "vi-VN-DoanSouthFemale", "lang": "vi", "name": "🌺 Nữ Trầm Cảm Xúc (Vai mẹ / Trưởng bối / Ngược tâm)", "gender": "female"},
+    {"id": "vi-VN-CapCutTeenGirl", "lang": "vi", "name": "👧 Giọng Gái Mới Lớn / Bé Con CapCut (Vai con nhỏ / Em gái)", "gender": "female"},
     # 2. English (US & UK)
     {"id": "en-US-AvaNeural", "lang": "en", "name": "👩 Ava (Nữ - English US cực tự nhiên)", "gender": "female"},
     {"id": "en-US-AndrewNeural", "lang": "en", "name": "👨 Andrew (Nam - English US thuyết minh)", "gender": "male"},
@@ -313,6 +322,39 @@ DOWNLOAD_QUALITIES = [
     {"id": "mp3_320", "name": "🎵 Chỉ tải Nhạc MP3 320kbps (Chất lượng cao)"},
     {"id": "wav_lossless", "name": "🎼 Chỉ tải Âm thanh gốc WAV Lossless (Dựng phim)"},
 ]
+
+
+VOICE_PRESET_TUNING: dict[str, tuple[str, int, int]] = {
+    # virtual_voice_id -> (underlying_edge_neural_voice, rate_delta_pct, pitch_delta_hz)
+    "vi-VN-CapCutReview1": ("vi-VN-NamMinhNeural", 11, 2),
+    "vi-VN-CapCutReview2": ("vi-VN-HoaiMyNeural", 10, -2),
+    "vi-VN-CapCutSweetGirl": ("vi-VN-HoaiMyNeural", 3, 5),
+    "vi-VN-CapCutLivelyGirl": ("vi-VN-HoaiMyNeural", 12, 4),
+    "vi-VN-QuynhAnhNorth": ("vi-VN-HoaiMyNeural", 1, 2),
+    "vi-VN-CapCutConfidentGuy": ("vi-VN-NamMinhNeural", 8, 3),
+    "vi-VN-BinhBossMale": ("vi-VN-NamMinhNeural", -3, -7),
+    "vi-VN-DoanSouthFemale": ("vi-VN-HoaiMyNeural", -3, -6),
+    "vi-VN-CapCutTeenGirl": ("vi-VN-HoaiMyNeural", 7, 13),
+}
+
+
+def resolve_edge_voice_preset(voice_id: str, rate_str: str = "+0%", pitch_str: str = "+0Hz") -> tuple[str, str, str]:
+    """Resolves virtual CapCut/DramaHub voice IDs into valid Edge-TTS voice + combined rate/pitch strings."""
+    tuning = VOICE_PRESET_TUNING.get(voice_id)
+    if not tuning:
+        return voice_id, rate_str, pitch_str
+    base_v, d_rate, d_pitch = tuning
+    try:
+        cur_r = int(str(rate_str or "+0%").replace("%", "").replace("+", "").strip() or "0")
+    except Exception:
+        cur_r = 0
+    try:
+        cur_p = int(str(pitch_str or "+0Hz").replace("Hz", "").replace("hz", "").replace("+", "").strip() or "0")
+    except Exception:
+        cur_p = 0
+    new_r = max(-45, min(65, cur_r + d_rate))
+    new_p = max(-30, min(30, cur_p + d_pitch))
+    return base_v, f"{new_r:+d}%", f"{new_p:+d}Hz"
 
 
 def default_voice_for_lang(target_lang: str, prefer_gender: str = "female") -> str:

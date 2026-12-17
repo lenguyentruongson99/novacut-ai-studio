@@ -15,7 +15,7 @@ import numpy as np
 import soundfile as sf
 
 from .ai_hub import resolve_active_llm_credentials
-from .config import SUPPORTED_VOICES, WORKSPACE_DIR, default_voice_for_lang, ensure_ffmpeg
+from .config import SUPPORTED_VOICES, WORKSPACE_DIR, default_voice_for_lang, ensure_ffmpeg, resolve_edge_voice_preset
 from .media_utils import extract_audio_wav, run_cmd
 from .schemas import JobOptions, SegmentItem
 from .yt_reup_studio import generate_unique_cinema_bgm_wav
@@ -618,11 +618,12 @@ async def _synthesize_one_tts(
             ]
             for attempt, (v_try, r_try, p_try, vol_try) in enumerate(attempt_specs):
                 try:
+                    ev_voice, ev_rate, ev_pitch = resolve_edge_voice_preset(v_try, r_try, p_try)
                     comm = edge_tts.Communicate(
                         text=text,
-                        voice=v_try,
-                        rate=r_try,
-                        pitch=p_try,
+                        voice=ev_voice,
+                        rate=ev_rate,
+                        pitch=ev_pitch,
                         volume=vol_try,
                     )
                     await comm.save(str(mp3_path))
@@ -738,7 +739,8 @@ async def synthesize_single_line_preview(
                 r_try = rate_str if attempt < 2 else "+0%"
                 p_try = pitch_str if attempt < 2 else "+0Hz"
                 v_try = vol_str if attempt < 2 else "+0%"
-                comm = edge_tts.Communicate(text=text, voice=resolved_voice, rate=r_try, pitch=p_try, volume=v_try)
+                ev_voice, ev_rate, ev_pitch = resolve_edge_voice_preset(resolved_voice, r_try, p_try)
+                comm = edge_tts.Communicate(text=text, voice=ev_voice, rate=ev_rate, pitch=ev_pitch, volume=v_try)
                 await comm.save(str(mp3_p))
                 if mp3_p.exists() and mp3_p.stat().st_size > 100:
                     last_err = None
@@ -826,11 +828,14 @@ async def build_dubbed_audio(
                 seg.speaker_gender = chosen_gender  # type: ignore[assignment]
                 genders_out[seg.id] = chosen_gender
                 rms_map[seg.id] = seg_rms
-                voice_for_seg = (
-                    _resolve_voice_for_target(base_voice, options.target_lang, chosen_gender)
-                    if options.voice_mode in ("auto_gender", "alternating")
-                    else _resolve_voice_for_target(base_voice, options.target_lang)
-                )
+                if getattr(seg, "voice_override", None):
+                    voice_for_seg = str(seg.voice_override)
+                else:
+                    voice_for_seg = (
+                        _resolve_voice_for_target(base_voice, options.target_lang, chosen_gender)
+                        if options.voice_mode in ("auto_gender", "alternating")
+                        else _resolve_voice_for_target(base_voice, options.target_lang)
+                    )
                 voices_out[seg.id] = voice_for_seg
         finally:
             if f_pitch is not None:

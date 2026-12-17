@@ -6,12 +6,12 @@ from pathlib import Path
 import re
 import shutil
 import time
-from typing import Optional
+from typing import Literal, Optional
 import urllib.parse
 import uuid
 
 from fastapi import FastAPI, File, Form, HTTPException, Request, UploadFile
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
@@ -191,10 +191,31 @@ from .yt_reup_studio import (
     condense_movie_to_fair_use_recap,
     transform_segments_to_fair_use_review,
 )
+from .dramahub_studio import (
+    DRAMAHUB_DIR,
+    DRAMAHUB_POSTERS_DIR,
+    DRAMAHUB_POSTER_STYLES,
+    DRAMAHUB_TOPICS,
+    DailyAutopostConfig,
+    DramaAutoRequest,
+    DramaBatchCreateRequest,
+    compose_poster_3line_copy,
+    detect_drama_watermark_and_sub_band,
+    drama_series_publisher,
+    dramahub_manager,
+    fetch_proxied_cover_bytes,
+    generate_viral_drama_poster,
+    get_drama_cookie_status,
+    get_drama_series_detail,
+    poll_bilibili_qr_login,
+    save_drama_cookies,
+    search_short_dramas,
+    start_bilibili_qr_login,
+)
 
 app = FastAPI(
-    title="NovaCut AI Studio — Tải 4K • Dịch Lồng Tiếng • Giọng TTS • Edit Logo/Làm Mờ • Phim AI 60fps • Live Đa Luồng FB/TikTok/YT",
-    version="10.2.0",
+    title="NovaCut AI Studio — Tải 4K • Dịch Lồng Tiếng • Phim Ngắn DramaHub A→Z • Phim AI 60fps • Live Đa Luồng FB/TikTok/YT",
+    version="11.0.0",
 )
 
 
@@ -250,6 +271,7 @@ async def _on_startup() -> None:
     get_output_root()
     _load_ai_jobs()
     publisher_manager.ensure_scheduler()
+    drama_series_publisher.ensure_scheduler()
     telegram_daemon.sync_from_config()
     job_manager.schedule_resumable_jobs()
 
@@ -257,8 +279,10 @@ async def _on_startup() -> None:
 @app.get("/api/config")
 async def get_config() -> dict:
     return {
-        "app_version": "10.2.0",
+        "app_version": "11.0.0",
         "output_root": str(get_output_root()),
+        "dramahub_topics": DRAMAHUB_TOPICS,
+        "dramahub_poster_styles": DRAMAHUB_POSTER_STYLES,
         "voices": SUPPORTED_VOICES,
         "narration_voices": NARRATION_VOICES,
         "whisper_models": WHISPER_MODELS,
@@ -2314,6 +2338,7 @@ async def api_get_ai_hub_config():
             "gemini_connected": bool(cfg.gemini_api_key.strip()),
             "openai_connected": bool(cfg.openai_api_key.strip()),
             "deepseek_connected": bool(cfg.deepseek_api_key.strip()),
+            "groq_connected": bool(cfg.groq_api_key.strip()),
         },
     }
 
@@ -2333,6 +2358,7 @@ async def api_save_ai_hub_config(cfg: AIConnectionsConfig):
             "gemini_connected": bool(saved.gemini_api_key.strip()),
             "openai_connected": bool(saved.openai_api_key.strip()),
             "deepseek_connected": bool(saved.deepseek_api_key.strip()),
+            "groq_connected": bool(saved.groq_api_key.strip()),
         },
     }
 
@@ -2378,6 +2404,263 @@ async def api_capcut_export(req: CapCutExportRequest):
 async def api_capcut_import_draft(req: CapCutImportRequest):
     try:
         return await asyncio.to_thread(extract_from_capcut_draft, req.draft_name)
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+# ==============================================================================
+# 9. DRAMAHUB PRO — SHORT-DRAMA EXPLORER, AUTO A->Z FACTORY, 3D POSTER & SERIES DRIP
+# ==============================================================================
+class DramaSearchRequest(BaseModel):
+    query: str = ""
+    topic_id: str = "hot_full"
+    source: Literal["bilibili", "youtube", "both"] = "both"
+    duration_filter: Literal["all", "full_20_180m", "short_under_20m"] = "all"
+    order: Literal["totalrank", "click", "pubdate"] = "totalrank"
+    page: int = 1
+
+
+class DramaSeriesDetailRequest(BaseModel):
+    url_or_bvid: str
+
+
+class DramaSaveCookieRequest(BaseModel):
+    bilibili_cookie: Optional[str] = None
+    douyin_cookie: Optional[str] = None
+
+
+class DramaDetectMaskRequest(BaseModel):
+    video_path: str
+
+
+class DramaPosterComposeRequest(BaseModel):
+    title_vi: str
+    summary_vi: str = ""
+    style_id: str = "co_trang"
+    badge_text: str = "TRỌN BỘ"
+
+
+class DramaBatchControlRequest(BaseModel):
+    action: Literal["pause", "resume", "cancel", "post_next_now"]
+
+
+@app.get("/api/dramahub/cookies")
+async def api_dramahub_cookie_status():
+    return await asyncio.to_thread(get_drama_cookie_status)
+
+
+@app.post("/api/dramahub/cookies")
+async def api_dramahub_save_cookies(req: DramaSaveCookieRequest):
+    try:
+        return await asyncio.to_thread(save_drama_cookies, req.bilibili_cookie, req.douyin_cookie)
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@app.post("/api/dramahub/bili-qr/start")
+async def api_dramahub_bili_qr_start():
+    try:
+        return await asyncio.to_thread(start_bilibili_qr_login)
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@app.get("/api/dramahub/bili-qr/poll")
+async def api_dramahub_bili_qr_poll(qrcode_key: str):
+    try:
+        return await asyncio.to_thread(poll_bilibili_qr_login, qrcode_key)
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@app.post("/api/dramahub/search")
+async def api_dramahub_search(req: DramaSearchRequest):
+    try:
+        return await asyncio.to_thread(
+            search_short_dramas,
+            req.query,
+            req.topic_id,
+            req.source,
+            req.duration_filter,
+            req.order,
+            req.page,
+        )
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@app.post("/api/dramahub/series-detail")
+async def api_dramahub_series_detail(req: DramaSeriesDetailRequest):
+    try:
+        return await asyncio.to_thread(get_drama_series_detail, req.url_or_bvid)
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@app.get("/api/dramahub/cover-proxy")
+async def api_dramahub_cover_proxy(url: str):
+    try:
+        img_bytes = await asyncio.to_thread(fetch_proxied_cover_bytes, url)
+        return Response(content=img_bytes, media_type="image/jpeg", headers={"Cache-Control": "public, max-age=3600"})
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@app.post("/api/dramahub/detect-masks")
+async def api_dramahub_detect_masks(req: DramaDetectMaskRequest):
+    p = Path(req.video_path).expanduser().resolve()
+    if not p.exists():
+        raise HTTPException(status_code=404, detail="Không tìm thấy tệp video để dò phụ đề / chữ chìm Bilibili.")
+    fname = f"det_{int(time.time() * 1000)}_{uuid.uuid4().hex[:4]}.jpg"
+    out_jpg = DRAMAHUB_POSTERS_DIR / fname
+    res = await asyncio.to_thread(detect_drama_watermark_and_sub_band, p, out_jpg, None)
+    res["preview_url"] = f"/api/dramahub/poster-file/{fname}" if out_jpg.exists() else ""
+    return res
+
+
+@app.post("/api/dramahub/poster/compose-copy")
+async def api_dramahub_poster_compose(req: DramaPosterComposeRequest):
+    return await asyncio.to_thread(
+        compose_poster_3line_copy, req.title_vi, req.summary_vi, req.style_id, req.badge_text
+    )
+
+
+@app.post("/api/dramahub/poster/render")
+async def api_dramahub_poster_render(
+    line1_ribbon: str = Form(default="Bị coi thường ruồng bỏ"),
+    line2_bridge: str = Form(default="ai ngờ thân phận là"),
+    line3_hero: str = Form(default="NỮ TỶ PHÚ"),
+    style_id: str = Form(default="co_trang"),
+    badge_bottom: str = Form(default="TRỌN BỘ"),
+    episode_corner_label: str = Form(default=""),
+    orientation: Literal["vertical_9_16", "horizontal_16_9_reels_safe"] = Form(default="vertical_9_16"),
+    source_video_path: str = Form(default=""),
+    bg_image: Optional[UploadFile] = File(default=None),
+):
+    bg_tmp: Optional[Path] = None
+    if bg_image is not None and bg_image.filename:
+        bg_tmp = DRAMAHUB_POSTERS_DIR / f"bg_up_{int(time.time() * 1000)}_{uuid.uuid4().hex[:4]}.png"
+        await _stream_upload_to_disk(bg_image, bg_tmp)
+
+    vid_p: Optional[Path] = None
+    if source_video_path.strip():
+        cand = Path(source_video_path.strip()).expanduser().resolve()
+        if cand.exists():
+            vid_p = cand
+
+    fname = f"poster_{int(time.time() * 1000)}_{uuid.uuid4().hex[:5]}.jpg"
+    out_jpg = DRAMAHUB_POSTERS_DIR / fname
+    try:
+        await asyncio.to_thread(
+            generate_viral_drama_poster,
+            out_jpg,
+            line1_ribbon,
+            line2_bridge,
+            line3_hero,
+            style_id,
+            badge_bottom,
+            episode_corner_label,
+            orientation,
+            bg_tmp,
+            vid_p,
+        )
+        saved = await asyncio.to_thread(save_to_output_folder, out_jpg, "ai_videos", f"PosterDrama_{line3_hero[:28]}")
+        return {
+            "poster_url": f"/api/dramahub/poster-file/{fname}",
+            "saved_path": str(saved),
+        }
+    finally:
+        if bg_tmp is not None:
+            bg_tmp.unlink(missing_ok=True)
+
+
+@app.get("/api/dramahub/poster-file/{filename}")
+async def api_dramahub_poster_file(filename: str, download: bool = False):
+    if "/" in filename or ".." in filename:
+        raise HTTPException(status_code=400, detail="Tên tệp không hợp lệ.")
+    p = DRAMAHUB_POSTERS_DIR / filename
+    if not p.exists():
+        raise HTTPException(status_code=404, detail="Không tìm thấy ảnh bìa Poster.")
+    return FileResponse(p, filename=filename if download else None)
+
+
+@app.post("/api/dramahub/jobs")
+async def api_dramahub_start_job(
+    request_json: str = Form(...),
+    video: Optional[UploadFile] = File(default=None),
+    logo: Optional[UploadFile] = File(default=None),
+):
+    try:
+        req = DramaAutoRequest.model_validate_json(request_json)
+        up_vid: Optional[Path] = None
+        up_logo: Optional[Path] = None
+        if video is not None and video.filename:
+            up_vid = DRAMAHUB_DIR / f"up_vid_{int(time.time() * 1000)}_{uuid.uuid4().hex[:4]}.mp4"
+            await _stream_upload_to_disk(video, up_vid)
+        if logo is not None and logo.filename:
+            up_logo = DRAMAHUB_DIR / f"up_logo_{int(time.time() * 1000)}_{uuid.uuid4().hex[:4]}.png"
+            await _stream_upload_to_disk(logo, up_logo)
+        return dramahub_manager.start_job(req, up_vid, up_logo)
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@app.get("/api/dramahub/jobs")
+async def api_dramahub_list_jobs():
+    return dramahub_manager.list_jobs()
+
+
+@app.get("/api/dramahub/jobs/{drama_id}")
+async def api_dramahub_get_job(drama_id: str):
+    j = dramahub_manager.get_job(drama_id)
+    if not j:
+        raise HTTPException(status_code=404, detail="Không tìm thấy tiến trình làm phim ngắn.")
+    return j
+
+
+@app.delete("/api/dramahub/jobs/{drama_id}")
+async def api_dramahub_delete_job(drama_id: str):
+    ok = await asyncio.to_thread(dramahub_manager.delete_job, drama_id)
+    if not ok:
+        raise HTTPException(status_code=404, detail="Không tìm thấy mục phim ngắn cần xoá.")
+    return {"deleted": drama_id}
+
+
+@app.get("/api/dramahub/jobs/{drama_id}/file/{filename}")
+async def api_dramahub_job_file(drama_id: str, filename: str, download: bool = False):
+    if "/" in drama_id or ".." in drama_id or "/" in filename or ".." in filename:
+        raise HTTPException(status_code=400, detail="Đường dẫn không hợp lệ.")
+    p = DRAMAHUB_DIR / drama_id / filename
+    if not p.exists():
+        raise HTTPException(status_code=404, detail="Không tìm thấy tệp thành phẩm.")
+    return FileResponse(p, filename=filename if download else None)
+
+
+@app.get("/api/dramahub/batches")
+async def api_dramahub_list_batches():
+    return drama_series_publisher.list_batches()
+
+
+@app.post("/api/dramahub/batches")
+async def api_dramahub_create_batch(req: DramaBatchCreateRequest):
+    try:
+        return drama_series_publisher.create_batch(req)
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@app.post("/api/dramahub/batches/{batch_id}/control")
+async def api_dramahub_control_batch(batch_id: str, req: DramaBatchControlRequest):
+    try:
+        return drama_series_publisher.control_batch(batch_id, req.action)
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@app.post("/api/dramahub/daily-autopost")
+async def api_dramahub_update_daily_autopost(cfg: DailyAutopostConfig):
+    try:
+        return drama_series_publisher.update_daily_config(cfg)
     except Exception as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 

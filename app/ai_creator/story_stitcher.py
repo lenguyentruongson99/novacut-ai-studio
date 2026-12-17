@@ -49,10 +49,13 @@ async def _synth_narration_wav(text: str, voice_id: str, out_wav: Path) -> float
     clean = (text or "").strip()
     if not clean:
         return 0.0
+    from ..config import resolve_edge_voice_preset
+
     mp3_path = out_wav.with_suffix(".mp3")
+    ev_v, ev_r, ev_p = resolve_edge_voice_preset(voice_id, "+3%", "+0Hz")
     for attempt in range(3):
         try:
-            await edge_tts.Communicate(text=clean, voice=voice_id, rate="+3%").save(str(mp3_path))
+            await edge_tts.Communicate(text=clean, voice=ev_v, rate=ev_r, pitch=ev_p).save(str(mp3_path))
             if mp3_path.exists() and mp3_path.stat().st_size > 100:
                 break
         except Exception:

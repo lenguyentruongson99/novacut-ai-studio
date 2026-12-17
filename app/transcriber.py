@@ -1011,6 +1011,109 @@ def _transcribe_via_mlx_metal_gpu(
     return raw_chunks, detected_lang
 
 
+def _transcribe_via_groq_cloud(
+    wav_16k_path: Path,
+    total_duration: float,
+    groq_key: str,
+    lang_arg: Optional[str],
+    source_lang: str,
+    progress_cb: Optional[Callable[[int, str], None]] = None,
+) -> tuple[list[dict], str]:
+    """
+    Ultra-fast free Groq Cloud `whisper-large-v3-turbo` with word-level mouth-open snapping
+    (DramaHub 1.0.14 technique: snaps each segment's start time to its first spoken word so
+    dubbed voiceovers never speak early after long pauses!).
+    Splits long audio into 10-minute 32kbps mono MP3 chunks so even 2-hour dramas stay <3 MB per call.
+    """
+    import httpx
+    import tempfile
+
+    ffmpeg, _ = ensure_ffmpeg()
+    eff_dur = max(1.0, float(total_duration or 60.0))
+    chunk_sec = 600.0
+    n_chunks = max(1, int((eff_dur + chunk_sec - 1.0) // chunk_sec))
+    init_prompt = INITIAL_PROMPTS_BY_LANG.get(source_lang if source_lang != "auto" else (lang_arg or ""), "")
+
+    raw_chunks: list[dict] = []
+    detected_lang = lang_arg or (source_lang if source_lang != "auto" else "zh")
+
+    with tempfile.TemporaryDirectory() as td, httpx.Client(timeout=95.0) as client:
+        td_p = Path(td)
+        for c_idx in range(n_chunks):
+            off_s = c_idx * chunk_sec
+            if off_s >= eff_dur - 0.3:
+                break
+            dur_s = min(chunk_sec, eff_dur - off_s)
+            if progress_cb:
+                pct = min(94, 6 + int((c_idx / max(1, n_chunks)) * 86))
+                progress_cb(pct, f"⚡ Groq Whisper Turbo đang nghe siêu tốc & căn mốc mở miệng ({c_idx + 1}/{n_chunks})...")
+
+            mp3_chunk = td_p / f"groq_c{c_idx:03d}.mp3"
+            run_cmd([
+                ffmpeg, "-y", "-ss", f"{off_s:.2f}", "-t", f"{dur_s:.2f}",
+                "-i", str(wav_16k_path), "-ac", "1", "-ar", "16000", "-b:a", "32k", str(mp3_chunk),
+            ])
+            form_data: list[tuple[str, str]] = [
+                ("model", "whisper-large-v3-turbo"),
+                ("response_format", "verbose_json"),
+                ("temperature", "0"),
+                ("timestamp_granularities[]", "word"),
+                ("timestamp_granularities[]", "segment"),
+            ]
+            if lang_arg:
+                form_data.append(("language", lang_arg))
+            if init_prompt:
+                form_data.append(("prompt", init_prompt[:220]))
+
+            with mp3_chunk.open("rb") as f_in:
+                resp = client.post(
+                    "https://api.groq.com/openai/v1/audio/transcriptions",
+                    headers={"Authorization": f"Bearer {groq_key}"},
+                    data=form_data,
+                    files={"file": (mp3_chunk.name, f_in, "audio/mpeg")},
+                )
+            if resp.status_code != 200:
+                raise RuntimeError(f"Groq STT HTTP {resp.status_code}: {resp.text[:180]}")
+
+            payload = resp.json()
+            if c_idx == 0 and payload.get("language"):
+                det_raw = str(payload["language"]).lower()
+                if det_raw.startswith("chinese") or det_raw == "zh":
+                    detected_lang = "zh"
+                elif det_raw.startswith("english") or det_raw == "en":
+                    detected_lang = "en"
+                elif det_raw.startswith("vietnamese") or det_raw == "vi":
+                    detected_lang = "vi"
+
+            words = payload.get("words") or []
+            segs = payload.get("segments") or []
+            is_cjk = detected_lang in NO_SPACE_LANGS
+            max_chars = _max_chars_for_lang(detected_lang)
+
+            for seg in segs:
+                txt = _clean_spoken_text(str(seg.get("text") or ""))
+                if not txt or _is_hallucination(txt, init_prompt):
+                    continue
+                s0 = float(seg.get("start") or 0.0)
+                e0 = float(seg.get("end") or (s0 + 0.8))
+                # Snap segment start to first word inside [s0 - 0.15, e0] to strip leading silence!
+                seg_words = [
+                    w for w in words
+                    if isinstance(w, dict)
+                    and float(w.get("start", -1.0)) >= s0 - 0.12
+                    and float(w.get("start", 1e9)) < e0 - 0.05
+                ]
+                if seg_words:
+                    w_start = float(seg_words[0].get("start", s0))
+                    if s0 < w_start < e0 - 0.18 and (w_start - s0) <= 3.5:
+                        s0 = w_start
+                abs_s = round(off_s + max(0.0, s0), 3)
+                abs_e = round(off_s + max(s0 + 0.25, e0), 3)
+                raw_chunks.extend(_split_long_clause_segment(abs_s, abs_e, txt, max_chars, is_cjk))
+
+    return _deduplicate_raw_chunks(raw_chunks), detected_lang
+
+
 def transcribe_audio(
     wav_16k_path: Path,
     total_duration: float,
@@ -1024,6 +1127,25 @@ def transcribe_audio(
         "yue": "yue" if "v3" in model_name else "zh",
     }
     lang_arg = None if source_lang == "auto" else whisper_lang_map.get(source_lang, source_lang)
+
+    # 0. ULTRA-FAST FREE GROQ CLOUD WHISPER TURBO (if user saved a free gsk_... Groq key in AI Hub!)
+    try:
+        from .ai_hub import load_ai_connections
+
+        groq_key = load_ai_connections().groq_api_key.strip()
+        if groq_key:
+            g_chunks, g_lang = _transcribe_via_groq_cloud(
+                wav_16k_path=wav_16k_path,
+                total_duration=total_duration,
+                groq_key=groq_key,
+                lang_arg=lang_arg,
+                source_lang=source_lang,
+                progress_cb=progress_cb,
+            )
+            if g_chunks:
+                return _finalize_segment_items(g_chunks, g_lang), g_lang
+    except Exception:
+        pass
 
     # 1. FASTEST PATH ON APPLE SILICON (M1/M2/M3/M4): Native Metal GPU `mlx-whisper`!
     mlx_repo = MLX_REPO_MAP.get(model_name)

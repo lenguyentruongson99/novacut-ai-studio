@@ -74,6 +74,15 @@
 
   const uid = (p = "id") => `${p}_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`;
 
+  function escapeHtml(val) {
+    return String(val ?? "")
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;")
+      .replace(/"/g, "&quot;")
+      .replace(/'/g, "&#39;");
+  }
+
   // ===========================================================================
   // HELPERS: ERROR FORMATTER, MAC FINDER REVEAL, DIRECT DOWNLOADS & 10GB+ PICKER
   // ===========================================================================
@@ -397,8 +406,8 @@
     });
   }
 
-  // Phím tắt chuyển nhanh 8 Phòng (Option/Alt + 1..8 trên Mac) & Escape đóng hộp thoại
-  const _WS_SHORTCUT_ORDER = ["downloader", "translator", "tts", "splicer", "editor", "creator", "livepub", "vault"];
+  // Phím tắt chuyển nhanh 9 Phòng (Option/Alt + 1..9 trên Mac) & Escape đóng hộp thoại
+  const _WS_SHORTCUT_ORDER = ["downloader", "translator", "tts", "splicer", "editor", "creator", "livepub", "vault", "dramahub"];
   window.addEventListener("keydown", (ev) => {
     if (ev.key === "Escape") {
       ["aiHubModal", "capcutHubModal"].forEach((mid) => {
@@ -410,7 +419,7 @@
       if (customWrap && !customWrap.classList.contains("hidden") && cancelCustom) cancelCustom.click();
       return;
     }
-    if (ev.altKey && !ev.metaKey && !ev.ctrlKey && /^Digit[1-8]$/.test(ev.code)) {
+    if (ev.altKey && !ev.metaKey && !ev.ctrlKey && /^Digit[1-9]$/.test(ev.code)) {
       const tag = (document.activeElement?.tagName || "").toUpperCase();
       if (tag === "INPUT" || tag === "TEXTAREA" || document.activeElement?.isContentEditable) return;
       const idx = parseInt(ev.code.slice(5), 10) - 1;
@@ -493,6 +502,10 @@
       if (ssVid1Select) fillVideoSelect(ssVid1Select, "-- Chọn Video 1 (Chính) --");
       if (ssVid2Select) fillVideoSelect(ssVid2Select, "-- Chọn Video 2 (Phụ / Cam PiP) --");
       fillVideoSelect(pubVideoSelect, "-- Chọn Video cần Đăng Tự Động --");
+      const dhAutoVaultSelect = document.getElementById("dhAutoVaultSelect");
+      if (dhAutoVaultSelect) fillVideoSelect(dhAutoVaultSelect, "-- Hoặc chọn Video có sẵn từ Kho Tệp Máy Mac --");
+      const dhPosterVaultVideoSelect = document.getElementById("dhPosterVaultVideoSelect");
+      if (dhPosterVaultVideoSelect) fillVideoSelect(dhPosterVaultVideoSelect, "-- Nền Studio mặc định hoặc lấy từ ảnh tải lên --");
 
       fetch("/api/storage/stats")
         .then((rs) => (rs.ok ? rs.json() : null))
@@ -521,12 +534,22 @@
 
       const prevMulti = new Set(Array.from(liveVideosSelect.selectedOptions).map((o) => o.value));
       liveVideosSelect.innerHTML = "";
+      const dhBatchMulti = document.getElementById("dhBatchVaultMultiSelect");
+      const prevDhMulti = dhBatchMulti ? new Set(Array.from(dhBatchMulti.selectedOptions).map((o) => o.value)) : new Set();
+      if (dhBatchMulti) dhBatchMulti.innerHTML = "";
       allVideos.forEach((v, idx) => {
         const opt = document.createElement("option");
         opt.value = v.abs_path;
         opt.textContent = `${v.name} (${v.size_mb} MB)`;
         if (prevMulti.has(v.abs_path) || (!prevMulti.size && idx === 0)) opt.selected = true;
         liveVideosSelect.appendChild(opt);
+        if (dhBatchMulti) {
+          const optDh = document.createElement("option");
+          optDh.value = v.abs_path;
+          optDh.textContent = `${v.name} (${v.size_mb} MB)`;
+          if (prevDhMulti.has(v.abs_path)) optDh.selected = true;
+          dhBatchMulti.appendChild(optDh);
+        }
       });
 
       renderVaultGrid();
@@ -7178,7 +7201,7 @@
     });
   });
 
-  const CLIENT_APP_VERSION = "10.2.0";
+  const CLIENT_APP_VERSION = "11.0.0";
   async function checkServerVersionUpgrade() {
     try {
       const r = await fetch("/api/config", { cache: "no-store" });
@@ -9512,6 +9535,7 @@
     populateVoicesInto(document.getElementById("resDubVoiceSelect"), "vi");
     populateVoicesInto(narVoiceSelect, "vi");
     populateVoicesInto(ttsVoiceSelect, "vi");
+    initDramaHubStudio(cfg);
     renderExtraSubChips();
 
     const spBox = document.getElementById("storyPresetPills");
@@ -9577,6 +9601,10 @@
       document.getElementById("hubDeepseekKeyInput").value = cfg.deepseek_api_key || "";
       document.getElementById("hubDeepseekModelInput").value = cfg.deepseek_model || "deepseek-chat";
       document.getElementById("hubDeepseekBaseInput").value = cfg.deepseek_base_url || "https://api.deepseek.com/v1";
+      const groqKeyEl = document.getElementById("hubGroqKeyInput");
+      const groqModEl = document.getElementById("hubGroqModelInput");
+      if (groqKeyEl) groqKeyEl.value = cfg.groq_api_key || "";
+      if (groqModEl) groqModEl.value = cfg.groq_model || "llama-3.3-70b-versatile";
       const hfEl = document.getElementById("danceHfTokenInput");
       const topHfEl = document.getElementById("topHfTokenQuickInput");
       const falEl = document.getElementById("danceFalKeyInput");
@@ -9584,7 +9612,7 @@
       if (topHfEl) topHfEl.value = cfg.hf_token || "";
       if (falEl) falEl.value = cfg.fal_api_key || "";
 
-      const anyOnline = Boolean(st.gemini_connected || st.openai_connected || st.deepseek_connected);
+      const anyOnline = Boolean(st.gemini_connected || st.openai_connected || st.deepseek_connected || st.groq_connected);
       document.getElementById("aiHubDot").classList.toggle("online", anyOnline);
     } catch (_) {}
   }
@@ -9624,6 +9652,8 @@
       deepseek_api_key: document.getElementById("hubDeepseekKeyInput").value.trim(),
       deepseek_model: document.getElementById("hubDeepseekModelInput").value.trim() || "deepseek-chat",
       deepseek_base_url: document.getElementById("hubDeepseekBaseInput").value.trim() || "https://api.deepseek.com/v1",
+      groq_api_key: document.getElementById("hubGroqKeyInput")?.value.trim() || "",
+      groq_model: document.getElementById("hubGroqModelInput")?.value.trim() || "llama-3.3-70b-versatile",
       hf_token: document.getElementById("danceHfTokenInput")?.value.trim() || state.aiHubCfg?.hf_token || "",
       fal_api_key: document.getElementById("danceFalKeyInput")?.value.trim() || state.aiHubCfg?.fal_api_key || "",
     };
@@ -9700,6 +9730,22 @@
       ev.currentTarget
     )
   );
+  const openGroqBtn = document.getElementById("openGroqKeyUrlBtn");
+  if (openGroqBtn) {
+    openGroqBtn.addEventListener("click", () => openExternalBrowserUrl("https://console.groq.com/keys"));
+  }
+  const testGroqBtn = document.getElementById("testGroqHubBtn");
+  if (testGroqBtn) {
+    testGroqBtn.addEventListener("click", (ev) =>
+      runProviderConnectionTest(
+        "groq",
+        document.getElementById("hubGroqKeyInput").value.trim(),
+        document.getElementById("hubGroqModelInput").value.trim(),
+        "https://api.groq.com/openai/v1",
+        ev.currentTarget
+      )
+    );
+  }
 
   document.getElementById("runHubAssistBtn").addEventListener("click", async (ev) => {
     const prompt = document.getElementById("hubAssistPromptInput").value.trim();
@@ -9923,6 +9969,804 @@
       ev.currentTarget
     );
   });
+
+  // ===========================================================================
+  // ROOM 9: DRAMAHUB PRO — SHORT-DRAMA EXPLORER, AUTO A->Z, 3D POSTER & SERIES DRIP
+  // ===========================================================================
+  let _dhActiveTopicId = "hot_full";
+  let _dhQrPollTimer = null;
+  let _dhJobPollTimer = null;
+
+  function switchDramaHubTab(tabId) {
+    document.querySelectorAll("[data-dhtab]").forEach((b) => b.classList.toggle("active", b.dataset.dhtab === tabId));
+    document.querySelectorAll(".dhtab-pane").forEach((p) => p.classList.toggle("hidden", p.id !== tabId));
+    if (tabId === "dh-autopost") loadDramaBatches();
+    if (tabId === "dh-factory") loadDramaJobsHistory();
+  }
+
+  document.querySelectorAll("[data-dhtab]").forEach((btn) => {
+    btn.addEventListener("click", () => switchDramaHubTab(btn.dataset.dhtab));
+  });
+
+  function fmtDurClock(sec) {
+    const s = Math.max(0, Math.round(Number(sec) || 0));
+    const h = Math.floor(s / 3600);
+    const m = Math.floor((s % 3600) / 60);
+    const r = s % 60;
+    return h > 0 ? `${h}:${String(m).padStart(2, "0")}:${String(r).padStart(2, "0")}` : `${m}:${String(r).padStart(2, "0")}`;
+  }
+
+  function fmtViewsVi(n) {
+    const v = Number(n) || 0;
+    if (v >= 1_000_000) return `${(v / 1_000_000).toFixed(1).replace(".", ",")} triệu`;
+    if (v >= 1_000) return `${Math.round(v / 1_000)} nghìn`;
+    return v > 0 ? String(v) : "Mới";
+  }
+
+  async function refreshDramaCookieStatus() {
+    try {
+      const r = await fetch("/api/dramahub/cookies");
+      if (!r.ok) return;
+      const st = await r.json();
+      const badge = document.getElementById("dhBiliCookieBadge");
+      if (badge) {
+        if (st.has_bilibili_cookie) {
+          badge.style.color = "#6ee7b7";
+          badge.textContent = `✅ Bilibili: ${st.bili_uname || "Đã kết nối"}${st.bili_vip ? " (VIP)" : ""}${st.has_douyin_cookie ? " • Douyin OK" : ""}`;
+        } else {
+          badge.style.color = "#cbd5e1";
+          badge.textContent = st.has_douyin_cookie ? "Bilibili: Chưa quét • ✅ Douyin OK" : "Bilibili: Chưa quét QR (Vẫn tìm miễn phí)";
+        }
+      }
+    } catch (_) {}
+  }
+
+  document.getElementById("dhToggleCookiePanelBtn").addEventListener("click", () => {
+    document.getElementById("dhCookiePanel").classList.toggle("hidden");
+  });
+
+  document.getElementById("dhStartBiliQrBtn").addEventListener("click", async (ev) => {
+    const btn = ev.currentTarget;
+    btn.disabled = true;
+    const statusEl = document.getElementById("dhQrStatusText");
+    const svgBox = document.getElementById("dhQrSvgBox");
+    if (_dhQrPollTimer) {
+      clearInterval(_dhQrPollTimer);
+      _dhQrPollTimer = null;
+    }
+    try {
+      const r = await fetch("/api/dramahub/bili-qr/start", { method: "POST" });
+      const d = await r.json();
+      if (!r.ok) throw new Error(parseApiError(d));
+      svgBox.innerHTML = d.svg;
+      svgBox.classList.remove("hidden");
+      statusEl.textContent = "📱 Mở App Bilibili trên điện thoại → Quét mã QR bên dưới...";
+
+      _dhQrPollTimer = setInterval(async () => {
+        try {
+          const pr = await fetch(`/api/dramahub/bili-qr/poll?qrcode_key=${encodeURIComponent(d.qrcode_key)}`);
+          const pd = await pr.json();
+          statusEl.textContent = pd.message || "";
+          if (pd.status === "ok") {
+            clearInterval(_dhQrPollTimer);
+            _dhQrPollTimer = null;
+            svgBox.classList.add("hidden");
+            await refreshDramaCookieStatus();
+            showAppToast(pd.message || "✅ Đăng nhập QR Bilibili thành công!");
+          } else if (pd.status === "expired" || pd.status === "error") {
+            clearInterval(_dhQrPollTimer);
+            _dhQrPollTimer = null;
+          }
+        } catch (_) {}
+      }, 2200);
+    } catch (err) {
+      showAppToast(err.message || "Không tạo được mã QR Bilibili.", true);
+    } finally {
+      btn.disabled = false;
+    }
+  });
+
+  document.getElementById("dhSaveCookiesBtn").addEventListener("click", async (ev) => {
+    const btn = ev.currentTarget;
+    btn.disabled = true;
+    try {
+      const bili = document.getElementById("dhBiliCookieInput").value.trim();
+      const dy = document.getElementById("dhDouyinCookieInput").value.trim();
+      const payload = {};
+      if (bili) payload.bilibili_cookie = bili;
+      if (dy) payload.douyin_cookie = dy;
+      const r = await fetch("/api/dramahub/cookies", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+      });
+      const d = await r.json();
+      if (!r.ok) throw new Error(parseApiError(d));
+      document.getElementById("dhBiliCookieInput").value = "";
+      document.getElementById("dhDouyinCookieInput").value = "";
+      await refreshDramaCookieStatus();
+      showAppToast("✅ Đã lưu & đồng bộ Cookie Bilibili / Douyin cho toàn bộ công cụ!");
+    } catch (err) {
+      showAppToast(err.message, true);
+    } finally {
+      btn.disabled = false;
+    }
+  });
+
+  async function runDramaSearch(customQuery = null) {
+    const grid = document.getElementById("dhSearchResultsGrid");
+    const banner = document.getElementById("dhSearchMetaBanner");
+    const q = customQuery !== null ? customQuery : document.getElementById("dhSearchInput").value.trim();
+    const btn = document.getElementById("dhRunSearchBtn");
+    const orig = btn.textContent;
+    btn.disabled = true;
+    btn.textContent = "⏳ Đang săn phim...";
+    banner.textContent = "🔎 Đang quét phim ngắn Trung Quốc đang hot, lọc bỏ video rác & dịch tên tiếng Việt hút view...";
+    try {
+      const r = await fetch("/api/dramahub/search", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          query: q,
+          topic_id: _dhActiveTopicId,
+          source: document.getElementById("dhSearchSourceSelect").value,
+          duration_filter: document.getElementById("dhSearchDurSelect").value,
+          order: document.getElementById("dhSearchOrderSelect").value,
+          page: 1,
+        }),
+      });
+      const d = await r.json();
+      if (!r.ok) throw new Error(parseApiError(d));
+      const items = d.items || [];
+      banner.textContent = `${d.warning ? `⚠️ ${d.warning} • ` : ""}🎯 Từ khoá gốc: «${d.query_used}» — Tìm thấy ${items.length} phim ngắn đạt chuẩn (bấm lại Chủ đề để xoay sang nhóm từ khoá mới!).`;
+
+      if (!items.length) {
+        grid.innerHTML = `<div class="small-note" style="color:#94a3b8;">Chưa thấy phim khớp bộ lọc này. Hãy bấm sang Chủ đề khác hoặc đổi Bộ lọc thời lượng sang «Mọi thời lượng»!</div>`;
+        return;
+      }
+
+      grid.innerHTML = items
+        .map((it, idx) => {
+          const srcLabel = it.source === "bilibili" ? "📺 Bilibili" : it.source === "douyin" ? "🎵 Douyin" : "▶️ YouTube Drama";
+          const orientBadge = it.orientation === "vertical" ? "📱 Dọc 9:16" : "🎬 Phim Ngắn";
+          return `<div class="dl-card" data-idx="${idx}">
+            <div class="dl-card-top">
+              <span class="dl-plat-tag" style="color:#fde68a;">⭐ ${it.score}/10 • ${srcLabel} • ${orientBadge}</span>
+              <span style="font-size:11.5px;color:#7dd3fc;font-weight:700;">⏱️ ${fmtDurClock(it.duration_sec)} • 👀 ${fmtViewsVi(it.views)}</span>
+            </div>
+            ${it.cover_url ? `<img src="${escapeHtml(it.cover_url)}" alt="Cover" loading="lazy" onerror="this.style.display='none'" style="width:100%;height:175px;object-fit:cover;border-radius:9px;background:#0f172a;" />` : ""}
+            <strong style="font-size:13.8px;color:#f8fafc;line-height:1.38;">🎬 ${escapeHtml(it.title_vi)}</strong>
+            <div class="small-note" style="color:#94a3b8;font-size:11.5px;">Gốc: ${escapeHtml(it.title_zh)} • Kênh: ${escapeHtml(it.author)}</div>
+            <div class="small-note" style="color:#6ee7b7;font-size:11.8px;">💡 ${escapeHtml(it.why)}</div>
+            <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:4px;">
+              <button type="button" class="btn-probe dh-card-auto-btn" style="flex:1;padding:6px 10px;font-size:12px;border-color:#f59e0b;color:#fef08a;">⚡ Làm Tự Động A→Z</button>
+              <button type="button" class="btn-ghost-sm dh-card-eps-btn" style="border-color:#38bdf8;color:#bae6fd;">📑 Xem Đủ Tập</button>
+              <button type="button" class="btn-ghost-sm dh-card-room2-btn">🌐 Đưa Sang Phòng 2</button>
+            </div>
+          </div>`;
+        })
+        .join("");
+
+      grid.querySelectorAll(".dl-card").forEach((card) => {
+        const it = items[Number(card.dataset.idx)];
+        card.querySelector(".dh-card-auto-btn").addEventListener("click", () => {
+          document.getElementById("dhAutoUrlInput").value = it.url;
+          document.getElementById("dhAutoTitleInput").value = it.title_vi;
+          document.getElementById("dhAutoVaultSelect").value = "";
+          switchDramaHubTab("dh-factory");
+          showAppToast(`🐉 Đã nạp «${it.title_vi.slice(0, 42)}» vào Xưởng Tự Động A→Z — bấm nút cam để chạy ngay!`);
+        });
+        card.querySelector(".dh-card-eps-btn").addEventListener("click", () => inspectDramaSeriesEpisodes(it.url, it.title_vi));
+        card.querySelector(".dh-card-room2-btn").addEventListener("click", () => {
+          switchWorkspace("translator", true);
+          document.getElementById("videoUrlInput").value = it.url;
+          sourceLangSelect.value = "zh";
+          showAppToast("🌐 Đã chuyển link phim sang Phòng 2 (Dịch & Gắn Sub chi tiết)!");
+        });
+      });
+    } catch (err) {
+      banner.textContent = `❌ ${err.message}`;
+      showAppToast(err.message || "Không tìm được phim.", true);
+    } finally {
+      btn.disabled = false;
+      btn.textContent = orig;
+    }
+  }
+
+  async function inspectDramaSeriesEpisodes(urlOrBvid, fallbackTitleVi = "") {
+    const panel = document.getElementById("dhSeriesEpisodesPanel");
+    const listEl = document.getElementById("dhSeriesEpisodesList");
+    const titleEl = document.getElementById("dhSeriesPanelTitle");
+    panel.classList.remove("hidden");
+    titleEl.textContent = "⏳ Đang quét toàn bộ danh sách tập của bộ phim...";
+    listEl.innerHTML = "";
+    try {
+      const r = await fetch("/api/dramahub/series-detail", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ url_or_bvid: urlOrBvid }),
+      });
+      const d = await r.json();
+      if (!r.ok) throw new Error(parseApiError(d));
+      const eps = d.episodes || [];
+      titleEl.textContent = `📑 ${d.title_vi || fallbackTitleVi} — Có ${eps.length} phần/tập (${d.orientation === "vertical" ? "📱 Dọc 9:16" : "🖥️ Ngang 16:9"})${d.paid_exclusive ? " • ⚠️ Video giới hạn hội viên UP" : ""}`;
+      eps.forEach((ep) => {
+        const row = document.createElement("div");
+        row.className = "layer-row";
+        row.innerHTML = `
+          <span><strong>Tập ${ep.ep_num}:</strong> ${escapeHtml(ep.title_vi || ep.title_zh)} <small style="color:#94a3b8;">(${fmtDurClock(ep.duration_sec)})</small></span>
+          <div style="display:flex;gap:6px;">
+            <button type="button" class="btn-ghost-sm ep-do-auto" style="border-color:#f59e0b;color:#fef08a;">⚡ Làm Tập Này A→Z</button>
+            <button type="button" class="btn-ghost-sm ep-do-dl">⬇️ Chỉ Tải</button>
+          </div>
+        `;
+        row.querySelector(".ep-do-auto").addEventListener("click", () => {
+          document.getElementById("dhAutoUrlInput").value = ep.url;
+          document.getElementById("dhAutoTitleInput").value = eps.length > 1 ? `${d.title_vi} – Tập ${ep.ep_num}` : d.title_vi;
+          switchDramaHubTab("dh-factory");
+        });
+        row.querySelector(".ep-do-dl").addEventListener("click", () => {
+          switchWorkspace("downloader", true);
+          document.getElementById("dlUrlsInput").value = ep.url;
+          showAppToast("⬇️ Đã nạp link tập phim sang Phòng 1 Tải Video!");
+        });
+        listEl.appendChild(row);
+      });
+    } catch (err) {
+      titleEl.textContent = `❌ ${err.message}`;
+      showAppToast(err.message, true);
+    }
+  }
+
+  document.getElementById("dhCloseSeriesPanelBtn").addEventListener("click", () => {
+    document.getElementById("dhSeriesEpisodesPanel").classList.add("hidden");
+  });
+  document.getElementById("dhRunSearchBtn").addEventListener("click", () => runDramaSearch(null));
+  document.getElementById("dhSearchInput").addEventListener("keydown", (ev) => {
+    if (ev.key === "Enter") {
+      ev.preventDefault();
+      runDramaSearch(null);
+    }
+  });
+
+  // Sliders & Auto Mask Preview in Tab 9.2
+  document.getElementById("dhEpMinRange").addEventListener("input", (e) => {
+    document.getElementById("dhEpMinLbl").textContent = `${e.target.value} phút`;
+  });
+  document.getElementById("dhFontScaleRange").addEventListener("input", (e) => {
+    document.getElementById("dhFontScaleLbl").textContent = `${e.target.value}%`;
+  });
+  document.getElementById("dhBgmVolRange").addEventListener("input", (e) => {
+    document.getElementById("dhBgmVolLbl").textContent = `${e.target.value}%`;
+  });
+
+  document.getElementById("dhTestDetectMaskBtn").addEventListener("click", async (ev) => {
+    const vpath = document.getElementById("dhAutoVaultSelect").value;
+    if (!vpath) {
+      return showAppToast("Hãy chọn 1 Video từ Kho Tệp ở mục 1 để xem thử vùng tự dò Phụ đề & Chữ chìm Bilibili (với link online hệ thống sẽ tự dò ngay khi tải xong)!", true);
+    }
+    const btn = ev.currentTarget;
+    const orig = btn.textContent;
+    btn.disabled = true;
+    btn.textContent = "⏳ Đang quét 14 khung hình...";
+    try {
+      const r = await fetch("/api/dramahub/detect-masks", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ video_path: vpath }),
+      });
+      const d = await r.json();
+      if (!r.ok) throw new Error(parseApiError(d));
+      const box = document.getElementById("dhDetectPreviewBox");
+      box.classList.remove("hidden");
+      box.innerHTML = `
+        <div class="small-note" style="color:#6ee7b7;margin-bottom:5px;">
+          ✅ Dải làm mờ Sub gốc (khung xanh): y=${Math.round(d.sub_y * 100)}%, cao=${Math.round(d.sub_h * 100)}% •
+          Chữ chìm góc (khung hồng): ${d.watermark_found ? `Phát hiện tại ${d.wm_corner}` : "Không có chữ chìm sáng"}
+        </div>
+        ${d.preview_url ? `<img src="${d.preview_url}?t=${Date.now()}" style="max-height:220px;border-radius:9px;border:1px solid rgba(52,211,153,0.45);" />` : ""}
+      `;
+    } catch (err) {
+      showAppToast(err.message, true);
+    } finally {
+      btn.disabled = false;
+      btn.textContent = orig;
+    }
+  });
+
+  function renderCompletedDramaJob(j) {
+    const card = document.getElementById("dhActiveJobCard");
+    card.classList.remove("hidden");
+    document.getElementById("dhJobTitle").textContent = `🎬 ${j.title_vi || j.title_zh}`;
+    document.getElementById("dhJobMsg").textContent = j.message;
+    document.getElementById("dhJobPct").textContent = `${j.progress}%`;
+    document.getElementById("dhJobFill").style.width = `${j.progress}%`;
+    document.getElementById("dhJobSummaryBadges").textContent = [j.cast_summary, j.detect_summary].filter(Boolean).join("  |  ");
+
+    const doneBox = document.getElementById("dhJobCompletedBox");
+    if (j.status !== "completed") {
+      doneBox.classList.add("hidden");
+      return;
+    }
+    doneBox.classList.remove("hidden");
+    const pImg = document.getElementById("dhResPosterImg");
+    if (j.poster_url) {
+      pImg.src = `${j.poster_url}?t=${Date.now()}`;
+      pImg.style.display = "block";
+    } else {
+      pImg.style.display = "none";
+    }
+    if (j.master_video_url) {
+      document.getElementById("dhResMasterVideo").src = j.master_video_url;
+    }
+    document.getElementById("dhRevealMasterBtn").onclick = () => revealPathInFinder(j.saved_master_path);
+    document.getElementById("dhQueueAllEpsBtn").onclick = async () => {
+      switchDramaHubTab("dh-autopost");
+      await loadDramaJobsHistory();
+      const sel = document.getElementById("dhBatchDramaJobSelect");
+      if (sel) sel.value = j.drama_id;
+      document.getElementById("dhBatchSeriesTitleInput").value = j.title_vi || "";
+      showAppToast(`🚀 Đã chọn trọn bộ ${(j.episodes || []).length} tập — bấm Xếp Hàng Đăng để tự đăng lần lượt!`);
+    };
+
+    const epBox = document.getElementById("dhEpisodesOutputList");
+    epBox.innerHTML = (j.episodes || [])
+      .map(
+        (ep, idx) => `<div class="dl-card" data-epidx="${idx}">
+          <div class="dl-card-top">
+            <span class="dl-plat-tag" style="color:#fde68a;">${escapeHtml(ep.ep_label)} • ⏱️ ${ep.duration_sec}s</span>
+            <a class="btn-ghost-sm" href="${escapeHtml(ep.video_url)}?download=true" download style="text-decoration:none;">⬇️ Tải Tập ${ep.ep_num} (.MP4)</a>
+          </div>
+          <strong style="font-size:13.3px;color:#f8fafc;">${escapeHtml(ep.title)}</strong>
+          <video data-lazy-vid="1" preload="none" controls playsinline src="${escapeHtml(ep.video_url)}" style="width:100%;max-height:240px;border-radius:9px;background:#000;"></video>
+          <textarea rows="3" readonly style="font-size:11.8px;line-height:1.4;">${escapeHtml(ep.viral_caption)}</textarea>
+          <div style="display:flex;gap:6px;flex-wrap:wrap;">
+            <button type="button" class="btn-ghost-sm dh-ep-copy-cap" style="border-color:#34d399;color:#6ee7b7;">📋 Copy Caption Reels</button>
+            <button type="button" class="btn-ghost-sm dh-ep-finder">📂 Finder</button>
+            <button type="button" class="btn-ghost-sm dh-ep-capcut">✂️ Đẩy CapCut</button>
+          </div>
+        </div>`
+      )
+      .join("");
+    observeLazyVideos(epBox);
+
+    epBox.querySelectorAll(".dl-card").forEach((c) => {
+      const ep = j.episodes[Number(c.dataset.epidx)];
+      c.querySelector(".dh-ep-copy-cap").addEventListener("click", async () => {
+        try {
+          await navigator.clipboard.writeText(ep.viral_caption);
+          showAppToast(`📋 Đã copy Caption Reels cho ${ep.ep_label}!`);
+        } catch (_) {}
+      });
+      c.querySelector(".dh-ep-finder").addEventListener("click", () => revealPathInFinder(ep.saved_video_path));
+      c.querySelector(".dh-ep-capcut").addEventListener("click", (ev) =>
+        quickExportToCapcut({ video_path: ep.saved_video_path, draft_title: ep.title.slice(0, 50), open_capcut_after: true }, ev.currentTarget)
+      );
+    });
+  }
+
+  function watchDramaAutoJob(dramaId) {
+    if (_dhJobPollTimer) {
+      clearInterval(_dhJobPollTimer);
+      _dhJobPollTimer = null;
+    }
+    const card = document.getElementById("dhActiveJobCard");
+    card.classList.remove("hidden");
+    document.getElementById("dhJobCompletedBox").classList.add("hidden");
+    card.scrollIntoView({ behavior: "smooth", block: "center" });
+    const t0 = performance.now();
+
+    _dhJobPollTimer = setInterval(async () => {
+      try {
+        const r = await fetch(`/api/dramahub/jobs/${encodeURIComponent(dramaId)}`, { cache: "no-store" });
+        if (!r.ok) return;
+        const j = await r.json();
+        const sec = ((performance.now() - t0) / 1000).toFixed(1);
+        document.getElementById("dhJobTitle").textContent = `🎬 ${j.title_vi || j.title_zh || "Đang dựng phim ngắn..."}`;
+        document.getElementById("dhJobMsg").textContent = `${j.message} • ⏱️ ${sec}s`;
+        document.getElementById("dhJobPct").textContent = `${j.progress}%`;
+        document.getElementById("dhJobFill").style.width = `${j.progress}%`;
+        document.getElementById("dhJobSummaryBadges").textContent = [j.cast_summary, j.detect_summary].filter(Boolean).join("  |  ");
+
+        if (j.status === "completed") {
+          clearInterval(_dhJobPollTimer);
+          _dhJobPollTimer = null;
+          renderCompletedDramaJob(j);
+          refreshVaultData();
+          loadDramaJobsHistory();
+          showAppToast(`🎉 Hoàn tất trọn bộ phim ngắn (${(j.episodes || []).length} tập)!`);
+        } else if (j.status === "failed") {
+          clearInterval(_dhJobPollTimer);
+          _dhJobPollTimer = null;
+          document.getElementById("dhJobMsg").textContent = `❌ ${j.error || j.message}`;
+          loadDramaJobsHistory();
+          showAppToast(j.error || "Lỗi xử lý phim ngắn.", true);
+        }
+      } catch (_) {}
+    }, 1000);
+  }
+
+  document.getElementById("dhStartAutoDramaBtn").addEventListener("click", async (ev) => {
+    const btn = ev.currentTarget;
+    btn.disabled = true;
+    try {
+      const autoPub = document.getElementById("dhAutoQueuePubCheck").checked;
+      const reqObj = {
+        title: document.getElementById("dhAutoTitleInput").value.trim(),
+        source_url: document.getElementById("dhAutoUrlInput").value.trim(),
+        local_video_path: document.getElementById("dhAutoVaultSelect").value,
+        source_lang: "zh",
+        target_lang: "vi",
+        male_voice_id: document.getElementById("dhMaleVoiceSelect").value || "vi-VN-BinhBossMale",
+        female_voice_id: document.getElementById("dhFemaleVoiceSelect").value || "vi-VN-CapCutSweetGirl",
+        child_voice_id: document.getElementById("dhChildVoiceSelect").value || "vi-VN-CapCutTeenGirl",
+        auto_pitch_cast: document.getElementById("dhAutoPitchCastCheck").checked,
+        review_pronouns: document.getElementById("dhReviewPronounCheck").checked,
+        glossary_notes: document.getElementById("dhGlossaryInput").value.trim(),
+        bgm_duck_volume: parseInt(document.getElementById("dhBgmVolRange").value || "22", 10) / 100.0,
+        target_aspect: document.getElementById("dhAspectSelect").value,
+        auto_blur_Chinese_sub: document.getElementById("dhAutoBlurSubCheck").checked,
+        auto_cover_bili_watermark: document.getElementById("dhAutoCoverWmCheck").checked,
+        subtitle_theme: document.getElementById("dhSubThemeSelect").value || "tiktok_karaoke_gold",
+        subtitle_font_scale: parseInt(document.getElementById("dhFontScaleRange").value || "100", 10) / 100.0,
+        show_top_title_bar: document.getElementById("dhShowTitleBarCheck").checked,
+        channel_marquee_text: document.getElementById("dhMarqueeInput").value.trim(),
+        poster_style: document.getElementById("dhFactoryPosterStyleSelect").value || "co_trang",
+        auto_generate_poster: document.getElementById("dhAutoPosterCheck").checked,
+        cold_open_climax_3s: document.getElementById("dhColdOpen3sCheck").checked,
+        split_episodes: document.getElementById("dhSplitEpsCheck").checked,
+        episode_minutes: parseFloat(document.getElementById("dhEpMinRange").value || "3.5"),
+        threads_reels_safe_4m50: document.getElementById("dhThreadsSafeCheck").checked,
+        stamp_episode_badge: document.getElementById("dhStampEpBadgeCheck").checked,
+        auto_queue_publish: autoPub,
+        publish_platforms: autoPub ? ["facebook", "telegram"] : [],
+        publish_gap_minutes: 30,
+      };
+      const fd = new FormData();
+      fd.append("request_json", JSON.stringify(reqObj));
+      const vf = document.getElementById("dhAutoVideoFileInput").files?.[0];
+      if (vf) fd.append("video", vf);
+      const lf = document.getElementById("dhLogoFileInput").files?.[0];
+      if (lf) fd.append("logo", lf);
+
+      const r = await fetch("/api/dramahub/jobs", { method: "POST", body: fd });
+      const d = await r.json();
+      if (!r.ok) throw new Error(parseApiError(d));
+      showAppToast("🐉 Đang chạy dây chuyền Phim Ngắn Tự Động DramaHub 6 Bước!");
+      watchDramaAutoJob(d.drama_id);
+    } catch (err) {
+      showAppToast(err.message || "Không thể khởi chạy xưởng phim ngắn.", true);
+    } finally {
+      btn.disabled = false;
+    }
+  });
+
+  async function loadDramaJobsHistory() {
+    try {
+      const r = await fetch("/api/dramahub/jobs");
+      if (!r.ok) return;
+      const jobs = await r.json();
+      const box = document.getElementById("dhHistoryJobsList");
+      const batchSel = document.getElementById("dhBatchDramaJobSelect");
+      if (batchSel) {
+        const prev = batchSel.value;
+        batchSel.innerHTML = `<option value="">-- Chọn bộ phim ngắn đã làm --</option>`;
+        jobs
+          .filter((j) => j.status === "completed")
+          .forEach((j) => {
+            const o = document.createElement("option");
+            o.value = j.drama_id;
+            o.textContent = `${j.title_vi} (${(j.episodes || []).length} tập)`;
+            if (j.drama_id === prev) o.selected = true;
+            batchSel.appendChild(o);
+          });
+      }
+      if (!box) return;
+      if (!jobs.length) {
+        box.innerHTML = `<div class="small-note" style="color:#94a3b8;">Chưa có bộ phim ngắn nào. Hãy chọn 1 phim ở tab «1. Săn Phim Ngắn Hot» hoặc dán link ở trên để làm bộ đầu tiên!</div>`;
+        return;
+      }
+      box.innerHTML = jobs
+        .map(
+          (j) => `<div class="dl-card" data-did="${escapeHtml(j.drama_id)}">
+            <div class="dl-card-top">
+              <span class="dl-plat-tag" style="color:#fde68a;">🐉 ${(j.episodes || []).length || 1} tập</span>
+              <span style="font-size:11.5px;font-weight:700;color:${j.status === "completed" ? "#34d399" : j.status === "failed" ? "#f87171" : "#38bdf8"};">${j.status === "completed" ? "✅ Hoàn tất" : j.status === "failed" ? "❌ Lỗi" : `⏳ ${j.progress}%`}</span>
+            </div>
+            <strong style="font-size:13.5px;color:#f8fafc;">${escapeHtml(j.title_vi || j.title_zh)}</strong>
+            <div class="small-note" style="color:#94a3b8;">${escapeHtml(j.cast_summary || j.message || "")}</div>
+            <div style="display:flex;gap:6px;flex-wrap:wrap;">
+              ${j.status === "completed" ? `<button type="button" class="btn-ghost-sm dh-hist-open" style="border-color:#38bdf8;color:#7dd3fc;">▶️ Mở Xem &amp; Các Tập</button>` : ""}
+              <button type="button" class="btn-ghost-sm dh-hist-del" style="color:#fca5a5;">🗑️ Xoá</button>
+            </div>
+          </div>`
+        )
+        .join("");
+
+      const jMap = new Map(jobs.map((x) => [x.drama_id, x]));
+      box.querySelectorAll(".dh-hist-open").forEach((b) => {
+        const card = b.closest(".dl-card");
+        b.addEventListener("click", () => {
+          const item = jMap.get(card.dataset.did);
+          if (item) {
+            renderCompletedDramaJob(item);
+            document.getElementById("dhActiveJobCard").scrollIntoView({ behavior: "smooth", block: "center" });
+          }
+        });
+      });
+      box.querySelectorAll(".dh-hist-del").forEach((b) => {
+        const card = b.closest(".dl-card");
+        b.addEventListener("click", async () => {
+          await fetch(`/api/dramahub/jobs/${encodeURIComponent(card.dataset.did)}`, { method: "DELETE" });
+          loadDramaJobsHistory();
+        });
+      });
+    } catch (_) {}
+  }
+  document.getElementById("dhRefreshJobsBtn").addEventListener("click", loadDramaJobsHistory);
+
+  // Tab 9.3: Standalone 3D Crown Poster Designer
+  document.getElementById("dhComposePosterCopyBtn").addEventListener("click", async (ev) => {
+    const idea = document.getElementById("dhPosterIdeaInput").value.trim();
+    if (!idea) return showAppToast("Hãy nhập tên phim hoặc cốt truyện trước!", true);
+    const btn = ev.currentTarget;
+    const orig = btn.textContent;
+    btn.disabled = true;
+    btn.textContent = "⏳ Đang đặt chữ 3 dòng...";
+    try {
+      const r = await fetch("/api/dramahub/poster/compose-copy", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          title_vi: idea,
+          style_id: document.getElementById("dhPosterStyleSelect").value || "co_trang",
+          badge_text: document.getElementById("dhPosterBadgeInput").value.trim() || "TRỌN BỘ",
+        }),
+      });
+      const d = await r.json();
+      if (!r.ok) throw new Error(parseApiError(d));
+      document.getElementById("dhPosterLine1Input").value = d.line1 || "";
+      document.getElementById("dhPosterLine2Input").value = d.line2 || "";
+      document.getElementById("dhPosterLine3Input").value = d.line3 || "";
+      showAppToast("✨ Đã đặt bộ chữ bìa 3 dòng liền mạch chuẩn kênh phim ngắn!");
+    } catch (err) {
+      showAppToast(err.message, true);
+    } finally {
+      btn.disabled = false;
+      btn.textContent = orig;
+    }
+  });
+
+  document.getElementById("dhRenderPosterBtn").addEventListener("click", async (ev) => {
+    const btn = ev.currentTarget;
+    const orig = btn.textContent;
+    btn.disabled = true;
+    btn.textContent = "⏳ Đang kết xuất Poster 3D...";
+    try {
+      const fd = new FormData();
+      fd.append("line1_ribbon", document.getElementById("dhPosterLine1Input").value.trim());
+      fd.append("line2_bridge", document.getElementById("dhPosterLine2Input").value.trim());
+      fd.append("line3_hero", document.getElementById("dhPosterLine3Input").value.trim());
+      fd.append("style_id", document.getElementById("dhPosterStyleSelect").value || "co_trang");
+      fd.append("badge_bottom", document.getElementById("dhPosterBadgeInput").value.trim());
+      fd.append("episode_corner_label", document.getElementById("dhPosterEpCornerInput").value.trim());
+      fd.append("orientation", document.getElementById("dhPosterOrientSelect").value);
+      fd.append("source_video_path", document.getElementById("dhPosterVaultVideoSelect").value);
+      const bgF = document.getElementById("dhPosterBgFileInput").files?.[0];
+      if (bgF) fd.append("bg_image", bgF);
+
+      const r = await fetch("/api/dramahub/poster/render", { method: "POST", body: fd });
+      const d = await r.json();
+      if (!r.ok) throw new Error(parseApiError(d));
+
+      const img = document.getElementById("dhStandalonePosterImg");
+      img.src = `${d.poster_url}?t=${Date.now()}`;
+      img.classList.remove("hidden");
+      document.getElementById("dhStandalonePosterEmpty").classList.add("hidden");
+      document.getElementById("dhStandalonePosterActions").classList.remove("hidden");
+      document.getElementById("dhDownloadPosterLink").href = `${d.poster_url}?download=true`;
+      document.getElementById("dhRevealPosterBtn").onclick = () => revealPathInFinder(d.saved_path);
+      refreshVaultData();
+      showAppToast("👑 Đã xuất Ảnh Bìa Poster 3D Vương Miện & lưu vào Kho Tệp!");
+    } catch (err) {
+      showAppToast(err.message, true);
+    } finally {
+      btn.disabled = false;
+      btn.textContent = orig;
+    }
+  });
+
+  // Tab 9.4: Batch Series Drip-Publisher & Daily Golden-Hour Scheduler
+  function collectDramaPubPlatforms() {
+    const plats = [];
+    if (document.getElementById("dhPlatFbCheck").checked) plats.push("facebook");
+    if (document.getElementById("dhPlatYtCheck").checked) plats.push("youtube");
+    if (document.getElementById("dhPlatTtCheck").checked) plats.push("tiktok");
+    if (document.getElementById("dhPlatTgCheck").checked) plats.push("telegram");
+    return plats;
+  }
+
+  async function loadDramaBatches() {
+    try {
+      const r = await fetch("/api/dramahub/batches");
+      if (!r.ok) return;
+      const d = await r.json();
+      document.getElementById("dh24hCountBadge").textContent = `24h qua: ${d.posts_last_24h || 0} bài đã đăng`;
+      const dc = d.daily_config || {};
+      if (dc.daily_times && dc.daily_times.length) {
+        document.getElementById("dhDailyTimesInput").value = dc.daily_times.join(", ");
+      }
+      document.getElementById("dhDailyEnableCheck").checked = Boolean(dc.enabled);
+
+      const box = document.getElementById("dhBatchesList");
+      const list = d.batches || [];
+      if (!list.length) {
+        box.innerHTML = `<div class="small-note" style="color:#94a3b8;">Chưa có loạt tập phim nào đang xếp hàng đăng. Hãy chọn 1 bộ phim ở trên rồi bấm «🚀 Xếp Hàng Đăng Lần Lượt Tất Cả Các Tập»!</div>`;
+        return;
+      }
+      box.innerHTML = list
+        .map((b) => {
+          const doneCnt = (b.items || []).filter((x) => x.status === "done").length;
+          const waitCnt = (b.items || []).filter((x) => x.status === "waiting").length;
+          return `<div class="dl-card" data-bid="${escapeHtml(b.batch_id)}">
+            <div class="dl-card-top">
+              <span class="dl-plat-tag" style="color:#a7f3d0;">${b.status.toUpperCase()} • ${doneCnt}/${(b.items || []).length} tập đã đăng</span>
+              <span style="font-size:11.5px;color:#93c5fd;">Cách ${b.gap_minutes} phút/tập • Tối đa ${b.daily_cap}/24h</span>
+            </div>
+            <strong style="font-size:13.5px;color:#f8fafc;">🎬 ${escapeHtml(b.series_title)} → ${(b.platforms || []).join(" + ").toUpperCase()}</strong>
+            <div class="small-note" style="color:#cbd5e1;">Còn ${waitCnt} tập chờ lên sóng</div>
+            <div style="display:flex;gap:6px;flex-wrap:wrap;">
+              ${waitCnt > 0 ? `<button type="button" class="btn-ghost-sm dh-b-act" data-act="post_next_now" style="border-color:#34d399;color:#6ee7b7;">⚡ Đăng Tập Kế Tiếp Ngay</button>` : ""}
+              ${b.status === "running" ? `<button type="button" class="btn-ghost-sm dh-b-act" data-act="pause">⏸️ Tạm dừng</button>` : ""}
+              ${b.status === "paused" ? `<button type="button" class="btn-ghost-sm dh-b-act" data-act="resume">▶️ Tiếp tục</button>` : ""}
+              ${b.status !== "cancelled" && b.status !== "completed" ? `<button type="button" class="btn-ghost-sm dh-b-act" data-act="cancel" style="color:#fca5a5;">✖ Huỷ loạt</button>` : ""}
+            </div>
+          </div>`;
+        })
+        .join("");
+
+      box.querySelectorAll(".dh-b-act").forEach((btn) => {
+        const bid = btn.closest(".dl-card").dataset.bid;
+        btn.addEventListener("click", async () => {
+          const cr = await fetch(`/api/dramahub/batches/${encodeURIComponent(bid)}/control`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ action: btn.dataset.act }),
+          });
+          if (cr.ok) {
+            showAppToast("✓ Đã cập nhật trạng thái loạt đăng!");
+            setTimeout(loadDramaBatches, 600);
+          }
+        });
+      });
+    } catch (_) {}
+  }
+
+  document.getElementById("dhRefreshBatchesBtn").addEventListener("click", loadDramaBatches);
+  document.getElementById("dhCreateBatchBtn").addEventListener("click", async (ev) => {
+    const plats = collectDramaPubPlatforms();
+    if (!plats.length) return showAppToast("Hãy tích chọn ít nhất 1 nền tảng đăng!", true);
+    const dramaId = document.getElementById("dhBatchDramaJobSelect").value;
+    const multiPaths = Array.from(document.getElementById("dhBatchVaultMultiSelect").selectedOptions).map((o) => o.value);
+    if (!dramaId && !multiPaths.length) {
+      return showAppToast("Hãy chọn 1 Bộ phim đã làm hoặc chọn các tập Video từ Kho Tệp!", true);
+    }
+    const btn = ev.currentTarget;
+    btn.disabled = true;
+    try {
+      const r = await fetch("/api/dramahub/batches", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          series_title: document.getElementById("dhBatchSeriesTitleInput").value.trim(),
+          drama_id: dramaId,
+          video_paths: dramaId ? [] : multiPaths,
+          platforms: plats,
+          gap_minutes: Math.max(10, parseInt(document.getElementById("dhBatchGapMinInput").value || "30", 10)),
+          daily_cap: Math.max(1, Math.min(28, parseInt(document.getElementById("dhBatchDailyCapInput").value || "25", 10))),
+        }),
+      });
+      const d = await r.json();
+      if (!r.ok) throw new Error(parseApiError(d));
+      await loadDramaBatches();
+      showAppToast(`🚀 Đã xếp hàng đăng tự động ${(d.items || []).length} tập phim!`);
+    } catch (err) {
+      showAppToast(err.message, true);
+    } finally {
+      btn.disabled = false;
+    }
+  });
+
+  document.getElementById("dhSaveDailyAutopostBtn").addEventListener("click", async () => {
+    const times = document
+      .getElementById("dhDailyTimesInput")
+      .value.split(",")
+      .map((s) => s.trim())
+      .filter(Boolean);
+    const plats = collectDramaPubPlatforms();
+    const r = await fetch("/api/dramahub/daily-autopost", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        enabled: document.getElementById("dhDailyEnableCheck").checked,
+        daily_times: times,
+        platforms: plats.length ? plats : ["facebook"],
+      }),
+    });
+    if (r.ok) {
+      await loadDramaBatches();
+      showAppToast("⏰ Đã lưu Lịch Giờ Vàng tự động đăng hàng ngày!");
+    }
+  });
+
+  function initDramaHubStudio(cfg) {
+    // 1. Topic chips
+    const chipsBox = document.getElementById("dhTopicChips");
+    if (chipsBox) {
+      chipsBox.innerHTML = "";
+      (cfg.dramahub_topics || []).forEach((tp, idx) => {
+        const b = document.createElement("button");
+        b.type = "button";
+        b.className = `lang-chip ${idx === 0 ? "active" : ""}`;
+        b.textContent = tp.name;
+        b.addEventListener("click", () => {
+          _dhActiveTopicId = tp.id;
+          chipsBox.querySelectorAll(".lang-chip").forEach((c) => c.classList.toggle("active", c === b));
+          document.getElementById("dhSearchInput").value = "";
+          runDramaSearch("");
+        });
+        chipsBox.appendChild(b);
+      });
+    }
+
+    // 2. Poster styles & Subtitle themes
+    const pStyles = cfg.dramahub_poster_styles || [];
+    ["dhFactoryPosterStyleSelect", "dhPosterStyleSelect"].forEach((sid) => {
+      const sel = document.getElementById(sid);
+      if (sel) {
+        sel.innerHTML = "";
+        pStyles.forEach((st) => {
+          const o = document.createElement("option");
+          o.value = st.id;
+          o.textContent = st.name;
+          sel.appendChild(o);
+        });
+      }
+    });
+    const dhSubSel = document.getElementById("dhSubThemeSelect");
+    if (dhSubSel) {
+      dhSubSel.innerHTML = "";
+      (cfg.subtitle_themes || []).forEach((th) => {
+        const o = document.createElement("option");
+        o.value = th.id;
+        o.textContent = th.name;
+        dhSubSel.appendChild(o);
+      });
+      dhSubSel.value = "tiktok_karaoke_gold";
+    }
+
+    // 3. Vietnamese Male / Female / Child CapCut & Drama voice selectors
+    const viVoices = (cfg.voices || []).filter((v) => v.lang === "vi");
+    const fillVoice = (id, preferId) => {
+      const sel = document.getElementById(id);
+      if (!sel) return;
+      sel.innerHTML = "";
+      viVoices.forEach((v) => {
+        const o = document.createElement("option");
+        o.value = v.id;
+        o.textContent = v.name;
+        if (v.id === preferId) o.selected = true;
+        sel.appendChild(o);
+      });
+    };
+    fillVoice("dhMaleVoiceSelect", "vi-VN-BinhBossMale");
+    fillVoice("dhFemaleVoiceSelect", "vi-VN-CapCutSweetGirl");
+    fillVoice("dhChildVoiceSelect", "vi-VN-CapCutTeenGirl");
+
+    refreshDramaCookieStatus();
+    loadDramaJobsHistory();
+    loadDramaBatches();
+  }
 
   boot();
 })();
