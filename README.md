@@ -4,7 +4,9 @@ Tổ hợp sản xuất, tải, phiên dịch lồng tiếng, đọc kịch bả
 
 ---
 
-## 🌟 8 Phòng Chức Năng Tích Hợp
+> **Phiên bản hiện tại: `v11.0.0` — DramaHub Pro** (9 phòng chức năng, phím tắt `Alt+1..9`).
+
+## 🌟 9 Phòng Chức Năng Tích Hợp
 
 ### 1. ⬇️ Tải Video & Nhạc Chất Lượng Cao Đa Nền Tảng (`4K / 2K / 1080p60`)
 - Tải video **YouTube (`4K 2160p / 2K / 1080p60`)**, **TikTok & Douyin Full HD không logo**, **Bilibili**, **Facebook, Instagram, X/Twitter** và tự bắt luồng `.m3u8` / `.mp4` trên mọi trang Web.
@@ -19,7 +21,7 @@ Tổ hợp sản xuất, tải, phiên dịch lồng tiếng, đọc kịch bả
   - **Tự Động Khoét Giọng Gốc Kênh Trung Tâm (`200Hz–4000Hz`) Khi Giọng AI Đọc**: Loại bỏ triệt để hiện tượng 2 giọng nói đè nhau, giữ trọn tiếng động/nhạc nền stereo tự nhiên ở khoảng nghỉ, kết hợp `transient_mode="crisp"` và EQ cắt ồm `280Hz` / tăng rõ chữ `2950Hz`.
   - **Tự Bắt Cảm Xúc Theo Người Nói Gốc**: Đo cường độ âm lượng (`RMS`), ngữ điệu câu hỏi/cảm thán/tâm sự (`?`, `!`, `…`), giữ nhịp thở tự nhiên giữa các vế câu và chọn **5 phong cách diễn cảm** (*Tự động theo người nói, Kể chuyện sâu lắng, Review năng lượng cao, Điện ảnh kịch tính, Tài liệu điềm đạm*).
   - **Master Âm Ấm Phòng Thu (`Pedalboard`) + Tích Hợp Giọng Diễn Thật `Gemini 2.5 Acting Voice` & `OpenAI GPT-4o-mini-TTS`** cùng hơn 60 giọng Neural Nam/Nữ cho **26 ngôn ngữ quốc tế & Đông Nam Á**.
-- **Trung Tâm Kết Nối AI (`Google Gemini • OpenAI ChatGPT • DeepSeek/Groq`) + Từ Điển Xưng Hô (`A=B`)**: Lưu API Key cố định 1 lần cho toàn bộ công cụ (kèm nút kiểm tra độ trễ `ms` & trợ lý viết kịch bản/chuẩn hoá sub trực tiếp), tự động kết hợp **Microsoft Bing Neural + Google GTX Đa Câu Ngữ Cảnh (`14` câu/cụm, `0%` lệch dòng)** khi dùng chế độ miễn phí.
+- **Trung Tâm Kết Nối AI (`Google Gemini • OpenAI ChatGPT • DeepSeek • Groq Cloud miễn phí`) + Từ Điển Xưng Hô (`A=B`)**: Lưu API Key cố định 1 lần cho toàn bộ công cụ (kèm nút kiểm tra độ trễ `ms` & trợ lý viết kịch bản/chuẩn hoá sub trực tiếp), tự động kết hợp **Microsoft Bing Neural + Google GTX Đa Câu Ngữ Cảnh (`14` câu/cụm, `0%` lệch dòng)** khi dùng chế độ miễn phí.
 - **Cầu Nối 2 Chiều Chuẩn Gốc Với CapCut Desktop v9.9 (`capcut_bridge.py`)**: **1 chạm đẩy thẳng sang màn hình chính CapCut Desktop (`CapCut.app`) hiện ngay ở vị trí đầu tiên** (kèm ảnh bìa `draft_cover.jpg`, khay tư liệu Media Bin, Track Video sạch + Track Giọng đọc AI đúng ngôn ngữ đang chọn + **Track Chữ Phụ đề rời chỉnh sửa được ngay trong CapCut**), đồng thời hỗ trợ **nhập ngược dự án từ CapCut vào NovaCut** để tách file `.SRT` miễn phí.
 - **⚡ Động Cơ Tăng Tốc Đa Luồng (`4x–8x` Nhanh Hơn Cho Phim Dài Hàng Giờ, Giữ Chuẩn Xác 100%)**:
   - **`BatchedInferencePipeline` (`batch_size=10`) + Vectorized 2D-STFT (`~40x` nhanh hơn vòng lặp Python)** cho bước nhận diện giọng nói và tách lọc giọng gốc.
@@ -76,6 +78,13 @@ Tổ hợp sản xuất, tải, phiên dịch lồng tiếng, đọc kịch bả
 ### 8. 📂 Kho Tệp Máy Mac (`Output_Files`) & Chọn Tệp Nặng `10GB+` Trong `0 Giây`
 - Tích hợp hộp thoại chọn tệp gốc macOS `0 giây` (không tốn RAM hay ổ cứng nhân bản tệp chục GB), **ô tìm kiếm nhanh**, **đổi tên / xoá tệp trực tiếp**, **1 chạm dọn rác bộ nhớ nháp (`Workspace Cache`)** và mở trực tiếp ngoài Finder.
 
+### 9. 🐉 Phim Ngắn Trung Quốc Bilibili / Douyin / YouTube A→Z (`DramaHub Pro` — `dramahub_studio.py`)
+- **Săn phim ngắn `短剧` đang hot**: 12 chủ đề (Hôn nhân phản đòn, Tổng tài hào môn, Trọng sinh báo thù, Mẹ chồng nàng dâu, Bé con tìm bố, Cổ trang, Tu tiên Long Vương, Thần y, Tận thế...), gõ tiếng Việt tự đổi sang từ khoá tiếng Trung, lọc trailer/vlog rác, chấm điểm cuốn view `⭐/10`, tiêu đề tiếng Việt 2 vế, xem đủ danh sách tập, đăng nhập **QR Bilibili** & đồng bộ Cookie Douyin.
+- **Xưởng làm phim tự động 6 bước**: Tải → Nghe thoại (Groq `whisper-large-v3-turbo` miễn phí hoặc GPU Apple Metal) + căn mốc mở miệng → Dịch & **phân vai Nam/Nữ/Trẻ em theo tần số giọng `F0`** + soát xưng hô đúng vai → Lồng tiếng đa giọng CapCut giữ nhạc nền stereo → Tự dò & làm mờ sub Trung + che logo góc, thanh tên phim, chữ chạy 1 dòng, dựng `9:16` VideoToolbox → Poster 3D + **cắt tập tại khoảng lặng `< 4p50s`**, nhãn `TẬP k/N`, **3 giây cao trào mở đầu**.
+- **Poster 3D Vương Miện**: 4 phong cách (Cổ trang, Báo thù, Hào môn, Gia đình), khổ `9:16` và `16:9` gom giữa 30% an toàn cho Facebook Reels.
+- **Đăng loạt cả bộ `N` tập**: rải tập cách nhau `>= 10 phút`, giới hạn `<= 25 bài/24h`, caption Reels `< 400` ký tự, khai báo nhãn AI của Meta, lịch giờ vàng `12:00 • 19:00 • 21:00` tự bù lịch khi máy Mac bật lại.
+- **9 giọng CapCut Review / Phim Ngắn tiếng Việt mới** dùng chung cho mọi phòng lồng tiếng & TTS.
+
 ---
 
 ## 🚀 Cài Đặt & Chạy Nhanh
@@ -120,9 +129,10 @@ novacut-ai-studio/
 │   ├── livestream_engine.py   # Tiếp sóng Live-to-Live đa nick & Phát lặp 24/7
 │   ├── auto_publisher.py      # Đăng tự động & hẹn giờ YouTube / FB / TikTok
 │   ├── continuity_memory.py   # Bộ nhớ lịch sử nhân vật & tạo Prompt hàng loạt
+│   ├── dramahub_studio.py     # DramaHub Pro: săn phim ngắn, phân vai F0, Poster 3D, cắt tập & đăng loạt
 │   └── ai_creator/            # Động cơ Veo 3, Muse, Kling, Nữ nhảy FLUX & Nữ MC
 ├── static/
-│   ├── index.html             # Giao diện 8 Phòng NovaCut AI Studio
+│   ├── index.html             # Giao diện 9 Phòng NovaCut AI Studio
 │   ├── style.css              # Thiết kế Dark Glassmorphism hiện đại
 │   └── app.js                 # Canvas kéo thả, Live Preview & Undo không giới hạn
 ├── requirements.txt
