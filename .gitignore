@@ -5,9 +5,15 @@ __pycache__/
 *.py[cod]
 *$py.class
 
-# Working media, AI model caches, saved videos & private API tokens
-workspace/
+# Working media, large caches, saved user videos & private account tokens
+# (Note: core <30MB ONNX pose/cutout models & Vision Swift OCR source ARE tracked!)
+workspace/*
+!workspace/u2net_models/
+!workspace/bin/
+workspace/bin/*
+!workspace/bin/vision_sub_ocr_v5.swift
 Output_Files/
+.env
 *.mp4
 *.mp3
 *.wav

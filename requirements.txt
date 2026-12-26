@@ -13,6 +13,7 @@ edge-tts>=7.0.0
 deep-translator>=1.11.4
 translators>=6.0.0
 numpy>=2.0.0
+scipy>=1.13.0
 soundfile>=0.12.1
 static-ffmpeg>=2.7
 pillow>=10.4.0
