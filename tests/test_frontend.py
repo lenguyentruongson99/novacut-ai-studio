@@ -1,4 +1,5 @@
 """Offline UI contract checks. No browser, network, or provider accounts required."""
+import json
 import re
 import shutil
 import subprocess
@@ -13,6 +14,25 @@ STATIC = ROOT / "static"
 
 
 class FrontendTests(unittest.TestCase):
+    def test_podcast_catalog(self):
+        rows = json.loads((STATIC / "listening_ideas.json").read_text(encoding="utf-8"))
+        self.assertEqual([r["id"] for r in rows], list(range(1, 572)))
+        self.assertEqual(len({r["idea"] for r in rows}), 571)
+        for row in rows:
+            self.assertIn(row["level"], ("A1","A2","B1","B2","C1"))
+            self.assertTrue(30 <= row["seconds"] <= 5400)
+            self.assertTrue(row["topic"].strip() and row["idea"].strip())
+
+    @unittest.skipUnless(shutil.which("node"), "Install Node.js to run the podcast UI test")
+    def test_listening(self):
+        subprocess.run(["node", str(ROOT / "tests" / "listening_frontend.js")], check=True, timeout=20)
+
+    @unittest.skipUnless(shutil.which("node"), "Install Node.js to test the browser extension")
+    def test_browser_bridge(self):
+        tests = sorted((ROOT / "browser_bridge" / "tests").glob("*.test.js"))
+        self.assertTrue(tests)
+        subprocess.run(["node", "--test", *map(str, tests)], check=True, timeout=30)
+
     def test_static_controls_match_html(self):
         html = (STATIC / "index.html").read_text(encoding="utf-8")
         js = (STATIC / "app.js").read_text(encoding="utf-8")
