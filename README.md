@@ -28,13 +28,33 @@ Bản này nhắm tới máy tính 64-bit. Chưa xác nhận Windows 7/8/8.1, Wi
 
 Mở **Tạo phim AI → Từ ý tưởng**. Bấm logo NovaCut để về đây từ bất kỳ phòng nào. Các phòng còn lại nằm trong **Công cụ**.
 
+### Chọn thời lượng và nối cảnh
+
+Trong **Thời lượng phim**, chọn **30 giây**, **1 phút**, **2 phút** hoặc **3 phút**. NovaCut chia kịch bản thành 6, 12, 24 hoặc 36 cảnh tương ứng, mỗi cảnh dài 5 giây trên phim hoàn chỉnh. Chọn **Tự chỉnh** nếu muốn tự đặt số cảnh và thời lượng từng cảnh.
+
+Khi viết kịch bản, hãy mô tả rõ ngoại hình, trang phục, địa điểm và mục tiêu của nhân vật. NovaCut dùng đoạn kết của cảnh trước để viết phần mở đầu cảnh sau. Bạn có thể xem và sửa lại kịch bản trước khi tạo video.
+
+Với bốn mốc thời lượng có sẵn, **Muse Pool · API** và **Veo 3.1 · API có phí** chạy từng cảnh theo thứ tự. NovaCut gửi khung hình cuối làm ảnh mở đầu cho cảnh kế tiếp. Nếu một cảnh lỗi hoặc thiếu thời lượng, hãy kiểm tra trạng thái bên dịch vụ trước khi bấm thử lại để tránh mất thêm lượt. Hình ảnh do AI tạo vẫn có thể thay đổi giữa các cảnh.
+
+Muse nhận yêu cầu 5 giây mỗi cảnh. Với Veo, NovaCut yêu cầu 6 giây mỗi cảnh rồi điều chỉnh tốc độ để giữ trọn chuyển động trong 5 giây. Ví dụ, phim 3 phút cần 36 clip Veo, tương đương 216 giây tạo video trước khi ghép. Kiểm tra hạn mức hoặc chi phí trước khi xác nhận.
+
+### Dùng tài khoản Muse hoặc Google Flow mà không cần API video
+
+1. Chọn **Muse · Tài khoản web** hoặc **Veo · Google Flow trên web** ở **Cách dựng**. Bấm **Viết kịch bản cho Muse** hoặc **Viết kịch bản cho Google Flow**. Nếu đã có kịch bản, mở lại và chọn **Dùng tài khoản web**.
+2. Bấm **Đăng nhập Muse** hoặc **Đăng nhập Google Flow**. Đăng nhập tại [Muse](https://muse.ai/) hoặc [Google Flow](https://flow.google.com/) trong trình duyệt. Phiên đăng nhập ở lại trên trang của dịch vụ. NovaCut không yêu cầu mật khẩu hay cookie.
+3. Chọn cảnh, bấm **Sao chép mô tả**, dán trên trang vừa mở rồi tự tạo và tải clip về. Tính năng tạo video và số lượt dùng tùy tài khoản. Sau khi **Nhập clip** vào NovaCut, bấm **Tải ảnh cuối để tạo cảnh tiếp** và dùng ảnh này làm khung đầu trên trang tạo video nếu có hỗ trợ.
+4. Nếu đã có nhiều clip, đặt tên theo thứ tự như `01.mp4`, `02.mp4` rồi chọn **Nhập nhiều cảnh**. NovaCut xếp theo tên tệp từ cảnh đang chọn. **Chia một video dài** chia đều video thành toàn bộ số cảnh của kịch bản, phù hợp với video đã chia nhịp đều. NovaCut lưu clip trên máy theo kịch bản.
+5. Xem trước các cảnh rồi bấm **Ghép và xuất phim**. Tải MP4 và phụ đề khi hoàn tất. Chọn **Viết trên máy** nếu muốn dùng kịch bản có sẵn. Các giọng Microsoft Edge cần Internet.
+
+NovaCut nhận MP4 hoặc MOV, tối đa 512 MiB cho mỗi clip và 2 GiB cho một video cần chia. Với bốn mốc thời lượng có sẵn, mỗi cảnh nhập phải dài từ 2,5 đến 120 giây. Nên dùng clip gần 5 giây và cùng tỉ lệ khung hình để chuyển động tự nhiên.
+
 ### Hoạt hình tiếng Đức có phụ đề Đức – Việt
 
 1. Nhập ý tưởng, chẳng hạn “Gọi món ở quán cà phê”. Trong **Hoạt hình tiếng Đức**, chọn **A1**, **A2**, **B1**, **B2** hoặc **C1**.
 2. Giữ **Hoạt hình 2D trên máy** rồi bấm **Tạo hoạt hình tiếng Đức** theo trình độ đã chọn. NovaCut chia cảnh, phân vai nữ Katja và nam Conrad, tạo giọng Đức qua Microsoft Edge, dựng chuyển động theo lời và chèn hai dòng phụ đề. Cần Internet để gửi lời thoại đến Microsoft Edge và nhận âm thanh.
-3. Xem kết quả ngay dưới ô ý tưởng. Chọn **Tải MP4** hoặc **Tải phụ đề Đức – Việt .srt**. Phim 2D tự rút ngắn mỗi cảnh theo câu nói. Thời gian trong SRT xuất cùng phim khớp với bản dựng cuối.
+3. Xem kết quả ngay dưới ô ý tưởng. Chọn **Tải MP4** hoặc **Tải phụ đề Đức – Việt .srt**. Ở chế độ **Tự chỉnh**, phim 2D tự rút ngắn mỗi cảnh theo câu nói. Thời gian trong SRT xuất cùng phim khớp với bản dựng cuối.
 
-**Viết trên máy** dùng 45 hội thoại soạn sẵn, gồm 5 trình độ cho 9 chủ đề. Bạn có thể chọn làm quen, gọi món ở quán cà phê, đi siêu thị, hỏi đường, bị lạc ở Berlin, mua vé tàu, đặt phòng khách sạn, thuê nhà hoặc phỏng vấn xin việc. Mỗi phim mẫu có 2–6 lượt thoại, mỗi cảnh một lượt. Đặt **Giây mỗi cảnh** từ 4 trở lên. Chọn 6 cảnh để nghe trọn hội thoại.
+**Viết trên máy** có 9 chủ đề ở 5 trình độ. Bạn có thể chọn làm quen, gọi món ở quán cà phê, đi siêu thị, hỏi đường, bị lạc ở Berlin, mua vé tàu, đặt phòng khách sạn, thuê nhà hoặc phỏng vấn xin việc. Bốn mốc thời lượng dùng các phiên bản hội thoại từ 6 đến 36 lượt, mỗi cảnh một lượt. Với **Tự chỉnh**, dùng mẫu ngắn 2–6 lượt và đặt **Giây mỗi cảnh** từ 4 trở lên.
 
 **Ý tưởng riêng** cần mô hình viết kịch bản. Trong **Cách viết**, chọn Ollama đã cài mô hình hỗ trợ tiếng Đức và tiếng Việt hoặc dịch vụ AI đã kết nối. Bạn có thể bấm **Viết kịch bản trước**, sửa từng câu thoại và bản dịch, lưu cảnh rồi bấm **Tạo phim từ kịch bản này**.
 
@@ -47,7 +67,7 @@ Bạn có thể chọn Veo cho phim thường và hoạt hình tiếng Đức. N
 1. Cài [Google Cloud CLI](https://cloud.google.com/sdk/docs/install), chạy `gcloud auth login` rồi mở lại NovaCut. Nếu không cài CLI, bạn có thể nhập mã truy cập OAuth 2.0 ngắn hạn của Google Cloud cho phiên hiện tại. Giữ riêng mã này. Khóa Gemini API và khóa Muse không dùng được cho Veo.
 2. Mở **Tạo phim AI → Từ ý tưởng**. Chọn **Google Veo 3.1** tại **Cách dựng** rồi mở **Cài đặt Veo 3.1**. Nhập **Project ID**, chọn **Fast** hoặc **Standard** và số video chạy cùng lúc từ 1 đến 4. Lần đầu nên chọn 1. Có thể điền sẵn mã dự án bằng biến `NOVACUT_VEO_PROJECT` trong `.env`. Nếu đã đăng nhập bằng CLI, để trống ô mã truy cập.
 3. Bấm **Kiểm tra cấu hình**. Bước này kiểm tra thông tin cục bộ hoặc lấy mã từ CLI, không tạo video. Quyền dùng mô hình, hạn mức và thanh toán do Google Cloud kiểm tra khi nhận yêu cầu thật.
-4. Nhập ý tưởng và chọn **4, 6 hoặc 8 giây mỗi cảnh**, khung dọc **9:16** hoặc ngang **16:9**. Nếu học tiếng Đức, chọn trình độ trước rồi chọn lại Veo trong **Cách dựng** của chế độ tiếng Đức. Có thể xem và sửa kịch bản trước. Kiểm tra dự án, số cảnh và tổng thời lượng trên hộp xác nhận phí trước khi gửi.
+4. Nhập ý tưởng và chọn thời lượng phim hoặc **Tự chỉnh** với **4, 6 hoặc 8 giây mỗi cảnh**, khung dọc **9:16** hoặc ngang **16:9**. Nếu học tiếng Đức, chọn trình độ trước rồi chọn lại Veo trong **Cách dựng** của chế độ tiếng Đức. Có thể xem và sửa kịch bản trước. Kiểm tra dự án, số cảnh và tổng thời lượng trên hộp xác nhận phí trước khi gửi.
 5. Để tạo nhiều video từ danh sách mô tả, mở **Tạo phim AI → Muse & Veo 3.1**, chọn **Dịch vụ → Google Veo 3.1**, mỗi dòng một prompt. Tải từng MP4 từ lịch sử. Chọn một bản mỗi cảnh để ghép phim theo đúng thứ tự. Các công cụ kể chuyện, nhảy tiêu chuẩn, nấu ăn và MC cũng dùng chung phần cài đặt Veo.
 
 **Âm thanh và dữ liệu.** NovaCut yêu cầu hình 720p không có tiếng gốc. Muốn có giọng đọc và phụ đề, dùng **Từ ý tưởng**. Prompt hình ảnh có dấu tiếng Việt được dịch sang tiếng Anh bằng Google Translate trước khi gửi đến Google Cloud. Có thể nhập trực tiếp prompt tiếng Anh. Công cụ dùng ảnh mở đầu cũng gửi ảnh đã chọn cho Google Cloud. Giọng lồng tiếng được tạo ở bước ghép, riêng với Veo.
