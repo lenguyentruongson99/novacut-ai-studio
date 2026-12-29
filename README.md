@@ -20,7 +20,7 @@ Tổ hợp sản xuất, tải, phiên dịch lồng tiếng, đọc kịch bả
 
 Bản này nhắm tới máy tính 64-bit. Chưa xác nhận Windows 7/8/8.1, Windows 32-bit, Windows ARM hoặc mọi cấu hình GPU. Trên Linux, hộp chọn tệp cần Zenity, KDialog hoặc Tk. Khi không mở được hộp thoại, hãy chọn video bằng trình duyệt và nhập đường dẫn thư mục lưu.
 
-**Phạm vi cài đặt.** Bạn có thể mở giao diện và dùng các công cụ dựng video trên máy mà không cần khóa AI. Muse cần Gateway và tài khoản. Mô hình giọng nói, Whisper và các công cụ bổ sung tải khi cần. Dịch vụ bên ngoài có thể yêu cầu mạng, hạn mức hoặc phí. Nhận dạng bằng MLX chỉ dành cho Apple Silicon và quét chữ bằng Apple Vision cần macOS. Các máy khác dùng Faster-Whisper để nhận dạng lời nói. CapCut trên Windows và Linux nhận gói ZIP để chuyển thủ công, không tự đưa bản nháp vào ứng dụng.
+**Phạm vi cài đặt.** Bạn có thể mở giao diện và dùng các công cụ dựng video trên máy mà không cần khóa AI. Chế độ Muse tự động cần Gateway. Chế độ tài khoản web chỉ cần đăng nhập trên trang của dịch vụ để tạo và tải clip. Mô hình giọng nói, Whisper và các công cụ bổ sung tải khi cần. Dịch vụ bên ngoài có thể yêu cầu mạng, hạn mức hoặc phí. Nhận dạng bằng MLX chỉ dành cho Apple Silicon và quét chữ bằng Apple Vision cần macOS. Các máy khác dùng Faster-Whisper để nhận dạng lời nói. CapCut trên Windows và Linux nhận gói ZIP để chuyển thủ công, không tự đưa bản nháp vào ứng dụng.
 
 **Dữ liệu cá nhân.** Video xuất mặc định ở `Output_Files`. Giữ riêng `.env`, `workspace`, `.runtime` và thư mục thành phẩm. Khi cập nhật hãy sao lưu dự án, không chép môi trường `.venv` giữa các máy. Chỉ chạy NovaCut trên máy cá nhân tin cậy. Địa chỉ máy chủ mặc định là `127.0.0.1`.
 
@@ -58,14 +58,14 @@ NovaCut nhận MP4 hoặc MOV, tối đa 512 MiB cho mỗi clip và 2 GiB cho m�
 
 **Ý tưởng riêng** cần mô hình viết kịch bản. Trong **Cách viết**, chọn Ollama đã cài mô hình hỗ trợ tiếng Đức và tiếng Việt hoặc dịch vụ AI đã kết nối. Bạn có thể bấm **Viết kịch bản trước**, sửa từng câu thoại và bản dịch, lưu cảnh rồi bấm **Tạo phim từ kịch bản này**.
 
-**Hoạt hình 2D trên máy** dùng hai nhân vật và các bối cảnh có sẵn, không cần Muse hay Google Cloud. Muốn tạo hình ảnh riêng theo kịch bản, chọn **Hoạt hình AI qua Muse** hoặc **Google Veo 3.1**. Muse dùng hạn mức ở Gateway. Veo tính phí trên dự án Google Cloud đã chọn.
+**Hoạt hình 2D trên máy** dùng hai nhân vật và các bối cảnh có sẵn, không cần Muse hay Google Cloud. Muốn NovaCut tự tạo hình ảnh qua dịch vụ, chọn **Muse Pool · API** hoặc **Veo 3.1 · API có phí**. Muse dùng hạn mức ở Gateway. Veo tính phí trên dự án Google Cloud đã chọn.
 
 ### Làm phim và tạo video theo lô bằng Google Veo 3.1
 
-Bạn có thể chọn Veo cho phim thường và hoạt hình tiếng Đức. NovaCut dùng Google Cloud ở vùng `us-central1`. Chuẩn bị dự án có thanh toán, bật Vertex AI API (`aiplatform.googleapis.com`) và dùng tài khoản có quyền tạo video. Xem [hướng dẫn của Google](https://docs.cloud.google.com/gemini/platform/models/video/generate-videos-from-text) và [bảng giá Veo](https://cloud.google.com/model-garden/pricing#veo) trước khi chạy.
+Bạn có thể chọn Veo cho phim thường và hoạt hình tiếng Đức. Chế độ API tự động dùng Google Cloud ở vùng `us-central1`. Chuẩn bị dự án có thanh toán, bật Vertex AI API (`aiplatform.googleapis.com`) và dùng tài khoản có quyền tạo video. Xem [hướng dẫn của Google](https://docs.cloud.google.com/gemini/platform/models/video/generate-videos-from-text) và [bảng giá Veo](https://cloud.google.com/model-garden/pricing#veo) trước khi chạy.
 
 1. Cài [Google Cloud CLI](https://cloud.google.com/sdk/docs/install), chạy `gcloud auth login` rồi mở lại NovaCut. Nếu không cài CLI, bạn có thể nhập mã truy cập OAuth 2.0 ngắn hạn của Google Cloud cho phiên hiện tại. Giữ riêng mã này. Khóa Gemini API và khóa Muse không dùng được cho Veo.
-2. Mở **Tạo phim AI → Từ ý tưởng**. Chọn **Google Veo 3.1** tại **Cách dựng** rồi mở **Cài đặt Veo 3.1**. Nhập **Project ID**, chọn **Fast** hoặc **Standard** và số video chạy cùng lúc từ 1 đến 4. Lần đầu nên chọn 1. Có thể điền sẵn mã dự án bằng biến `NOVACUT_VEO_PROJECT` trong `.env`. Nếu đã đăng nhập bằng CLI, để trống ô mã truy cập.
+2. Mở **Tạo phim AI → Từ ý tưởng**. Chọn **Veo 3.1 · API có phí** tại **Cách dựng** rồi mở **Cài đặt Veo 3.1**. Nhập **Project ID**, chọn **Fast** hoặc **Standard** và số video chạy cùng lúc từ 1 đến 4. Lần đầu nên chọn 1. Có thể điền sẵn mã dự án bằng biến `NOVACUT_VEO_PROJECT` trong `.env`. Nếu đã đăng nhập bằng CLI, để trống ô mã truy cập.
 3. Bấm **Kiểm tra cấu hình**. Bước này kiểm tra thông tin cục bộ hoặc lấy mã từ CLI, không tạo video. Quyền dùng mô hình, hạn mức và thanh toán do Google Cloud kiểm tra khi nhận yêu cầu thật.
 4. Nhập ý tưởng và chọn thời lượng phim hoặc **Tự chỉnh** với **4, 6 hoặc 8 giây mỗi cảnh**, khung dọc **9:16** hoặc ngang **16:9**. Nếu học tiếng Đức, chọn trình độ trước rồi chọn lại Veo trong **Cách dựng** của chế độ tiếng Đức. Có thể xem và sửa kịch bản trước. Kiểm tra dự án, số cảnh và tổng thời lượng trên hộp xác nhận phí trước khi gửi.
 5. Để tạo nhiều video từ danh sách mô tả, mở **Tạo phim AI → Muse & Veo 3.1**, chọn **Dịch vụ → Google Veo 3.1**, mỗi dòng một prompt. Tải từng MP4 từ lịch sử. Chọn một bản mỗi cảnh để ghép phim theo đúng thứ tự. Các công cụ kể chuyện, nhảy tiêu chuẩn, nấu ăn và MC cũng dùng chung phần cài đặt Veo.
@@ -83,11 +83,11 @@ Bạn có thể chọn Veo cho phim thường và hoạt hình tiếng Đức. N
 
 **Tuỳ chỉnh nội dung, hình ảnh và giọng đọc** cho phép đặt người xem và mục đích cụ thể, khóa nhân vật, bối cảnh, phong cách, chọn giọng và bật hoặc tắt phụ đề. Mặc định giọng Hoài My đọc lời dẫn bằng tiếng Việt qua Microsoft Edge, cần Internet và gửi phần lời dẫn đến dịch vụ này. Khi đọc, NovaCut hạ âm thanh gốc, sau đó đưa âm lượng trở về mức ban đầu. Chọn **Giữ tiếng gốc** để bỏ lồng tiếng. Bạn vẫn có thể bật phụ đề riêng.
 
-Phụ đề trên phim và bản **SRT** đi kèm dùng thời lượng thật của clip đã tải. Khi có giọng đọc, NovaCut căn từng cụm từ theo thời lượng lời đọc và khoảng ngắt. Bản SRT trong trình sửa kịch bản trước khi chạy Muse dùng thời lượng dự kiến. Ở bước gửi lô, NovaCut lưu một bản lời dẫn đi cùng các cảnh để việc sửa kịch bản sau này không làm lệch lời đọc của phim đang chạy.
+Phụ đề trên phim và bản **SRT** đi kèm dùng thời lượng từng cảnh sau khi ghép. Khi có giọng đọc, NovaCut căn từng cụm từ theo thời lượng lời đọc và khoảng ngắt. Bản SRT trong trình sửa kịch bản trước khi chạy Muse dùng thời lượng dự kiến. Ở bước gửi lô, NovaCut lưu một bản lời dẫn đi cùng các cảnh để việc sửa kịch bản sau này không làm lệch lời đọc của phim đang chạy.
 
 Bạn có thể đóng tab trong lúc chạy. Giữ máy, NovaCut và Gateway hoạt động. **Tạm dừng** ngừng gửi thêm cảnh và chờ phần đang xử lý. Mở lại **Từ ý tưởng** để xem tiến độ. Sau khi khởi động lại NovaCut, bấm **Tiếp tục** để xử lý phần còn lại. Nếu đã nhập khóa trực tiếp ở Muse Pool, bạn cần nhập lại khi mở phiên mới.
 
-**Thử lại cảnh lỗi** chỉ xử lý cảnh lỗi hoặc thiếu thời lượng và có thể dùng thêm hạn mức. Nếu đã tải đủ cảnh và chỉ gặp lỗi khi ghép, đổi giọng, chọn giữ tiếng gốc hoặc tắt phụ đề rồi bấm **Ghép lại phim**. Thao tác này không dùng thêm lượt Muse. Nếu giọng đọc quá dài, NovaCut báo cảnh cần kiểm tra để tránh cắt mất lời.
+**Thử lại cảnh lỗi** xử lý cảnh lỗi, cảnh thiếu thời lượng và các cảnh đang chờ nối tiếp. Thao tác này có thể dùng thêm hạn mức. Nếu đã tải đủ cảnh và chỉ gặp lỗi khi ghép, đổi giọng, chọn giữ tiếng gốc hoặc tắt phụ đề rồi bấm **Ghép lại phim**. Thao tác này không dùng thêm lượt Muse. Nếu giọng đọc quá dài, NovaCut báo cảnh cần kiểm tra để tránh cắt mất lời.
 
 ### Tùy chọn chạy trên máy
 
@@ -95,7 +95,7 @@ Bạn có thể đóng tab trong lúc chạy. Giữ máy, NovaCut và Gateway ho
 - **Linh** dùng giọng tiếng Việt của macOS. NovaCut thử tạo một câu ngắn trên máy trước khi gửi cảnh. Nếu macOS chưa cài giọng hoặc không tạo được âm thanh, hãy chọn giọng khác.
 - **VieNeu** dùng giọng Hải Đăng nếu đã cài v3 Turbo ngoại tuyến. Trên máy mới, nút **Cài đặt** dùng v3 Nano với giọng Minh Quân.
 - **Piper** đọc bằng giọng tiếng Việt `vi_VN-vais1000-medium` trên máy. Với bản cài riêng, cần tệp `.onnx` và `.onnx.json` cùng tên. Giọng cục bộ không tự chuyển sang nhà cung cấp trực tuyến nếu gặp lỗi.
-- Chỉ các cảnh dựng qua Muse cần Muse Gateway. Khi chọn giọng Microsoft Edge hoặc dịch vụ AI trực tuyến, dữ liệu tương ứng được gửi đến nhà cung cấp đã chọn.
+- Chỉ chế độ **Muse Pool · API** cần Muse Gateway. Khi chọn giọng Microsoft Edge hoặc dịch vụ AI trực tuyến, dữ liệu tương ứng được gửi đến nhà cung cấp đã chọn.
 
 ### Công cụ GitHub
 
