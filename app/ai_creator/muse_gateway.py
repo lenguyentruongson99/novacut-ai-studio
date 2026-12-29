@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import asyncio
+import base64
 import ipaddress
 import json
 import re
@@ -178,11 +179,15 @@ class MuseGateway:
 
     async def submit(
         self, *, prompt: str, model: str, duration: int, ratio: str, idempotency_key: str,
+        init_image_path: Path | None = None,
     ) -> dict:
         payload = {
             "model": model, "prompt": prompt, "duration": duration, "ratio": ratio,
             "idempotency_key": idempotency_key,
         }
+        if init_image_path is not None:
+            data = await asyncio.to_thread(init_image_path.read_bytes)
+            payload["images"] = ["data:image/jpeg;base64," + base64.b64encode(data).decode("ascii")]
         return self._task(await self._json("POST", "/tasks", json=payload))
 
     async def poll(self, task_id: str) -> dict:

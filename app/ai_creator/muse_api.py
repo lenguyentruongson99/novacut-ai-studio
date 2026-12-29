@@ -23,6 +23,7 @@ from .muse_assembly import MuseAssembly
 from .muse_gateway import MuseError, MuseGateway, normalize_base_url
 from .muse_pool import API_PREFIX, LOCAL_SOURCE, BatchOptions, MuseQueue, QueueError
 from .veo_config import configured_veo_project
+from .web_film import install_web_film
 from .veo_gateway import VEO_MODELS, VeoGateway, is_veo, normalize_project
 
 DEFAULT_URL = "http://127.0.0.1:1412/v1"
@@ -85,7 +86,8 @@ def _validate_veo(req, clip):
         req.model = VEO_MODELS[0]
     if req.model not in VEO_MODELS or req.concurrency > 4:
         raise QueueError("Chọn Veo 3.1 Fast hoặc Standard và 1–4 video chạy cùng lúc.", 400)
-    if clip.duration not in (4, 6, 8) or clip.ratio not in ("16:9", "9:16"):
+    duration = 6 if getattr(clip, "target_seconds", None) else clip.duration
+    if duration not in (4, 6, 8) or clip.ratio not in ("16:9", "9:16"):
         raise QueueError("Veo 3.1 hỗ trợ cảnh dài 4, 6 hoặc 8 giây với tỷ lệ 9:16 hoặc 16:9.", 400)
 
 
@@ -118,7 +120,7 @@ class NewFilm(Connection):
             if "renderer" not in self.model_fields_set:
                 self.renderer = "local"
             self.voice, self.subtitles = "de-dialogue", True
-        elif self.renderer == "local" or self.voice == "de-dialogue" or self.plan_id:
+        elif self.renderer == "local" or self.voice == "de-dialogue" or (self.plan_id and not self.plan.brief.target_seconds):
             raise ValueError("Cần chọn trình độ tiếng Đức.")
         return self
 
@@ -168,6 +170,9 @@ async def _lifespan(app: FastAPI):
 
 
 router = APIRouter(prefix=API_PREFIX, route_class=MuseRoute, lifespan=_lifespan, tags=["Muse Pool"])
+
+
+install_web_film(router, lambda: WORKSPACE_DIR)
 
 
 @router.get("/config")
@@ -243,6 +248,8 @@ async def retry_film(request: Request, run_id: str, req: Connection):
 async def create(request: Request, req: NewBatch):
     queue = request.app.state.muse_queue
     assembly = request.app.state.muse_assembly
+    if req.target_seconds is not None:
+        raise QueueError("Chọn thời lượng phim trong mục Từ ý tưởng.", 400)
     if req.renderer == "veo3":
         _validate_veo(req, req)
         base, factory = _veo(req)
@@ -262,7 +269,7 @@ async def create(request: Request, req: NewBatch):
 
 @router.get("/batches")
 async def batches(request: Request):
-    return [b for b in request.app.state.muse_queue.summaries() if b["base_url"] != LOCAL_SOURCE]
+    return [b for b in request.app.state.muse_queue.summaries() if b["renderer"] in ("veo3", "muse")]
 
 
 @router.get("/batches/{batch_id}")
@@ -281,6 +288,8 @@ async def _restart(request: Request, batch_id: str, req: Credentials, retry: boo
     queue = request.app.state.muse_queue
     request.app.state.auto_film.require_idle()
     base = queue.gateway_url(batch_id)
+    if base.startswith("web:"):
+        raise QueueError("Hãy mở lại kịch bản để thay đổi các cảnh đã nhập.")
     if is_veo(base):
         _, factory = _veo(req, expected=base)
     else:

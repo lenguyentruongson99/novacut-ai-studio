@@ -19,6 +19,7 @@ from ..config import ensure_ffmpeg
 from .muse_pool import QueueError
 
 RATE = 48_000
+TIMED_SCENE_SECONDS = 5
 GERMAN_VOICES = {"female": "de-DE-KatjaNeural", "male": "de-DE-ConradNeural"}
 EDGE_VOICES = ("vi-VN-HoaiMyNeural", "vi-VN-NamMinhNeural", *GERMAN_VOICES.values())
 TOO_LONG = "Lời đọc quá dài so với cảnh. Chọn không lồng tiếng để ghép lại."
@@ -142,6 +143,22 @@ async def _fit_voice(text: str, voice: str, folder: Path, ffmpeg: str, limit: in
     raise QueueError(TOO_LONG)
 
 
+def _place_turn(samples: np.ndarray, total: int) -> np.ndarray:
+    """Leave room to react and read. Retain every syllable at its fitted tempo."""
+    if not 0 < len(samples) <= total:
+        raise QueueError("Độ dài lời thoại không khớp thời lượng cảnh.")
+    # Give short utterances a beat before speaking, and longer ones a quick pickup.
+    lead = min(round(.8 * RATE), round(.38 * (total - len(samples))))
+    turn = np.pad(samples, (lead, 0))
+    # A hard start or stop from TTS can otherwise click, even between silent gaps.
+    edge = min(len(samples) // 2, RATE // 160)
+    if edge:
+        ramp = np.sin(np.linspace(0, np.pi / 2, edge, dtype=np.float32)) ** 2
+        turn[lead:lead + edge] *= ramp
+        turn[-edge:] *= ramp[::-1]
+    return turn
+
+
 def _cues(text: str, seconds: float, voice: np.ndarray | None) -> list[Cue]:
     """Align short phrases to pauses in the final, time-fitted narration."""
     # Balance short paragraphs across cues rather than flashing a one-word tail.
@@ -260,7 +277,8 @@ def _german_dialogue(line: object) -> tuple[str, str, str]:
 
 
 async def dub_clip(source: Path, target: Path, text: str | dict, voice: str, subtitles: bool,
-                   seconds: float, work: Path, *, opening: bool = False, use_source_voice: bool = False) -> list[Cue]:
+                   seconds: float, work: Path, *, opening: bool = False, use_source_voice: bool = False,
+                   timed: bool = False) -> list[Cue]:
     """Return scene-relative captions. Only publish a fully mixed, frame-aligned MOV."""
     source, target = source.resolve(), target.absolute()
     german = voice == "de-dialogue"
@@ -286,12 +304,15 @@ async def dub_clip(source: Path, target: Path, text: str | dict, voice: str, sub
             ffmpeg, ffprobe = ensure_ffmpeg()
             samples = None
             total = round(seconds * RATE)
-            speaking_time = min(seconds, 3.0) if opening and not german else seconds
+            speaking_time = min(seconds, 3.0) if opening and not german and not timed else seconds
             inputs = [ffmpeg, "-nostdin", "-v", "error", "-xerror", "-abort_on", "empty_output_stream",
                       "-protocol_whitelist", "file", "-f", "mov", "-i", str(source)]
             audio = ["-map", "0:a:0", "-c:a", "copy"]
             if voice != "none":
-                samples = await _fit_voice(text, voice, scratch, ffmpeg, round(speaking_time * RATE))
+                limit = total - RATE // 2 if timed else round(speaking_time * RATE)
+                samples = await _fit_voice(text, voice, scratch, ffmpeg, limit)
+                if timed:
+                    samples = _place_turn(samples, total)
                 # FFmpeg 8 can stall when a short voice ends before the video in
                 # an amix/apad graph. Finish the audio before encoding the picture.
                 if not german:
@@ -308,7 +329,7 @@ async def dub_clip(source: Path, target: Path, text: str | dict, voice: str, sub
                     # Keep the whole translation paired with its utterance in both
                     # the SRT and ASS. Never send the Vietnamese line to TTS.
                     plain = str.maketrans({"\\": "＼", "{": "｛", "}": "｝", "<": "＜", ">": "＞"})
-                    cues = [(0., elapsed, f"{text}\n{translation}".translate(plain))]
+                    cues = [(0., seconds if timed else elapsed, f"{text}\n{translation}".translate(plain))]
                 else:
                     cues = _cues(text, elapsed, samples)
                 burn = await _caption_filter(source, scratch, ffprobe, cues)

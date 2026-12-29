@@ -29,6 +29,7 @@ class FilmBrief(BaseModel):
     idea: str = Field(min_length=1, max_length=20_000)
     count: int = Field(default=6, ge=1, le=1000, strict=True)
     duration: int = Field(default=8, ge=1, le=60, strict=True)
+    target_seconds: int | None = Field(default=None, strict=True)
     ratio: Literal["9:16", "16:9", "1:1", "4:3", "3:4"] = "9:16"
     character: Line = Field(default="", max_length=600)
     setting: Line = Field(default="", max_length=600)
@@ -36,6 +37,16 @@ class FilmBrief(BaseModel):
     audience: Line = Field(default="", max_length=240)
     purpose: Line = Field(default="", max_length=240)
     german_level: GermanLevel | None = None
+
+    @model_validator(mode="before")
+    @classmethod
+    def timed_preset(cls, values):
+        # A preset overrides stale/manual values, including older clients' 6 × 8 defaults.
+        if isinstance(values, dict) and (seconds := values.get("target_seconds")) is not None:
+            if type(seconds) is not int or seconds not in (30, 60, 120, 180):
+                raise ValueError("Chọn thời lượng 30, 60, 120 hoặc 180 giây.")
+            return {**values, "count": seconds // 5, "duration": 5}
+        return values
 
     @model_validator(mode="after")
     def style_from_idea(self) -> FilmBrief:
@@ -575,7 +586,7 @@ def film_notes(brief: FilmBrief, *, suggested: FilmNotes | None = None, edited: 
     )
 
 
-def _story_arc(idea: str) -> list[str]:
+def _story_arc(idea: str, timed_count: int | None = None) -> list[str]:
     """Use the supplied subject, object and location to stage single-line ideas."""
     # An explicit sequence of verbs takes precedence over filmic embellishment.
     clauses = re.split(r",\s*|\s+và\s+", idea, flags=re.IGNORECASE)
@@ -585,6 +596,10 @@ def _story_arc(idea: str) -> list[str]:
         crew = _subject(idea)
         together = re.search(r"\b(?:hai|2|ba|3|nhóm|đội|gia đình|anh em|chị em)\b", crew, re.IGNORECASE)
         if crew != idea and not _VERB.match(idea):
+            if timed_count and len(crew.split()) <= 5:
+                from .timed_story import space_story
+
+                return space_story(idea, crew, timed_count)
             return [
                 f"{idea} trên con tàu vừa rời quỹ đạo",
                 f"Một tín hiệu xanh nhấp nháy trên bản đồ trước mặt {crew}",
@@ -624,6 +639,18 @@ def _story_arc(idea: str) -> list[str]:
         if target and len(who) <= 75 and len(target) <= 85 and not _VERB.search(target):
             seeker = _name(who)
             seeker = seeker[0].upper() + seeker[1:]
+            small_target = re.search(
+                r"\b(chó|cún|mèo|chuông|lục lạc|chìa khóa|chìa khoá|hộp|nhẫn|ví|sách|búp bê|đồ chơi|bóng)\b",
+                target, re.IGNORECASE,
+            )
+            if timed_count and small_target and len(seeker.split()) + len(target.split()) <= 8:
+                from .timed_story import search_story
+
+                return search_story(
+                    idea, seeker, target, timed_count,
+                    pet=bool(re.search(r"\b(chó|cún|mèo)\b", target, re.IGNORECASE)),
+                    bell=bool(re.search(r"\b(chuông|lục lạc)\b", target, re.IGNORECASE)),
+                )
             if re.search(r"\b(chó|cún|mèo)\b", target, re.IGNORECASE):
                 noise = "tiếng sủa" if re.search(r"\b(chó|cún)\b", target, re.IGNORECASE) else "tiếng meo"
                 return [
@@ -869,7 +896,7 @@ def _local(brief: FilmBrief, offset: int, size: int, previous: Shot | None) -> P
         spoken = dict(steps)
         lines = list(spoken)
     elif len(lines) == 1 and brief.count > 1:
-        lines = _story_arc(first)
+        lines = _story_arc(first, brief.count if brief.target_seconds else None)
     # Resolve subject-less action clauses before grouping them into clips.
     if not _VERB.match(hero):
         lines = [f"{hero} {beat[:1].lower()}{beat[1:]}" if _VERB.match(beat) else beat for beat in lines]
@@ -960,11 +987,11 @@ Mỗi trường là chuỗi ngắn một dòng, trừ index là số nguyên. ti
 tối đa 450 ký tự mỗi trường, start, action, end tối đa 240 ký tự, camera tối đa 120."""
 
 
-def _story_so_far(history: list[Shot]) -> list[dict]:
+def _story_so_far(history: list[Shot], *, complete: bool = False) -> list[dict]:
     """Carry early plot points and recent actions without sending every camera prompt again."""
     # The entire immediately preceding shot is already included in 'previous'.
     earlier, recent = history[:-5], history[-5:-1]
-    if len(earlier) > 8:
+    if not complete and len(earlier) > 8:
         earlier = [earlier[round(i * (len(earlier) - 1) / 7)] for i in range(8)]
     return [
         {
@@ -999,8 +1026,21 @@ def _ai(
         "character": brief.character,
         "setting": brief.setting,
         "previous": previous.model_dump(exclude={"prompt"}) if previous else None,
-        "story_so_far": _story_so_far(history),
+        "story_so_far": _story_so_far(history, complete=brief.target_seconds is not None),
     }
+    if brief.target_seconds:
+        # These milestones refer to the entire film, even across eight-shot API chunks.
+        n = brief.count
+        request.update(
+            target_seconds=brief.target_seconds,
+            story_arc=[
+                {"first": 1, "last": n // 6, "goal": "Giới thiệu nhân vật và điều họ muốn."},
+                {"first": n // 6 + 1, "last": n // 3, "goal": "Nêu trở ngại cụ thể."},
+                {"first": n // 3 + 1, "last": 2 * n // 3, "goal": "Thử cách giải quyết, phát hiện chi tiết mới."},
+                {"first": 2 * n // 3 + 1, "last": 5 * n // 6, "goal": "Chọn giải pháp và hành động."},
+                {"first": 5 * n // 6 + 1, "last": n, "goal": "Cho thấy hệ quả, khép lại câu chuyện."},
+            ],
+        )
     if brief.german_level:
         request.update(
             german_level=brief.german_level,
@@ -1013,9 +1053,16 @@ def _ai(
             opening_seconds=min(3, brief.duration),
             hook_words=int(min(3, brief.duration) * 2.7),
         )
+    system = _GERMAN_SYSTEM if brief.german_level else _SYSTEM
+    if brief.target_seconds:
+        system += """
+Bám đúng các mốc story_arc tính theo chỉ số cảnh của toàn phim dài target_seconds giây.
+Mỗi lượt phải tiếp nối và bổ sung một ý mới. Không lặp nguyên câu thoại hay cảnh đã có.
+Giữ nguyên quan hệ, vai trò, mục tiêu và các chi tiết đã thống nhất trong toàn bộ story_so_far.
+Một phần trả lời có thể cắt ngang một tình huống. Chỉ khép lại câu chuyện ở cảnh cuối toàn phim."""
     try:
         response = ai_hub.call_llm_text(
-            _GERMAN_SYSTEM if brief.german_level else _SYSTEM,
+            system,
             json.dumps(request, ensure_ascii=False),
             creds,
             temperature=0.45,
@@ -1063,6 +1110,10 @@ def _ai(
             start = shot.end
         if len({(shot.action, shot.end, shot.camera) for shot in shots}) != len(shots):
             raise ValueError
+        if brief.target_seconds and brief.german_level:
+            lines = [re.sub(r"\W", "", s.narration.casefold()) for s in [*history, *shots]]
+            if len(set(lines)) != len(lines):
+                raise ValueError
         # Publication metadata is optional for smaller models. Malformed extras
         # must never invalidate a good batch or trigger a second provider call.
         data["shots"] = shots
