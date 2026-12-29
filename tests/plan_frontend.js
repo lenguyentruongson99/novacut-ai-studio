@@ -7,7 +7,7 @@ const vm = require("node:vm");
 const crypto = require("node:crypto").webcrypto;
 const read = file => fs.readFileSync(path.join(__dirname, "..", "static", file), "utf8");
 const html = read("index.html");
-const exportsByName = new Map(), requests = [], transfers = [];
+const exportsByName = new Map(), requests = [], transfers = [], confirmations = [];
 let storyboard, copied, accept = true;
 
 class Element {
@@ -28,6 +28,9 @@ class Element {
   listeners = {};
   get options() { return this.children; }
   append(...items) { this.children.push(...items); }
+  prepend(...items) { this.children.unshift(...items); }
+  showModal() { this.open = true; }
+  close() { this.open = false; }
   replaceChildren(...items) {
     this.children = items;
     if (this.tagName === "SELECT") this.value = items[0]?.value || "";
@@ -59,7 +62,8 @@ function get(id) {
   return dom.get(id);
 }
 const plan = key => get("plan" + key);
-for (const id of ["planProvider", "planRatio", "planRenderer", "planDraftRenderer", "museRatio"]) {
+for (const id of ["planProvider", "planRatio", "planRenderer", "planVideoRenderer", "planDraftRenderer",
+  "museRatio", "museRenderer", "museVeoModel"]) {
   get(id).value = html.split('id="' + id + '"')[1].match(/<option value="([^"]+)"/)[1];
 }
 get("musePrompts").parent = get("museForm");
@@ -71,6 +75,8 @@ const document = Object.assign(new Element("document"), {
 document.addEventListener("novacut:storyboard", e => { storyboard = e.detail; });
 const records = new Map();
 const movieAPI = "/api/creator/muse/auto";
+const batchAPI = "/api/creator/muse/batches";
+const veoModels = ["veo-3.1-fast-generate-001", "veo-3.1-generate-001"];
 const movies = new Map(), timers = new Map();
 let latest, loseResponse = false, timerId = 0;
 let localVoices = ["system", "vieneu"];
@@ -84,7 +90,8 @@ function movieResponse(url, init, body) {
     latest = body.request_id;
     movies.set(latest, {
       id: latest, status: "planning", total: body.plan.brief.count, title: body.plan.brief.idea,
-      base_url: body.base_url || "https://example.org/v1", planned: 0, succeeded: 0,
+      base_url: body.renderer === "veo3" ? "veo:" + body.veo_project : body.base_url || "https://example.org/v1",
+      model: body.model, ratio: body.plan.brief.ratio, duration: body.plan.brief.duration, planned: 0, succeeded: 0,
       failed: 0, can_pause: true, voice: body.voice, subtitles: body.subtitles,
       renderer: body.renderer || "muse",
     });
@@ -109,10 +116,34 @@ function shot(index, start = "end " + (index - 1), german = false) {
 function respond(body, ok = true) {
   return {ok, json: async () => JSON.parse(JSON.stringify(body))};
 }
+let batch;
+function batchResponse(url, body) {
+  const action = url.split("/").at(-1);
+  if (action === "batches") {
+    const total = body.prompts.length * body.copies;
+    batch = {id: "b1", renderer: body.renderer, base_url: "veo:" + body.veo_project,
+      model: body.model, duration: body.duration, ratio: body.ratio, concurrency: body.concurrency,
+      status: "running", created_at: 1, copies: body.copies, total, queued: total, running: 0,
+      succeeded: 0, failed: 0, partial: 0, items: [], message: ""};
+  } else if (action === "pause") {
+    batch.status = "paused";
+  } else if (action === "resume") {
+    Object.assign(batch, {status: "completed", queued: 0, failed: 1, succeeded: batch.total - 1});
+  } else if (action === "retry") {
+    Object.assign(batch, {status: "completed", failed: 0, succeeded: batch.total,
+      items: [{index: 1, status: "succeeded", prompt: "First", url: batchAPI + "/b1/video/1"}]});
+  } else if (action === "assemble") {
+    return respond({status: "completed", url: batchAPI + "/b1/film", srt_url: batchAPI + "/b1/assembled.srt"});
+  }
+  return respond(batch);
+}
 async function mockFetch(url, init) {
   const body = init.body ? JSON.parse(init.body) : {};
   requests.push({url, method: init.method, body});
   if (url.startsWith(movieAPI)) return movieResponse(url, init, body);
+  if (url.startsWith(batchAPI)) return batchResponse(url, body);
+  if (url === "/api/creator/muse/config") return respond({veo_project: "demo-project", veo_models: veoModels});
+  if (url === "/api/creator/muse/check") return respond({models: veoModels});
   const match = /^\/api\/creator\/plans(?:\/(\w+)(\/next)?)?$/.exec(url);
   assert(match, "Unexpected request to " + url);
   const [, id, next] = match;
@@ -155,7 +186,7 @@ async function mockFetch(url, init) {
 }
 
 const ctx = vm.createContext({
-  document, fetch: mockFetch, confirm: () => accept, Blob, Event, crypto,
+  document, fetch: mockFetch, confirm: text => { confirmations.push(text); return accept; }, Blob, Event, crypto,
   URL: class extends URL { static createObjectURL(blob) { return blob; } },
   CustomEvent: class { constructor(type, opts) { this.type = type; this.detail = opts.detail; } },
   Option: class { constructor(text, value) { Object.assign(this, {text, value}); } },
@@ -571,5 +602,192 @@ async function run() {
   assert.equal(paid.plan.brief.german_level, "A1");
   assert.equal(paid.voice, "de-dialogue");
   assert.equal(paid.subtitles, true);
+  await plan("FilmPause").click();
+
+  // Veo has shared, session-only settings. Checking never starts a video.
+  const muse = key => get("muse" + key);
+  const auth = {veo_project: "demo-project", veo_token: "test-oauth-token"};
+  plan("New").click();
+  assert.equal(plan("VideoRenderer").value, "muse");
+  plan("Idea").value = "Chuyến tàu";
+  plan("VideoRenderer").value = "veo3";
+  plan("Form").oninput();
+  await flush();
+  assert.match(plan("Cost").textContent, /demo-project.*Veo 3\.1 Fast.*Google Translate/);
+  assert.match(plan("VoiceInfo").textContent, /không có âm thanh/);
+  assert.equal(Number(plan("Duration").step), 2);
+  plan("Setup").click();
+  assert(muse("VeoDialog").open);
+  assert.equal(muse("VeoProject").value, auth.veo_project);
+  assert.equal(muse("VeoModel").value, veoModels[0]);
+  muse("VeoToken").value = auth.veo_token;
+  muse("VeoModel").value = veoModels[1];
+  muse("VeoModel").onchange();
+  muse("VeoConcurrency").value = "3";
+  muse("VeoConcurrency").oninput();
+  const beforeVeo = startCalls();
+  await muse("VeoCheck").click();
+  assert.deepEqual(requests.at(-1).body, {renderer: "veo3", ...auth});
+  assert.match(muse("VeoStatus").textContent, /Chưa kiểm tra quyền/);
+  muse("VeoClose").click();
+  assert(!muse("VeoDialog").open);
+  assert.match(plan("Cost").textContent, /Standard.*3 video/);
+  assert(!plan("Cost").textContent.includes(auth.veo_token));
+  plan("Duration").value = "5";
+  await plan("Auto").click();
+  assert.match(plan("FilmError").textContent, /4, 6 hoặc 8/);
+  plan("Duration").value = "6";
+  plan("Ratio").value = "1:1";
+  await plan("Auto").click();
+  assert.match(plan("FilmError").textContent, /9:16 hoặc 16:9/);
+  plan("Ratio").value = "16:9";
+  plan("Voice").value = "vi-VN-HoaiMyNeural";
+  accept = false;
+  await plan("Auto").click();
+  assert.equal(startCalls(), beforeVeo);
+  assert.match(confirmations.at(-1), /6 video × 6 giây \(36 giây\).*720p/);
+  assert.match(confirmations.at(-1), /Google Translate.*Google Cloud.*tính phí/);
+  assert(!confirmations.at(-1).includes(auth.veo_token));
+  accept = true;
+  await plan("Auto").click();
+  const video = requests.at(-1).body;
+  assert.equal(video.renderer, "veo3");
+  assert.equal(video.model, veoModels[1]);
+  assert.equal(video.concurrency, 3);
+  assert.equal(video.veo_token, auth.veo_token);
+  assert.equal(video.voice, "vi-VN-HoaiMyNeural");
+  assert(!("base_url" in video || "api_key" in video));
+  assert(!plan("FilmVeo").hidden);
+  assert.match(plan("FilmMuse").textContent, /Veo/);
+  await plan("FilmPause").click();
+  assert.deepEqual(requests.at(-1).body, {});
+  muse("VeoProject").value = "another-project";
+  muse("VeoProject").oninput();
+  assert.equal(muse("VeoToken").value, "");
+  const beforeMismatch = requests.length;
+  await plan("FilmResume").click();
+  assert.equal(requests.length, beforeMismatch);
+  assert.match(muse("VeoStatus").textContent, /demo-project/);
+  muse("VeoProject").value = auth.veo_project;
+  muse("VeoProject").oninput();
+  muse("VeoToken").value = auth.veo_token;
+  muse("VeoModel").value = veoModels[0];
+  muse("VeoClose").click();
+  await plan("FilmResume").click();
+  assert.match(confirmations.at(-1), /Tiếp tục tạo.*\nVeo 3.1 Standard/);
+  assert.deepEqual(requests.at(-1).body, auth);
+  const veoMovie = movies.get(latest);
+  Object.assign(veoMovie, {status: "failed", can_pause: false, can_retry: true, failed: 2, succeeded: 4});
+  await poll();
+  accept = false;
+  const beforeVeoRetry = requests.length;
+  await plan("FilmRetry").click();
+  assert.equal(requests.length, beforeVeoRetry);
+  assert.match(confirmations.at(-1), /Thử lại.*12 giây/);
+  accept = true;
+  await plan("FilmRetry").click();
+  assert.deepEqual(requests.at(-1).body, auth);
+  Object.assign(veoMovie, {status: "failed", can_pause: false, can_resume: true, failed: 0, succeeded: 6});
+  await poll();
+  const beforeRejoin = confirmations.length;
+  await plan("FilmResume").click();
+  assert.equal(confirmations.length, beforeRejoin);
+  assert.deepEqual(requests.at(-1).body, {});
+  Object.assign(veoMovie, {status: "completed", can_pause: false, assembly: job.assembly});
+  await poll();
+
+  // An edited German plan keeps its revision and both tracks on Veo.
+  plan("History").value = reviewed.plan_id;
+  plan("History").onchange();
+  await flush();
+  plan("DraftRenderer").value = "veo3";
+  plan("DraftRenderer").onchange();
+  assert(!plan("DraftVeo").hidden);
+  assert.match(plan("DraftCost").textContent, /Veo 3\.1 Fast.*Katja.*Conrad/);
+  await plan("DraftAuto").click();
+  const de = requests.at(-1).body;
+  assert.equal(de.plan_id, reviewed.plan_id);
+  assert.equal(de.revision, reviewed.revision);
+  assert.equal(de.voice, "de-dialogue");
+  assert.equal(de.subtitles, true);
+  assert.equal(de.renderer, "veo3");
+  assert.equal(de.veo_token, auth.veo_token);
+  assert(!("api_key" in de || "base_url" in de));
+  await plan("FilmPause").click();
+  plan("Revise").click();
+  assert.equal(plan("Renderer").value, "veo3");
+  assert(plan("VideoField").hidden);
+  await plan("Auto").click();
+  const direct = requests.at(-1).body;
+  assert.equal(direct.renderer, "veo3");
+  assert.equal(direct.plan.brief.german_level, "C1");
+  assert.equal(direct.voice, "de-dialogue");
+  assert.equal(direct.subtitles, true);
+  assert(!("plan_id" in direct || "api_key" in direct || "base_url" in direct));
+  await plan("FilmPause").click();
+
+  plan("New").click();
+  plan("VideoRenderer").value = "veo3";
+  plan("Idea").value = "Khu chợ đêm";
+  await generate(2, 4);
+  assert.match(plan("Muse").textContent, /Veo 3\.1/);
+  plan("Muse").click();
+  assert.equal(muse("Renderer").value, "veo3");
+
+  // Batch actions follow the original service, even after a form switch.
+  muse("Renderer").value = "veo3";
+  muse("Renderer").onchange();
+  assert(muse("Gateway").hidden && muse("Model").disabled && !muse("VeoPanel").hidden);
+  muse("Base").value = "invalid";
+  muse("Prompts").value = "Bình minh\n\nHoàng hôn";
+  muse("Copies").value = "2";
+  muse("Ratio").value = "9:16";
+  muse("Duration").value = "5";
+  muse("Form").oninput();
+  assert(muse("Start").disabled);
+  muse("Duration").value = "4";
+  muse("VeoConcurrency").value = "5";
+  const submit = () => muse("Form").onsubmit({preventDefault() {}});
+  await submit();
+  assert.match(muse("FormError").textContent, /1 đến 4/);
+  muse("VeoConcurrency").value = "4";
+  accept = false;
+  const beforeBatch = requests.length;
+  await submit();
+  assert.equal(requests.length, beforeBatch);
+  assert.match(confirmations.at(-1), /4 video × 4 giây \(16 giây\)/);
+  accept = true;
+  muse("Copies").value = "1";
+  await submit();
+  const {request_id, ...batchOptions} = requests.at(-1).body;
+  assert.match(request_id, /^[a-f0-9]{32}$/);
+  assert.deepEqual(batchOptions, {...auth, renderer: "veo3", model: veoModels[0],
+    concurrency: 4, copies: 1, duration: 4, ratio: "9:16", prompts: ["Bình minh", "Hoàng hôn"]});
+  assert(muse("Accounts").hidden && !muse("VeoReview").hidden);
+  assert.match(muse("Meta").textContent, /Veo 3\.1 Fast.*demo-project/);
+  await muse("Pause").click();
+  assert.deepEqual(requests.at(-1).body, {});
+  muse("Renderer").value = "muse";
+  muse("Renderer").onchange();
+  assert(!muse("Gateway").hidden && !muse("Model").disabled && muse("VeoPanel").hidden);
+  await muse("Resume").click();
+  assert.deepEqual(requests.at(-1).body, auth);
+  assert.match(confirmations.at(-1), /Tiếp tục tạo.*8 giây/);
+  await muse("Retry").click();
+  assert.deepEqual(requests.at(-1).body, auth);
+  assert.match(confirmations.at(-1), /Thử lại.*4 giây/);
+  assert.match(muse("Items").children[0].children[0].children[2].href, /video\/1\?download=1/);
+  assert(!muse("Assembly").hidden && !muse("Join").hidden);
+  const beforeAssembly = confirmations.length;
+  await muse("Join").click();
+  assert.equal(confirmations.length, beforeAssembly);
+  assert.deepEqual(requests.at(-1).body, {});
+  assert.equal(muse("SaveFilm").href, batchAPI + "/b1/film?download=true");
+  assert.equal(muse("SaveSrt").href, batchAPI + "/b1/assembled.srt?download=true");
+  muse("VeoClear").click();
+  assert.equal(muse("VeoToken").value, "");
+  const cli = get("c-muse").veoOptions({count: 1, duration: 8, ratio: "9:16", sendsImage: true});
+  assert.equal(cli.veo_token, "");
+  assert.match(confirmations.at(-1), /hình ảnh.*Google Cloud/);
 }
 run().catch(err => { console.error(err); process.exitCode = 1; });

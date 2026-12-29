@@ -202,7 +202,7 @@ class CreatorTests(unittest.TestCase):
         for name, fps in (("musepose_cloud", 30), ("veo3_dance", 60)):
             req = DanceGenerateRequest(
                 motion_mode=name, target_fps=fps, shop_safe_audio=False, driving_dance_url="https://example.test/clip",
-                gemini_api_key="mock", muse_api_key="mock",
+                veo_project="test-project", veo_token="test-oauth", muse_api_key="mock",
             )
             with (
                 self.subTest(provider=name),
@@ -222,6 +222,10 @@ class CreatorTests(unittest.TestCase):
                     self.assertEqual(muse.call_args.kwargs["driving_video_url"], req.driving_dance_url)
                 else:
                     veo.assert_awaited_once()
+                    self.assertEqual(veo.call_args.kwargs["veo_project"], "test-project")
+                    self.assertEqual(veo.call_args.kwargs["veo_token"], "test-oauth")
+                    self.assertEqual(veo.call_args.kwargs["duration"], 6)
+                    self.assertNotIn("api_key", veo.call_args.kwargs)
                     muse.assert_not_called()
                 self.assertTrue(result["is_real_motion"])
                 self.assertEqual(result["preview_images"], ["pose_01.jpg"])
