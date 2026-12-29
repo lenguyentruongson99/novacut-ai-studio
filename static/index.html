@@ -8,6 +8,7 @@
   <link rel="stylesheet" href="/studio.css" />
   <link rel="stylesheet" href="/muse.css" />
   <link rel="stylesheet" href="/plan.css" />
+  <link rel="stylesheet" href="/web_film.css" />
   <link rel="stylesheet" href="/github.css" />
   <link rel="stylesheet" href="/compact.css" />
 </head>
@@ -2292,6 +2293,11 @@
             </button>
           </div>
         </div>
+        <div class="fp-web-access">
+          <a href="https://muse.ai/" target="_blank" rel="noopener noreferrer">Đăng nhập Muse ↗</a>
+          <a href="https://flow.google.com/" target="_blank" rel="noopener noreferrer">Đăng nhập Google Flow ↗</a>
+          <p>Mỗi trang giữ phiên đăng nhập của bạn. Để làm phim không cần API video, chọn cách dựng trên web, tự tạo clip rồi đưa về NovaCut.</p>
+        </div>
         <form id="planForm" autocomplete="off">
           <fieldset id="planFields">
             <div class="fp-idea">
@@ -2328,20 +2334,33 @@
               </label>
               <label id="planVideoField">Cách dựng
                 <select id="planVideoRenderer">
-                  <option value="muse">Muse Pool</option>
-                  <option value="veo3">Google Veo 3.1 · Có phí</option>
+                  <option value="muse">Muse Pool · API</option>
+                  <option value="veo3">Veo 3.1 · API có phí</option>
+                  <option value="muse_web">Muse · Tài khoản web</option>
+                  <option value="flow_web">Veo · Google Flow trên web</option>
                 </select>
               </label>
               <label id="planRendererField" hidden>Cách dựng
                 <select id="planRenderer">
                   <option value="local">Hoạt hình 2D trên máy</option>
-                  <option value="muse">Hoạt hình AI qua Muse</option>
-                  <option value="veo3">Google Veo 3.1 · Có phí</option>
+                  <option value="muse">Muse Pool · API</option>
+                  <option value="veo3">Veo 3.1 · API có phí</option>
+                  <option value="muse_web">Muse · Tài khoản web</option>
+                  <option value="flow_web">Veo · Google Flow trên web</option>
                 </select>
               </label>
               <p id="planGermanTip" aria-live="polite"></p>
             </div>
             <div class="fp-options">
+              <label>Thời lượng phim
+                <select id="planTarget" aria-describedby="planTiming">
+                  <option value="">Tự chỉnh</option>
+                  <option value="30">30 giây</option>
+                  <option value="60">1 phút</option>
+                  <option value="120">2 phút</option>
+                  <option value="180">3 phút</option>
+                </select>
+              </label>
               <label>Số cảnh
                 <input id="planCount" type="number" min="1" max="1000" required value="6" />
               </label>
@@ -2358,6 +2377,7 @@
                 <select id="planProvider"><option value="local">Viết trên máy</option></select>
               </label>
             </div>
+            <p id="planTiming" role="status" hidden></p>
             <details id="planLocks">
               <summary><b id="planSettingsTitle">Tuỳ chỉnh nội dung, hình ảnh và giọng đọc</b> <span id="planFormat"></span></summary>
               <div class="fp-custom fp-pair">
@@ -2443,19 +2463,30 @@
               <button type="button" id="planSrt" title="Theo thời lượng dự kiến của từng cảnh">Tải SRT dự kiến</button>
             </div>
             <button type="button" id="planMuse" class="fp-primary">Chuyển sang Muse Pool →</button>
+            <button type="button" id="planUseWeb" aria-controls="planWebFilm">Dùng tài khoản web</button>
           </div>
           <div id="planDraftFilm" class="fp-language" hidden>
             <label>Cách dựng
               <select id="planDraftRenderer">
                 <option value="local">Hoạt hình 2D trên máy</option>
-                <option value="muse">Hoạt hình AI qua Muse</option>
-                <option value="veo3">Google Veo 3.1 · Có phí</option>
+                <option value="muse">Muse Pool · API</option>
+                <option value="veo3">Veo 3.1 · API có phí</option>
+                <option value="muse_web">Muse · Tài khoản web</option>
+                <option value="flow_web">Veo · Google Flow trên web</option>
               </select>
             </label>
             <p id="planDraftCost"></p>
             <button type="button" id="planDraftVeo" class="fp-link" hidden>Cài đặt Veo 3.1</button>
             <button type="button" id="planDraftAuto" class="fp-primary" aria-describedby="planDraftCost">Tạo phim từ kịch bản này</button>
           </div>
+          <div id="planDraftVoiceFields" class="fp-custom fp-pair" hidden>
+            <label>Giọng đọc khi xuất phim
+              <select id="planDraftVoice" aria-describedby="planDraftVoiceInfo"></select>
+            </label>
+            <label class="fp-check"><input type="checkbox" id="planDraftSubtitles" checked /> Hiện phụ đề trên phim</label>
+            <p id="planDraftVoiceInfo"></p>
+          </div>
+          <div id="planWebFilm" hidden></div>
           <details id="planOverview">
             <summary>Ý tưởng và chi tiết giữ nguyên qua các cảnh</summary>
             <p id="planOriginal"></p>
@@ -2541,6 +2572,11 @@
             </select>
           </label>
           <a id="museDashboard" target="_blank" rel="noopener noreferrer">Quản lý tài khoản trên Gateway ↗</a>
+        </div>
+        <div class="fp-web-access">
+          <a href="https://muse.ai/" target="_blank" rel="noopener noreferrer">Đăng nhập Muse ↗</a>
+          <a href="https://flow.google.com/" target="_blank" rel="noopener noreferrer">Đăng nhập Google Flow ↗</a>
+          <p>Mỗi trang giữ phiên đăng nhập của bạn. Lô bên dưới dùng API. Để tự tạo rồi nhập clip, chọn cách dựng trên web trong mục Từ ý tưởng.</p>
         </div>
         <div id="museVeoPanel" hidden>
           <div class="muse-row">
@@ -4513,6 +4549,7 @@
 
   <script src="/app.js?v=11.0.1"></script>
   <script src="/muse.js"></script>
+  <script src="/web_film.js"></script>
   <script src="/plan.js"></script>
   <script src="/github.js"></script>
 </body>

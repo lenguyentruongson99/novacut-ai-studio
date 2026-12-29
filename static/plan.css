@@ -66,7 +66,7 @@
   margin-block: 12px; padding: 10px 12px;
   background: #14243a; border: 1px solid var(--line); border-radius: 10px;
 }
-#c-plan .fp-language label { flex: 0 1 212px; }
+#c-plan .fp-language label { flex: 0 1 240px; }
 #c-plan .fp-language p { flex: 1 1 210px; color: #c6d7ed; }
 #c-plan .fp-language-title { display: flex; gap: 8px; align-items: center; }
 #c-plan .fp-language-title::before {
@@ -75,7 +75,23 @@
 }
 #c-plan #planSettingsTitle { font-weight: inherit; }
 #c-plan #planDraftFilm { margin-bottom: 16px; }
-#c-plan .fp-options, #c-plan .fp-custom { display: grid; grid-template-columns: 1fr 1fr 1.25fr 1.45fr; gap: 16px; margin: 20px 0 17px; }
+#c-plan #planDraftVoiceFields { margin-bottom: 16px; align-items: end; gap: 6px 16px; }
+#c-plan #planDraftVoiceInfo { grid-column: 1 / -1; font-size: 12px; }
+#c-plan #planTiming { margin: 0 0 12px; color: #bae6fd; }
+#c-plan :is(#planCount,#planDuration):disabled { opacity: 1; background: #132339; color: #bed0e5; cursor: default; }
+:is(#c-plan,#c-muse) .fp-web-access {
+  display: flex; align-items: center; flex-wrap: wrap;
+  gap: 8px 12px; margin: 10px 0 14px;
+}
+:is(#c-plan,#c-muse) .fp-web-access a {
+  flex: 0 1 auto; padding: 7px 11px; border-radius: 8px;
+  color: #bae6fd; background: #10273e; border: 1px solid #315776;
+  font-size: 13px; line-height: 1.4; font-weight: 600; text-decoration: none;
+}
+:is(#c-plan,#c-muse) .fp-web-access a:is(:hover,:focus-visible) { background: #1d4160; border-color: #7dd3fc; }
+:is(#c-plan,#c-muse) .fp-web-access p { margin: 0; flex: 1 1 330px; font-size: 12px; line-height: 1.5; color: #b3c4da; }
+#c-plan .fp-options, #c-plan .fp-custom { display: grid; gap: 16px; margin: 20px 0 17px; }
+#c-plan .fp-options { grid-template-columns: 1.25fr .8fr 1fr 1.1fr 1.3fr; }
 #c-plan .fp-custom { grid-template-columns: repeat(3, 1fr); margin: 14px 0 0; }
 #c-plan .fp-pair { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 #c-plan .fp-check { display: flex; align-items: center; align-self: end; gap: 10px; min-height: 44px; cursor: pointer; }
@@ -147,6 +163,8 @@
   #c-plan .fp-language label { flex: 1 1 180px; }
   #c-plan .fp-language p, #c-plan #planDraftAuto { flex: 1 1 100%; }
   #c-plan .fp-options { grid-template-columns: 1fr 1fr; gap: 12px; }
+  #c-plan .fp-options > label:first-child { grid-column: 1 / -1; }
+  :is(#c-plan,#c-muse) .fp-web-access a { flex: 1 1 135px; text-align: center; }
   #c-plan .fp-custom, #c-plan .fp-work { grid-template-columns: minmax(0,1fr); }
   #c-plan #planFormat { display: block; margin-top: 4px; padding-left: 16px; }
   #c-plan .fp-notes dl { grid-template-columns: minmax(0, 1fr); gap: 3px; }

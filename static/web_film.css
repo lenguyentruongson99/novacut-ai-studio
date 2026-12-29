@@ -1,0 +1,15 @@
+#c-plan #planWebFilm {
+  border: 1px solid #365274; border-radius: 14px; background: #102138;
+  padding: clamp(13px,2vw,22px); display: grid; gap: 12px; margin: 14px 0;
+}
+#planWebFilm .wf-head { display: flex; justify-content: space-between; gap: 8px 16px; flex-wrap: wrap; align-items: center; }
+#planWebFilm .wf-body { display:grid; grid-template-columns: repeat(auto-fit, minmax(min(300px,100%),1fr)); gap: 18px; }
+#planWebFilm .wf-body > div { display:grid; gap: 10px; min-width: 0; align-content: start; }
+#planWebFilm .wf-body + .wf-head { padding-top: 14px; border-top: 1px solid var(--line); }
+#c-plan #planWebFilm a { color: #a3dfff; font-size: 13px; font-weight: 600; text-decoration: underline; text-underline-offset: 3px; }
+#c-plan #planWebFilm #wfLogin { border:1px solid #507da8; background:#1b3859; padding:9px 16px; border-radius:9px; text-decoration:none; }
+#c-plan #planWebFilm #wfPrompt { font-size: 13px; line-height: 1.6; }
+#c-plan #planWebFilm #wfShot { text-overflow: ellipsis; }
+#c-plan #planWebFilm #wfStatus.wf-error { color: #fecaca; }
+#planWebFilm video { width: 100%; border-radius: 10px; background: #091321; object-fit:contain; max-height: 310px; display:block; }
+#planWebFilm #wfVideo { max-height: 540px; margin-bottom:10px; }

@@ -40,8 +40,8 @@
     $("VeoStatus").textContent = text;
     $("VeoStatus").classList.toggle("muse-error", error);
   }
-  panel.veoSummary = () => [validProject(project()) ? project() : "Chưa chọn dự án", veoModels.get($("VeoModel").value),
-    `${$("VeoConcurrency").value || "?"} video cùng lúc`].join(" · ");
+  panel.veoSummary = (sequential = false) => [validProject(project()) ? project() : "Chưa chọn dự án", veoModels.get($("VeoModel").value),
+    sequential ? "Từng cảnh một" : `${$("VeoConcurrency").value || "?"} video cùng lúc`].join(" · ");
   function refreshVeo() {
     $("VeoSummary").textContent = panel.veoSummary();
     if (veoBatch()) updateCount();
@@ -104,13 +104,13 @@
   };
   panel.veoFormatError = (duration, ratio) => ![4, 6, 8].includes(duration) || !["9:16", "16:9"].includes(ratio)
     ? "Veo 3.1 chỉ hỗ trợ 4, 6 hoặc 8 giây mỗi video, khung 9:16 hoặc 16:9." : "";
-  panel.veoOptions = ({count, duration, ratio, sendsImage = false}, job = null, action = "create") => {
+  panel.veoOptions = ({count, duration, ratio, sendsImage = false, target_seconds}, job = null, action = "create") => {
     const error = panel.veoFormatError(duration, ratio);
     if (error) throw new Error(error);
     if (!Number.isInteger(count) || count < 1) throw new Error("Kiểm tra lại số video Veo cần tạo.");
     const auth = veoCredentials(job);
     const model = job ? job.model : $("VeoModel").value;
-    const concurrency = Number($("VeoConcurrency").value);
+    const concurrency = target_seconds ? 1 : Number($("VeoConcurrency").value);
     if (!veoModels.has(model) || (!job && $("VeoModel").selectedOptions?.[0]?.disabled)) {
       throw new Error("Chọn mô hình Fast hoặc Standard trong Cài đặt Veo 3.1.");
     }
@@ -120,14 +120,18 @@
     const verb = action === "retry" ? "Thử lại" : action === "resume" ? "Tiếp tục tạo" : "Tạo";
     if (!confirm(`${verb} tối đa ${fmt(count)} video × ${duration} giây (${fmt(count * duration)} giây), ${ratio} · 720p?\n` +
       `${veoModels.get(model)} · Dự án ${auth.veo_project}\n` +
-      "NovaCut dịch prompt tiếng Việt bằng Google Translate rồi gửi prompt" + (sendsImage ? " và hình ảnh" : "") +
+      (target_seconds ? "Nối cảnh theo khung cuối. Mỗi cảnh 6 giây được co về 5 giây khi ghép phim.\n" : "") +
+      "NovaCut dịch prompt tiếng Việt bằng Google Translate rồi gửi prompt" + (sendsImage || target_seconds ? " và hình ảnh" : "") +
       " đến Google Cloud. Google Cloud tính phí tạo video. Video Veo không có âm thanh gốc." +
       (action === "retry" ? "\nNếu chưa rõ cảnh nào đã được Google nhận, hãy kiểm tra dự án trước khi thử lại để tránh tính phí hai lần." : ""))) return null;
     return job ? auth : {renderer: "veo3", ...auth, model, concurrency};
   };
+  // Presets re-render incomplete clips before their dependent shots. The film
+  // API already folds these into "failed", whereas batches report "partial".
+  const retryCount = job => job.failed + (job.target_seconds ? (job.partial || 0) : 0);
   panel.resumeVeo = (job, action) => {
-    const count = action === "retry" ? job.failed : job.queued ?? job.total - job.succeeded;
-    return panel.veoOptions({count, duration: job.duration, ratio: job.ratio}, job, action);
+    const count = action === "retry" ? retryCount(job) : job.queued ?? job.total - job.succeeded;
+    return panel.veoOptions({count, duration: job.duration, ratio: job.ratio, target_seconds: job.target_seconds}, job, action);
   };
 
   // A key entered for one server must never follow a URL edit or another batch.
@@ -147,7 +151,7 @@
   }
   // The idea form can run before this tab is opened. Leave the address
   // blank then, so the server can resolve its configured Gateway.
-  panel.filmOptions = (film = null) => {
+  panel.filmOptions = (film = null, sequential = false) => {
     const { base_url, api_key } = credentials();
     const configured = !!config || edited || !!api_key;
     if (configured && !base_url) throw new Error("Hãy kiểm tra địa chỉ Gateway trong Muse Pool.");
@@ -157,7 +161,7 @@
       }
       return { base_url: film.base_url, api_key };
     }
-    const concurrency = Number($("Concurrency").value);
+    const concurrency = sequential ? 1 : Number($("Concurrency").value);
     if (!Number.isInteger(concurrency) || concurrency < 1 || concurrency > 100) {
       throw new Error("Chọn từ 1 đến 100 video chạy cùng lúc trong Muse Pool.");
     }
@@ -319,8 +323,8 @@
     $("Bar").value = done;
     $("Pause").hidden = batch.status !== "running" || !batch.queued;
     $("Resume").hidden = batch.status !== "paused" || !!batch.running;
-    $("Retry").hidden = batch.status !== "completed" || !batch.failed;
-    $("Retry").textContent = `Thử lại ${batch.failed} video lỗi`;
+    $("Retry").hidden = batch.status !== "completed" || !retryCount(batch);
+    $("Retry").textContent = `Thử lại ${retryCount(batch)} video chưa hoàn tất`;
     const wait = batch.retry_at > Date.now() / 1000 && batch.retry_at < 8.64e12
       ? ` ${veo ? "Google Cloud" : "Gateway"} giới hạn yêu cầu đến ${new Date(batch.retry_at * 1000).toLocaleString("vi-VN")}.` : "";
     const drain = batch.status === "paused" && batch.running
@@ -567,7 +571,7 @@
       $("QueueError").textContent = `Đặt địa chỉ Gateway về ${current.base_url} rồi nhập lại khóa của lô này.`;
       return;
     }
-    if (name === "retry" && !confirm(`Thử lại ${current.failed} video lỗi tại ${current.base_url}? Thao tác này có thể dùng thêm hạn mức Muse.`)) return;
+    if (name === "retry" && !confirm(`Thử lại ${retryCount(current)} video chưa hoàn tất tại ${current.base_url}? Thao tác này có thể dùng thêm hạn mức Muse.`)) return;
     submit(`/${encodeURIComponent(current.id)}/${name}`, name === "pause" ? {} : { api_key }, $("QueueError"));
   }
   $("Pause").onclick = () => action("pause");
