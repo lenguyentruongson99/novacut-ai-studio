@@ -186,6 +186,21 @@ async def _caption_filter(source: Path, scratch: Path, ffprobe: str, cues: list[
     return "ass=captions.ass"
 
 
+def _mix_voice(scratch: Path, speech: np.ndarray, total: int) -> None:
+    """Mix exact stereo sample counts independently of FFmpeg's video scheduler."""
+    bed = np.zeros((total, 2), dtype=np.float32)
+    with sf.SoundFile(scratch / "bed.wav") as stream:
+        stream.read(out=bed, fill_value=0)
+    end = len(speech)
+    bed[:end] *= 0.18
+    bed[:end] += speech[:, None]
+    release = min(total - end, round(0.16 * RATE))
+    if release:
+        bed[end:end + release] *= np.linspace(0.18, 1, release, dtype=np.float32)[:, None]
+    np.clip(bed, -1, 1, out=bed)
+    sf.write(scratch / "mixed.wav", bed, RATE, subtype="PCM_16")
+
+
 async def dub_clip(source: Path, target: Path, text: str, voice: str, subtitles: bool,
                    seconds: float, work: Path, *, opening: bool = False) -> list[Cue]:
     """Return scene-relative captions. Only publish a fully mixed, frame-aligned MOV."""
@@ -210,18 +225,13 @@ async def dub_clip(source: Path, target: Path, text: str, voice: str, subtitles:
             audio = ["-map", "0:a:0", "-c:a", "copy"]
             if voice != "none":
                 samples = await _fit_voice(text, voice, scratch, ffmpeg, round(speaking_time * RATE))
-                await asyncio.to_thread(sf.write, str(scratch / "spoken.wav"), samples, RATE)
-                inputs += ["-i", "spoken.wav"]
-                end = len(samples) / RATE
-                # Keep enough headroom while speaking, then return to the original
-                # atmosphere over 160 ms. Never truncate the measured narration.
-                mix = (
-                    f"[0:a]volume='0.18+0.82*clip((t-{end:.8f})/0.16,0,1)':eval=frame[bed];"
-                    "[1:a]pan=stereo|c0=c0|c1=c0[read];"
-                    "[bed][read]amix=inputs=2:duration=longest:normalize=0,"
-                    f"apad=whole_len={total},atrim=end_sample={total}[mix]"
-                )
-                audio = ["-filter_complex", mix, "-map", "[mix]", "-c:a", "pcm_s16le", "-ar", str(RATE), "-ac", "2"]
+                # FFmpeg 8 can stall when a short voice ends before the video in
+                # an amix/apad graph. Finish the audio before encoding the picture.
+                await _run(*inputs, "-map", "0:a:0", "-vn", "-t", f"{seconds:.8f}",
+                           "-ar", str(RATE), "-ac", "2", "-c:a", "pcm_s16le", "bed.wav", cwd=scratch)
+                await asyncio.to_thread(_mix_voice, scratch, samples, total)
+                inputs += ["-i", "mixed.wav"]
+                audio = ["-map", "1:a:0", "-c:a", "copy"]
             cues = []
             video = ["-map", "0:v:0", "-c:v", "copy"]
             if subtitles:
@@ -235,6 +245,8 @@ async def dub_clip(source: Path, target: Path, text: str, voice: str, subtitles:
             return cues
     except QueueError:
         raise
+    except TimeoutError:
+        raise QueueError("Quá thời gian xử lý cảnh lồng tiếng. Hãy kiểm tra FFmpeg rồi ghép lại.") from None
     except OSError:
         raise QueueError("Không lưu được cảnh lồng tiếng. Hãy kiểm tra dung lượng và quyền ghi.") from None
     except (RuntimeError, TypeError, ValueError, IndexError, KeyError, ImportError):
