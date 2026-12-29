@@ -4,7 +4,9 @@ import gc
 import html
 import json
 from pathlib import Path
+import math
 import re
+import shutil
 import subprocess
 import time
 from typing import Callable, Optional
@@ -14,7 +16,7 @@ import urllib.request
 import httpx
 import yt_dlp
 
-from .config import ensure_ffmpeg
+from .config import WORKSPACE_DIR, ensure_ffmpeg, ensure_runtime_paths
 from .media_utils import ensure_universal_h264_mp4, get_media_info
 from .schemas import CookieBrowserType, DownloadQualityType, ProbeUrlResponse, SegmentItem
 
@@ -70,6 +72,8 @@ def detect_platform_name(url: str) -> str:
 def _parse_timecode_to_sec(tc: str) -> Optional[float]:
     tc = (tc or "").strip()
     if not tc:
+        return None
+    if not re.fullmatch(r"(?:[0-9]+:){0,2}[0-9]+(?:[.][0-9]+)?", tc):
         return None
     parts = tc.split(":")
     try:
@@ -247,17 +251,24 @@ def _probe_tiktok_tikwm(url: str) -> Optional[dict]:
     return None
 
 
-def probe_video_url(raw_url: str, cookies_browser: CookieBrowserType = "none") -> ProbeUrlResponse:
-    ensure_ffmpeg()
-    url = extract_url(raw_url)
-    platform = detect_platform_name(url)
-
-    ydl_opts: dict = {
+def _yt_dlp_defaults(url: str) -> dict:
+    options = {
         "quiet": True,
         "no_warnings": True,
         "noplaylist": True,
         "http_headers": _headers_for_url(url),
     }
+    # yt-dlp enables Deno by default, even when Node is installed alongside NovaCut.
+    if node := shutil.which("node"):
+        options["js_runtimes"] = {"deno": {}, "node": {"path": node}}
+    return options
+
+
+def probe_video_url(raw_url: str, cookies_browser: CookieBrowserType = "none") -> ProbeUrlResponse:
+    ensure_ffmpeg()
+    url = extract_url(raw_url)
+    platform = detect_platform_name(url)
+    ydl_opts = _yt_dlp_defaults(url)
     _apply_browser_cookies(ydl_opts, cookies_browser)
 
     try:
@@ -362,7 +373,7 @@ def _download_stream_via_ffmpeg(
     else:
         cmd += ["-c:v", "copy", "-c:a", "aac", "-b:a", "256k", "-movflags", "+faststart", str(out_file)]
 
-    proc = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+    proc = subprocess.run(cmd, capture_output=True, encoding="utf-8", errors="replace")
     if proc.returncode != 0:
         err_tail = "\n".join(proc.stderr.splitlines()[-12:])
         raise RuntimeError(f"Không thể tải luồng đa phương tiện: {err_tail}")
@@ -377,8 +388,7 @@ def _finalize_media_container(
     clip_end: Optional[float] = None,
 ) -> Path:
     """Convert audio to MP3/WAV if audio-only, or ensure video MP4 has universal AAC audio & optional time trim."""
-    ffmpeg, ffprobe = ensure_ffmpeg()
-    has_trim = (clip_start is not None and clip_start > 0) or (clip_end is not None and clip_end > 0)
+    ffmpeg, _ = ensure_ffmpeg()
 
     trim_in: list[str] = []
     trim_out: list[str] = []
@@ -433,6 +443,11 @@ def download_universal_media(
     platform = detect_platform_name(url)
     t_start = _parse_timecode_to_sec(clip_start)
     t_end = _parse_timecode_to_sec(clip_end)
+    for raw, value in ((clip_start, t_start), (clip_end, t_end)):
+        if (raw or "").strip() and (value is None or not math.isfinite(value)):
+            raise ValueError("Mốc cắt cần là số giây, phút:giây hoặc giờ:phút:giây.")
+    if t_end is not None and t_end <= (t_start or 0):
+        raise ValueError("Mốc kết thúc phải lớn hơn mốc bắt đầu.")
     is_audio = quality in ("mp3_320", "wav_lossless")
 
     def _hook(d: dict) -> None:
@@ -453,9 +468,9 @@ def download_universal_media(
             progress_cb(90, "Đang ghép luồng hình ảnh & âm thanh chất lượng cao...")
 
     ydl_opts: dict = {
+        **_yt_dlp_defaults(url),
         "format": _format_selector_for_quality(quality),
         "outtmpl": str(dest_dir / "raw_dl.%(ext)s"),
-        "noplaylist": True,
         "continuedl": True,
         "retries": 20,
         "fragment_retries": 20,
@@ -473,9 +488,6 @@ def download_universal_media(
         },
         "ffmpeg_location": str(Path(ffmpeg_path).parent),
         "progress_hooks": [_hook],
-        "quiet": True,
-        "no_warnings": True,
-        "http_headers": _headers_for_url(url),
     }
     has_range = (t_start is not None and t_start > 0) or (t_end is not None and t_end > 0)
     if has_range:
@@ -530,7 +542,7 @@ def download_universal_media(
                     if progress_cb:
                         progress_cb(
                             50,
-                            f"⚡ Bộ đệm mạng macOS đầy tạm thời — Đang giải phóng & tự nối tiếp từ điểm đã tải (lần {att + 2}/6)...",
+                            f"Kết nối bị gián đoạn. Đang thử tải tiếp (lần {att + 2}/6)...",
                         )
                     time.sleep(wait_s)
                     continue
@@ -578,10 +590,11 @@ def download_universal_media(
                 if sniffed["kind"] == "embedded_Url":
                     with yt_dlp.YoutubeDL(ydl_opts) as ydl2:
                         info2 = ydl2.extract_info(sniffed["media_url"], download=True)
+                    used_ydl_ranges = has_range
                     if isinstance(info2, dict):
                         title = str(info2.get("title") or title)
                         thumbnail = str(info2.get("thumbnail") or thumbnail)
-                    cands = sorted(dest_dir.glob("raw_dl.*"), key=lambda p: p.stat().st_size, reverse=True)
+                    cands = sorted((p for p in dest_dir.glob("raw_dl.*") if p.suffix not in (".part", ".ytdl")), key=lambda p: p.stat().st_size, reverse=True)
                     if cands:
                         raw_file = cands[0]
                 else:
@@ -720,10 +733,9 @@ def download_video_from_url(
     cc_segments: list[SegmentItem] = []
     cc_lang: str = "auto"
     if prefer_cc:
+        ensure_runtime_paths()
         try:
-            with yt_dlp.YoutubeDL(
-                {"quiet": True, "no_warnings": True, "noplaylist": True, "http_headers": _headers_for_url(url)}
-            ) as ydl:
+            with yt_dlp.YoutubeDL(_yt_dlp_defaults(url)) as ydl:
                 info = ydl.extract_info(url, download=False)
             if isinstance(info, dict):
                 # Only use `subtitles` (official human-authored captions), NEVER noisy word-by-word `automatic_captions`!
@@ -759,7 +771,7 @@ def download_video_from_url(
     )
     source_mp4 = job_dir / "source.mp4"
     if res["file_path"] != source_mp4:
-        res["file_path"].rename(source_mp4)
+        res["file_path"].replace(source_mp4)
 
     return {
         "video_path": source_mp4,

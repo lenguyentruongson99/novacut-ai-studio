@@ -1,10 +1,91 @@
 # 🎬 NovaCut AI Studio (All-in-One Creator Suite)
 
-Tổ hợp sản xuất, tải, phiên dịch lồng tiếng, đọc kịch bản gắn Sub căn khớp, biên tập khung viền & màu sắc chuyên sâu, tạo phim AI và tiếp sóng Livestream đa nick chạy trực tiếp tốc độ cao trên macOS / Linux.
+Tổ hợp sản xuất, tải, phiên dịch lồng tiếng, đọc kịch bản gắn Sub căn khớp, biên tập khung viền & màu sắc chuyên sâu, tạo phim AI và tiếp sóng Livestream đa nick chạy trên máy tính qua trình duyệt.
 
 ---
 
 > **Phiên bản hiện tại: `v11.0.0` — DramaHub Pro** (9 phòng chức năng, phím tắt `Alt+1..9`).
+
+## Tải về và mở NovaCut
+
+1. Trên [GitHub](https://github.com/lenguyentruongson99/novacut-ai-studio), chọn **Code → Download ZIP**. Giải nén **toàn bộ** vào thư mục có quyền ghi. Trên Windows, nên dùng đường dẫn ngắn như `C:\NovaCut`. Đừng mở tệp chạy ngay bên trong ZIP.
+2. Mở tệp tương ứng trong bảng. Lần đầu cần mạng để tải Python 3.12 nếu thiếu, thư viện, Node.js và bộ FFmpeg. Chừa vài GB trống cho phần mềm, thêm dung lượng cho video và mô hình. Không cần cài Git nếu dùng ZIP.
+3. Giữ cửa sổ lệnh mở. Khi máy chủ sẵn sàng, trình duyệt sẽ mở NovaCut. Nếu trình duyệt không tự mở, dùng địa chỉ hiện trong cửa sổ lệnh. Nhấn **Ctrl+C** để dừng sau khi lưu công việc.
+
+| Hệ điều hành mục tiêu | Cách mở |
+|---|---|
+| Windows 10 hoặc 11 x64 | Nhấp đúp **Mo_NovaCut_AI_Studio.bat**. Trình cài dùng Windows PowerShell và không cần đổi chính sách chạy script. |
+| macOS Apple Silicon hoặc Intel | Nhấp đúp **Mo_NovaCut_AI_Studio.command** hoặc mở Terminal ở thư mục dự án và chạy `bash run.sh`. |
+| Linux x64 có glibc | Chạy `bash run.sh`. Cần Bash, curl hoặc wget, tar và sha256sum. Nên cài DejaVu Sans hoặc Noto Sans để hiển thị tiếng Việt. |
+
+Bản này nhắm tới máy tính 64-bit. Chưa xác nhận Windows 7/8/8.1, Windows 32-bit, Windows ARM hoặc mọi cấu hình GPU. Trên Linux, hộp chọn tệp cần Zenity, KDialog hoặc Tk. Khi không mở được hộp thoại, hãy chọn video bằng trình duyệt và nhập đường dẫn thư mục lưu.
+
+**Phạm vi cài đặt.** Bạn có thể mở giao diện và dùng các công cụ dựng video trên máy mà không cần khóa AI. Muse cần Gateway và tài khoản. Mô hình giọng nói, Whisper và các công cụ bổ sung tải khi cần. Dịch vụ bên ngoài có thể yêu cầu mạng, hạn mức hoặc phí. Nhận dạng bằng MLX chỉ dành cho Apple Silicon và quét chữ bằng Apple Vision cần macOS. Các máy khác dùng Faster-Whisper để nhận dạng lời nói. CapCut trên Windows và Linux nhận gói ZIP để chuyển thủ công, không tự đưa bản nháp vào ứng dụng.
+
+**Dữ liệu cá nhân.** Video xuất mặc định ở `Output_Files`. Giữ riêng `.env`, `workspace`, `.runtime` và thư mục thành phẩm. Khi cập nhật hãy sao lưu dự án, không chép môi trường `.venv` giữa các máy. Chỉ chạy NovaCut trên máy cá nhân tin cậy. Địa chỉ máy chủ mặc định là `127.0.0.1`.
+
+## Làm phim từ một ý tưởng
+
+Mở **Tạo phim AI → Từ ý tưởng**. Bấm logo NovaCut để về đây từ bất kỳ phòng nào. Các phòng còn lại nằm trong **Công cụ**.
+
+### Tạo phim tự động
+
+1. Lần đầu, thêm các tài khoản của bạn vào Muse Gateway. Trong **Cài đặt Muse**, kiểm tra địa chỉ Gateway, khóa API nếu cần, mô hình và số video chạy đồng thời. Có thể đặt `MUSE_GATEWAY_URL` và `MUSE_GATEWAY_API_KEY` trong `.env` để dùng cho những lần sau.
+2. Nhập ý tưởng, chẳng hạn “Một chú mèo vàng đeo khăn đỏ đi tìm chiếc chuông bạc trong khu chợ đêm Hội An”. Nếu đã có dàn ý, viết từng hành động trên một dòng. Mặc định là 6 cảnh dọc × 8 giây, tổng dự kiến 48 giây. Bạn có thể chọn từ 1 đến 1.000 cảnh, chỉnh thời lượng, khung hình và đặc điểm của nhân vật.
+3. Bấm **Tạo phim tự động** một lần. NovaCut gợi ý người xem và mục đích, viết phần mở đầu trong 3 giây đầu, rồi tạo prompt nối cảnh. Mỗi cảnh gửi đi dùng hạn mức Muse cho một video. Khi đã tải đủ, NovaCut lồng tiếng, căn phụ đề, ghép theo thứ tự kịch bản và kiểm tra hình, âm thanh, thời lượng trước khi lưu vào **Kho tệp**.
+4. Xem phim hoặc tải MP4 ngay dưới ô ý tưởng. Mở **Người xem, mục đích và mở đầu** để sao chép một trong 3 caption cho Facebook và TikTok. NovaCut không tự đăng bài.
+
+**Tuỳ chỉnh nội dung, hình ảnh và giọng đọc** cho phép đặt người xem và mục đích cụ thể, khóa nhân vật, bối cảnh, phong cách, chọn giọng và bật hoặc tắt phụ đề. Mặc định giọng Hoài My đọc lời dẫn bằng tiếng Việt qua Microsoft Edge, cần Internet và gửi phần lời dẫn đến dịch vụ này. Khi đọc, NovaCut hạ âm thanh gốc, sau đó đưa âm lượng trở về mức ban đầu. Chọn **Giữ tiếng gốc** để bỏ lồng tiếng. Bạn vẫn có thể bật phụ đề riêng.
+
+Phụ đề trên phim và bản **SRT** đi kèm dùng thời lượng thật của clip đã tải. Khi có giọng đọc, NovaCut căn từng cụm từ theo thời lượng lời đọc và khoảng ngắt. Bản SRT trong trình sửa kịch bản trước khi chạy Muse dùng thời lượng dự kiến. Ở bước gửi lô, NovaCut lưu một bản lời dẫn đi cùng các cảnh để việc sửa kịch bản sau này không làm lệch lời đọc của phim đang chạy.
+
+Bạn có thể đóng tab trong lúc chạy. Giữ máy, NovaCut và Gateway hoạt động. **Tạm dừng** ngừng gửi thêm cảnh và chờ phần đang xử lý. Mở lại **Từ ý tưởng** để xem tiến độ. Sau khi khởi động lại NovaCut, bấm **Tiếp tục** để xử lý phần còn lại. Nếu đã nhập khóa trực tiếp ở Muse Pool, bạn cần nhập lại khi mở phiên mới.
+
+**Thử lại cảnh lỗi** chỉ xử lý cảnh lỗi hoặc thiếu thời lượng và có thể dùng thêm hạn mức. Nếu đã tải đủ cảnh và chỉ gặp lỗi khi ghép, đổi giọng, chọn giữ tiếng gốc hoặc tắt phụ đề rồi bấm **Ghép lại phim**. Thao tác này không dùng thêm lượt Muse. Nếu giọng đọc quá dài, NovaCut báo cảnh cần kiểm tra để tránh cắt mất lời.
+
+### Tùy chọn chạy trên máy
+
+- **Viết trên máy** dùng mẫu và dàn ý, không cần cài mô hình. Nếu đã có Ollama, mở **Công cụ GitHub → Ollama** để chọn mô hình đã tải. Lựa chọn lưu tại `workspace/ollama_model.txt` và được ưu tiên hơn `NOVACUT_OLLAMA_MODEL` trong `.env`. NovaCut gọi `127.0.0.1:11434/api/chat`. Chọn mô hình có thể trả về JSON tiếng Việt.
+- **Linh** dùng giọng tiếng Việt của macOS. NovaCut thử tạo một câu ngắn trên máy trước khi gửi cảnh. Nếu macOS chưa cài giọng hoặc không tạo được âm thanh, hãy chọn giọng khác.
+- **VieNeu** dùng giọng Hải Đăng nếu đã cài v3 Turbo ngoại tuyến. Trên máy mới, nút **Cài đặt** dùng v3 Nano với giọng Minh Quân.
+- **Piper** đọc bằng giọng tiếng Việt `vi_VN-vais1000-medium` trên máy. Với bản cài riêng, cần tệp `.onnx` và `.onnx.json` cùng tên. Giọng cục bộ không tự chuyển sang nhà cung cấp trực tuyến nếu gặp lỗi.
+- Dù viết và đọc trên máy, phần tạo video vẫn cần Muse Gateway. Khi chọn giọng Microsoft Edge hoặc dịch vụ AI trực tuyến, dữ liệu tương ứng được gửi đến nhà cung cấp đã chọn.
+
+### Công cụ GitHub
+
+Mở **Tạo phim AI → Từ ý tưởng → Công cụ GitHub**. Dấu xanh cho biết NovaCut đã nhận diện chương trình hoặc dịch vụ cần dùng. Mở **Thiết lập** trên từng mục để xem hướng dẫn, cài gói còn thiếu hoặc khởi động dịch vụ. Bấm **Kiểm tra lại** sau khi thiết lập. Chỉ cài những công cụ cần cho công việc của bạn. Việc tải mô hình có thể cần nhiều GB và kết nối Internet.
+
+| Công cụ | Dùng trong NovaCut | Cần chuẩn bị |
+| --- | --- | --- |
+| [Ollama](https://github.com/ollama/ollama) | Chọn mô hình viết kịch bản và prompt | Ứng dụng Ollama và mô hình cục bộ hỗ trợ JSON ở cổng 11434 |
+| [Open WebUI](https://github.com/open-webui/open-webui) | Mở cuộc trò chuyện riêng để lên ý tưởng, chép ý tưởng về NovaCut | Cài và mở ở cổng 8081 |
+| [ComfyUI](https://github.com/Comfy-Org/ComfyUI) | Viết mô tả và tạo ảnh | Cổng 8188 và checkpoint SD 1.5 hoặc SDXL dạng `.safetensors` trong `models/checkpoints` của ComfyUI |
+| [IOPaint](https://github.com/Sanster/IOPaint) | Tô vùng cần xóa hoặc chọn ảnh mặt nạ | Cổng 8089 và mô hình LaMa |
+| [Upscayl](https://github.com/upscayl/upscayl) | Phóng to ảnh 2× hoặc 4× | GPU hỗ trợ Vulkan. Bản đi kèm dành cho Windows x64, Linux x64 và macOS từ 12.7 |
+| [Faster-Whisper](https://github.com/SYSTRAN/faster-whisper) | Nhận dạng lời thoại và tạo phụ đề | Đi kèm NovaCut, tải mô hình khi cần |
+| [VieNeu-TTS](https://github.com/pnnbao97/VieNeu-TTS) | Đọc lời dẫn cho từng cảnh | Chọn giọng trong Tùy chỉnh |
+| [Piper](https://github.com/rhasspy/piper) | Đọc tiếng Việt bằng ONNX | Trình cài dùng [gói đang được duy trì](https://github.com/OHF-Voice/piper1-gpl) |
+| [Remotion](https://github.com/remotion-dev/remotion) | Dựng MP4 xem trước bằng chữ chuyển động, không có âm thanh | Node.js, npm và kịch bản đủ cảnh. Có thể dùng **Chỉ tạo prompt** trước |
+| [MoneyPrinterTurbo](https://github.com/harry0703/MoneyPrinterTurbo) | Dựng một video từ chủ đề với tư liệu Pexels, giọng Việt và phụ đề | API ở cổng 8080, cấu hình AI và khóa Pexels trong `config.toml` |
+| [Auto-Editor](https://github.com/WyattBlue/auto-editor) | Mở trình sửa video và cắt khoảng lặng | Video có lời thoại hoặc âm thanh |
+
+**Mã nguồn và cài đặt.** Tệp ZIP của 11 dự án nằm trong `.runtime/github/sources`. Danh sách phiên bản nằm trong `app/ai_creator/github_sources.json`. Nếu chuyển sang máy mới, bấm **Tải toàn bộ mã nguồn** để tải lại những kho còn thiếu. Tải ZIP không tự cài hoặc chạy mã. Các môi trường riêng nằm ở `.runtime/github/<tên công cụ>` và không được đưa vào Git. Xem giấy phép riêng của mỗi dự án và từng mô hình trước khi phân phối hoặc sử dụng thương mại.
+
+**Dịch vụ trên máy.** NovaCut mở dịch vụ theo yêu cầu qua địa chỉ `127.0.0.1`. Dịch vụ do NovaCut khởi động sẽ dừng khi thoát máy chủ NovaCut. Dịch vụ bạn tự mở vẫn chạy. Cài ComfyUI và MoneyPrinterTurbo từ nút trong giao diện hoặc khai báo thư mục có `.venv` trong `.env`. Với bản cài do NovaCut quản lý, đặt checkpoint trong `.runtime/github/comfyui/models/checkpoints` và sửa cấu hình ở `.runtime/github/moneyprinter/config.toml`.
+
+**MoneyPrinterTurbo** dùng dịch vụ AI, tư liệu và đọc tiếng trực tuyến đã cấu hình, có thể tính phí. Giữ `upload_post_auto_upload = false` trong mục `[app]` rồi khởi động lại dịch vụ sau khi sửa. NovaCut kiểm tra tệp cấu hình này trước khi gửi ý tưởng. Bản xem trước Remotion và video MoneyPrinterTurbo được lưu trong Kho tệp. Cả hai chạy riêng với lô Muse, không tự khởi chạy khi bạn bấm **Tạo phim tự động**.
+
+### Xem và sửa prompt trước khi chạy
+
+Chọn **Chỉ tạo prompt** để viết kịch bản mà chưa gửi cảnh cho Muse. **Viết trên máy** dùng dàn ý và mẫu có sẵn. Với cốt truyện dài, nên thêm các mốc truyện hoặc kết nối AI rồi chọn Gemini, OpenAI, DeepSeek hay Groq trong **Cách viết**. Chế độ AI gửi nội dung tới nhà cung cấp đã chọn, có thể tính phí và lưu sau mỗi nhóm tối đa 8 cảnh.
+
+Chọn cảnh để sửa hành động, góc máy, lời dẫn và khung cuối. **Lưu cảnh** cập nhật mô tả mở đầu của cảnh tiếp theo. Có thể sao chép, tải TXT (một prompt mỗi dòng), hoặc tải SRT theo thời lượng dự kiến. Khi chuyển prompt thủ công sang Muse, lời dẫn được lưu riêng. Nút **Tạo phim tự động** mới lồng tiếng và chèn phụ đề theo tùy chọn đã chọn.
+
+Bấm **Chuyển sang Muse** rồi xác nhận tạo lô. Khi mọi cảnh đã tải đủ, chọn **Ghép các cảnh thành phim** ở Muse Pool. Các lô nhiều bản mỗi cảnh hoặc lô cũ thiếu thông tin cần chọn clip trong phòng **Cắt ghép**.
+
+**Kịch bản đã lưu** cho phép mở lại, viết tiếp sau khi tạm dừng hoặc bắt đầu **tập tiếp theo** từ mô tả khung cuối. Kịch bản và lời dẫn nằm trong `workspace/film_plans.sqlite3`. Xóa kịch bản không xóa lô Muse hay video đã tạo.
+
+Tính liên tục dựa vào mô tả nhân vật, bối cảnh và điểm nối giữa các prompt. Mỗi clip Muse được tạo riêng. Hãy xem thử vài cảnh trước khi chạy lô lớn vì khuôn mặt, chuyển động và thời lượng thực tế có thể thay đổi.
 
 ## 🌟 9 Phòng Chức Năng Tích Hợp
 
@@ -14,15 +95,15 @@ Tổ hợp sản xuất, tải, phiên dịch lồng tiếng, đọc kịch bả
 
 ### 2. 🌐 Phiên Dịch Ngữ Cảnh Điện Ảnh, Bắt Chữ Sub Gốc Trên Hình & Giọng Đọc Cảm Xúc Nhấn Nhá (`27 → 26 Ngôn Ngữ`)
 - **Chống Sai Chính Tả 4 Lớp Cho Cả Video Không Có Chữ Lẫn Video Có Sub Cứng (`transcriber.py` + `hardsub_ocr.py`)**:
-  1. **Tách Giọng Nói/Hát Sạch + Nhận Diện Chuẩn 100% Đa Ngữ Không Bỏ Sót Câu (`prepare_clean_asr_audio_16k` + `Large-v3 Turbo`)**: Với các video nước ngoài (*Trung, Thái, Tây Ban Nha, Anh, Pháp, Nhật, Hàn...*) không có chữ trên màn hình, hệ thống tự tách dải giọng trung tâm khỏi nhạc nền stereo + khử nhiễu `noisereduce`, khóa trước ngôn ngữ trên 4 phân đoạn thoại thật (`detect_language`), bơm ngữ cảnh chính tả bản xứ (`INITIAL_PROMPTS_BY_LANG`) và chạy **Pass 3 Quét Khoảng Trống Không Bỏ Sót Câu (`_recover_missed_speech_gaps`)** trên mô hình **Faster-Whisper `🔥 Large-v3 Turbo`** đã nạp sẵn trên ổ cứng.
-  2. **Quét Chữ Phụ Đề In Sẵn Trên Màn Hình (`Apple Vision Neural Engine`)**: Khi video có chữ in cứng, tự đối chiếu để khoá chuẩn **99.9% chính tả & dấu câu**, kết hợp bộ soát lỗi đồng âm ngữ cảnh & bộ chặn rò chữ ngoại ngữ 100% khi dịch.
+  1. **Tách Giọng Nói/Hát Sạch + Nhận Dạng Lời Nói Đa Ngữ (`prepare_clean_asr_audio_16k` + `Large-v3 Turbo`)**: Với các video nước ngoài (*Trung, Thái, Tây Ban Nha, Anh, Pháp, Nhật, Hàn...*) không có chữ trên màn hình, hệ thống tự tách dải giọng trung tâm khỏi nhạc nền stereo + khử nhiễu `noisereduce`, khóa trước ngôn ngữ trên 4 phân đoạn thoại thật (`detect_language`), bơm ngữ cảnh chính tả bản xứ (`INITIAL_PROMPTS_BY_LANG`) và chạy **Pass 3 Quét Khoảng Trống Không Bỏ Sót Câu (`_recover_missed_speech_gaps`)** trên mô hình **Faster-Whisper `🔥 Large-v3 Turbo`** đã nạp sẵn trên ổ cứng.
+  2. **Quét Chữ Phụ Đề In Sẵn Trên Màn Hình (`Apple Vision Neural Engine`)**: Khi video có chữ in cứng, tự đối chiếu để cải thiện chính tả và dấu câu, kết hợp bộ soát lỗi đồng âm ngữ cảnh & bộ chặn rò chữ ngoại ngữ 100% khi dịch.
   3. **🎙️ Lồng Tiếng Đa Bản Ngôn Ngữ (`output_{lang}.mp4`) & Lồng Tiếng Ngay Theo Đúng Bản Sub (`1 Chạm`)**: Mỗi ngôn ngữ chọn thêm đều có thể xuất thành **Video `.MP4` lồng tiếng giọng bản xứ riêng biệt** (*Tiếng Việt, Anh, Thái, Tây Ban Nha, Pháp, Trung, Đức, Nhật, Hàn...*). Khi bấm chuyển đổi giữa các bản ngôn ngữ trên khung kết quả, cả **Video + Giọng đọc AI + Khung sửa Sub** đều chuyển đồng bộ sang đúng thứ tiếng đó; hoặc chạy **Chỉ Gắn Phụ Đề** để kiểm tra/sửa từng câu rồi bấm **1 chạm Lồng Tiếng theo Sub** (cũng hỗ trợ nạp sẵn tệp `.SRT / .VTT`).
 - **🎙️ Giọng Đọc Rõ Chữ Phòng Thu & Tự Khoét Giọng Người Nói Gốc (`dubber.py`)**:
   - **Tự Động Khoét Giọng Gốc Kênh Trung Tâm (`200Hz–4000Hz`) Khi Giọng AI Đọc**: Loại bỏ triệt để hiện tượng 2 giọng nói đè nhau, giữ trọn tiếng động/nhạc nền stereo tự nhiên ở khoảng nghỉ, kết hợp `transient_mode="crisp"` và EQ cắt ồm `280Hz` / tăng rõ chữ `2950Hz`.
   - **Tự Bắt Cảm Xúc Theo Người Nói Gốc**: Đo cường độ âm lượng (`RMS`), ngữ điệu câu hỏi/cảm thán/tâm sự (`?`, `!`, `…`), giữ nhịp thở tự nhiên giữa các vế câu và chọn **5 phong cách diễn cảm** (*Tự động theo người nói, Kể chuyện sâu lắng, Review năng lượng cao, Điện ảnh kịch tính, Tài liệu điềm đạm*).
   - **Master Âm Ấm Phòng Thu (`Pedalboard`) + Tích Hợp Giọng Diễn Thật `Gemini 2.5 Acting Voice` & `OpenAI GPT-4o-mini-TTS`** cùng hơn 60 giọng Neural Nam/Nữ cho **26 ngôn ngữ quốc tế & Đông Nam Á**.
 - **Trung Tâm Kết Nối AI (`Google Gemini • OpenAI ChatGPT • DeepSeek • Groq Cloud miễn phí`) + Từ Điển Xưng Hô (`A=B`)**: Lưu API Key cố định 1 lần cho toàn bộ công cụ (kèm nút kiểm tra độ trễ `ms` & trợ lý viết kịch bản/chuẩn hoá sub trực tiếp), tự động kết hợp **Microsoft Bing Neural + Google GTX Đa Câu Ngữ Cảnh (`14` câu/cụm, `0%` lệch dòng)** khi dùng chế độ miễn phí.
-- **Cầu Nối 2 Chiều Chuẩn Gốc Với CapCut Desktop v9.9 (`capcut_bridge.py`)**: **1 chạm đẩy thẳng sang màn hình chính CapCut Desktop (`CapCut.app`) hiện ngay ở vị trí đầu tiên** (kèm ảnh bìa `draft_cover.jpg`, khay tư liệu Media Bin, Track Video sạch + Track Giọng đọc AI đúng ngôn ngữ đang chọn + **Track Chữ Phụ đề rời chỉnh sửa được ngay trong CapCut**), đồng thời hỗ trợ **nhập ngược dự án từ CapCut vào NovaCut** để tách file `.SRT` miễn phí.
+- **CapCut Desktop**. NovaCut có thể tạo gói ZIP chứa dự án. Chỉ khi cập nhật được danh sách dự án trên máy thì giao diện mới báo đã thêm vào CapCut. Nên đóng CapCut trước khi xuất nếu muốn cập nhật trực tiếp trên macOS.
 - **⚡ Động Cơ Tăng Tốc Đa Luồng (`4x–8x` Nhanh Hơn Cho Phim Dài Hàng Giờ, Giữ Chuẩn Xác 100%)**:
   - **`BatchedInferencePipeline` (`batch_size=10`) + Vectorized 2D-STFT (`~40x` nhanh hơn vòng lặp Python)** cho bước nhận diện giọng nói và tách lọc giọng gốc.
   - **Dò Sớm Hardsub Thông Minh (`14-Frame Parallel Early-Exit Probe`)**: Với phim review dài 50–60 phút không có sub cứng, hoàn tất kiểm tra trong `~1.3 giây` thay vì trích xuất hàng trăm khung hình.
@@ -67,40 +148,65 @@ Tổ hợp sản xuất, tải, phiên dịch lồng tiếng, đọc kịch bả
 - **Khoá Cứng DNA Nhân Vật & Bộ Nhớ Lịch Sử**: Gõ 1 ý tưởng tự tạo hàng loạt Prompt liền mạch (`Match-Cut Bridge` không lệch mặt/trang phục) và lưu Vũ trụ để làm tiếp Tập 2, Tập 3.
 - **Nhân Vật Nữ Giống Thật Nhảy Theo Nhạc (`FLUX Pool`)**, **Nữ MC Thuyết Minh** và **Ghép nối liền mạch nhiều clip có sẵn (`xfade`)**.
 
+#### Muse Pool · Tạo tối đa 1.000 video mỗi lô
+
+NovaCut gửi công việc tới một [Muse Gateway](https://github.com/lynbyte/muse-gateway). Gateway quản lý tài khoản và chia việc. Tính năng này nằm ở **6. Phim AI → Muse Pool**, độc lập với Tencent Muse Cloud trong phần dựng phim.
+
+1. Chạy Gateway trên máy hỗ trợ theo [hướng dẫn của dự án](https://github.com/lynbyte/muse-gateway/blob/main/npm/README.md). Với NovaCut trên Mac, có thể dùng Gateway trên máy Windows khác qua HTTPS. Dùng `http://127.0.0.1:1412/v1` nếu Gateway đang chạy trên cùng máy.
+2. Trên bảng điều khiển Gateway, thêm các tài khoản Muse mà bạn được phép dùng vào cùng một nhóm, chọn chia luân phiên (round-robin) hoặc song song và tạo khóa có quyền dùng `muse-video` hoặc nhóm mô hình Video. Kiểm tra hạn mức và điều khoản của Muse trước khi chạy số lượng lớn.
+3. Nhập địa chỉ Gateway và khóa ở tab **Muse Pool**, bấm **Kiểm tra kết nối** rồi chọn mô hình. Để lưu cấu hình trên máy, điền `MUSE_GATEWAY_URL` và `MUSE_GATEWAY_API_KEY` trong `.env` ở thư mục dự án hoặc đặt hai biến môi trường này. Khóa nhập trên giao diện chỉ dùng trong phiên xử lý. Sau khi mở lại, nhập lại khóa đã dùng cho lô nếu chưa lưu trong cấu hình.
+4. Dán mỗi prompt một dòng, nhập tệp TXT UTF-8 hoặc lấy các cảnh đã tạo từ **Phim liền mạch**. Chọn 1–60 giây, khung hình và số video cho mỗi prompt. Thử 1 video trước. Để tạo 1.000 video, dùng 1.000 dòng × 1 hoặc 100 dòng × 10. Mỗi bản sao là một yêu cầu tạo video mới với cùng prompt.
+5. Chọn số video chạy cùng lúc (mặc định 4, tối đa 100) rồi xác nhận tổng số video. Mỗi lần chỉ chạy một lô. Gateway quyết định tài khoản nhận việc. Với 100 tài khoản, số video thực tế trên từng tài khoản tùy tình trạng và hạn mức. **Đã ghi nhận** đếm số mã tài khoản khác nhau Gateway trả về khi tạo xong video trong lô. Kiểm tra tổng số tài khoản sẵn sàng trên bảng điều khiển Gateway.
+
+**Lưu và khôi phục**
+
+- Giữ NovaCut và Gateway đang chạy. Có thể đóng tab trình duyệt. **Tạm dừng gửi mới** vẫn cho các video đang xử lý chạy xong. Sau khi mở lại NovaCut, chọn lô và bấm **Tiếp tục**. Tắt Gateway giữa chừng có thể làm hỏng tác vụ đang chạy.
+- MP4 được tải về ngay trong thư mục xuất đã chọn khi bắt đầu lô, mặc định là `Output_Files/03_Video_AI_Veo3_Muse_Dance/Muse_<mã lô>_<số thứ tự>.mp4`. Mở từ lịch sử Muse Pool hoặc Kho tệp. Mục **Thiếu thời lượng** là clip ngắn hơn yêu cầu do Gateway đánh dấu. Mỗi MP4 tối đa 512 MiB. Tool dự phòng 1 GiB ngoài dung lượng tải.
+- Nếu gặp lỗi kết nối kéo dài, thiếu dung lượng, lỗi khóa hoặc 5 lỗi liên tiếp, kiểm tra thông báo trước khi tiếp tục. **Thử lại video lỗi** chỉ xử lý mục lỗi. NovaCut dùng lại mã tác vụ hoặc đường dẫn cũ khi tải lỗi. Nếu Muse báo tác vụ bị hủy hoặc thất bại, việc thử lại có thể tốn thêm hạn mức. Gateway chỉ giữ 500 tác vụ đã kết thúc gần nhất và có thể dọn tệp cũ.
+- Hàng đợi, prompt và mã tác vụ nằm trong `workspace/muse_pool/queue.sqlite3` trên máy. Giữ lại thư mục này để tiếp tục lô. Khóa API và thông tin đăng nhập Muse không được lưu trong hàng đợi.
+- Kiểm thử ngoại tuyến bằng `.venv/bin/python -m unittest discover -s tests -v`. Bộ kiểm thử dùng Gateway giả lập, bao gồm lô 1.000 video với 100 mã tài khoản.
+
 ### 7. 📡 Tiếp Sóng Livestream Đa Nick • Live 24/7 • Đăng Kênh & Liên Kết Telegram 2 Chiều
 - **Tiếp Sóng Livestream Trực Tiếp (`Live-to-Live Relay` • `yt-dlp` + `Streamlink`)**: Dán link đang phát trên **Facebook Live, TikTok Live, YouTube Live, Bilibili, Twitch, Kick, `.m3u8`...** (hỗ trợ Cookie trình duyệt mở khoá phòng riêng tư) → đẩy thời gian thực sang **1 hoặc nhiều Nick YouTube / Facebook / TikTok / Kênh Telegram (`RTMPS`) của bạn cùng lúc**.
 - Xử lý trực tiếp trên sóng: **Che mờ Logo/ID kênh gốc**, **Lật gương chống trùng**, **Đổi khung ngang `16:9` sang dọc `9:16` phủ nền mờ**, **Đè Logo & chữ của nick mình**, **Xem khung hình Live trực tuyến** và **Ghi lưu bản `.MP4` song song**.
 - Hỗ trợ **Phát lặp danh sách video 24/7** tự nối lại khi rớt mạng + **Đăng video tự động / hẹn giờ đăng (YouTube • TikTok • Facebook • Telegram)**.
 - **✈️ Liên Kết Telegram 2 Chiều (`telegram_hub.py`)**:
   - **Đăng & Hẹn Giờ Lên Kênh / Nhóm Telegram**: Đính nút bấm CTA, hỗ trợ **🔍 Tự dò Chat ID** và **tự động nén mượt `< 48MB`** cho các video gốc nặng quá giới hạn `50MB` của Bot API; nút **✈️ Telegram** gửi 1 chạm ngay trên mọi tệp trong Kho.
-  - **🤖 Điều Khiển Từ Điện Thoại Qua Bot Telegram**: Nhắn bất kỳ Link Video (YT/TikTok/FB/Bilibili) vào Bot trên điện thoại → Máy Mac ở nhà tự tải chuẩn `H.264` không logo & gửi trả file `.MP4` ngay trong Telegram; hỗ trợ lệnh `/tts` thu âm giọng AI và `/kho` + `/gui_1` lấy tệp từ xa.
+  - **Điều khiển từ điện thoại**. Nhập ID cá nhân dạng số của từng người được phép dùng bot, ngăn cách bằng dấu phẩy. Bạn có thể lấy ID từ cuộc trò chuyện riêng với bot qua chức năng dò Chat ID. Nếu chưa có ID hợp lệ, bot sẽ ngừng nhận lệnh. Chat ID nhận bài đăng là cài đặt riêng.
+  - Nhắn `/kho` trước, sau đó dùng `/gui_1` để lấy tệp đầu tiên trong danh sách vừa xem. Nếu tệp thay đổi, hãy gọi lại `/kho`. Lệnh `/tts` tạo giọng đọc từ văn bản.
+- Khi hẹn giờ, hãy chọn thời điểm trong tương lai. Xóa lịch sử đăng vẫn giữ các bài đang tải lên hoặc đã có lịch. Nếu máy tắt giữa lúc đăng, kiểm tra kênh đích trước khi gửi lại để tránh đăng trùng.
 
-### 8. 📂 Kho Tệp Máy Mac (`Output_Files`) & Chọn Tệp Nặng `10GB+` Trong `0 Giây`
-- Tích hợp hộp thoại chọn tệp gốc macOS `0 giây` (không tốn RAM hay ổ cứng nhân bản tệp chục GB), **ô tìm kiếm nhanh**, **đổi tên / xoá tệp trực tiếp**, **1 chạm dọn rác bộ nhớ nháp (`Workspace Cache`)** và mở trực tiếp ngoài Finder.
+### 8. Kho tệp và chọn video lớn
+- Chọn video trực tiếp từ ổ đĩa, tìm kiếm, đổi tên và mở thư mục chứa tệp bằng trình quản lý tệp của hệ điều hành. Dọn tệp nháp sau khi hoàn thành công việc.
+- Kho hiển thị 24 mục mỗi trang. Tìm kiếm áp dụng cho toàn bộ danh sách. Tệp xuất trùng tên được thêm hậu tố như `_2`, `_3` để giữ lại các bản trước.
+- Xóa lịch sử dịch hoặc TTS vẫn giữ tệp đã xuất trong kho. Xóa tệp trong Kho hoặc xác nhận xóa video ở phòng Tải sẽ xóa bản tương ứng trên đĩa.
+- Dùng nút đồng bộ để đưa các video đã xuất trước đây vào thư mục thành phẩm. Mở kho sẽ không tự tạo lại các bản sao đã dọn.
 
 ### 9. 🐉 Phim Ngắn Trung Quốc Bilibili / Douyin / YouTube A→Z (`DramaHub Pro` — `dramahub_studio.py`)
 - **Săn phim ngắn `短剧` đang hot**: 12 chủ đề (Hôn nhân phản đòn, Tổng tài hào môn, Trọng sinh báo thù, Mẹ chồng nàng dâu, Bé con tìm bố, Cổ trang, Tu tiên Long Vương, Thần y, Tận thế...), gõ tiếng Việt tự đổi sang từ khoá tiếng Trung, lọc trailer/vlog rác, chấm điểm cuốn view `⭐/10`, tiêu đề tiếng Việt 2 vế, xem đủ danh sách tập, đăng nhập **QR Bilibili** & đồng bộ Cookie Douyin.
-- **Xưởng làm phim tự động 6 bước**: Tải → Nghe thoại (Groq `whisper-large-v3-turbo` miễn phí hoặc GPU Apple Metal) + căn mốc mở miệng → Dịch & **phân vai Nam/Nữ/Trẻ em theo tần số giọng `F0`** + soát xưng hô đúng vai → Lồng tiếng đa giọng CapCut giữ nhạc nền stereo → Tự dò & làm mờ sub Trung + che logo góc, thanh tên phim, chữ chạy 1 dòng, dựng `9:16` VideoToolbox → Poster 3D + **cắt tập tại khoảng lặng `< 4p50s`**, nhãn `TẬP k/N`, **3 giây cao trào mở đầu**.
+- **Xưởng làm phim tự động 6 bước**: Tải → Nghe thoại (Groq `whisper-large-v3-turbo` miễn phí hoặc nhận dạng trên máy) + căn mốc mở miệng → Dịch & **phân vai Nam/Nữ/Trẻ em theo tần số giọng `F0`** + soát xưng hô đúng vai → Lồng tiếng đa giọng CapCut giữ nhạc nền stereo → Tự dò & làm mờ sub Trung + che logo góc, thanh tên phim, chữ chạy 1 dòng, dựng `9:16` VideoToolbox → Poster 3D + **cắt tập tại khoảng lặng `< 4p50s`**, nhãn `TẬP k/N`, **3 giây cao trào mở đầu**.
 - **Poster 3D Vương Miện**: 4 phong cách (Cổ trang, Báo thù, Hào môn, Gia đình), khổ `9:16` và `16:9` gom giữa 30% an toàn cho Facebook Reels.
-- **Đăng loạt cả bộ `N` tập**: rải tập cách nhau `>= 10 phút`, giới hạn `<= 25 bài/24h`, caption Reels `< 400` ký tự, khai báo nhãn AI của Meta, lịch giờ vàng `12:00 • 19:00 • 21:00` tự bù lịch khi máy Mac bật lại.
+- **Đăng loạt cả bộ `N` tập**: rải tập cách nhau `>= 10 phút`, giới hạn `<= 25 bài/24h`, caption Reels `< 400` ký tự, khai báo nhãn AI của Meta, lịch giờ vàng `12:00 • 19:00 • 21:00` tự bù lịch khi máy bật lại.
 - **9 giọng CapCut Review / Phim Ngắn tiếng Việt mới** dùng chung cho mọi phòng lồng tiếng & TTS.
 
 ---
 
-## 🚀 Cài Đặt & Chạy Nhanh
+## Khắc phục sự cố và kiểm thử
 
-```bash
-git clone https://github.com/lenguyentruongson99/novacut-ai-studio.git
-cd novacut-ai-studio
-chmod +x run.sh Mo_NovaCut_AI_Studio.command
-./run.sh
-```
+- Nếu tải gián đoạn, mở lại tệp khởi động. Nếu thiếu thư viện, chạy lệnh cài lại trong bảng. Cài lại có thể cần tải lại các gói Python. Bộ cài giữ lại môi trường Python cũ không tương thích trong `.runtime`.
+- Nếu thiếu FFmpeg, kiểm tra kết nối đến GitHub hoặc đặt cả `ffmpeg` và `ffprobe` trong `.runtime/ffmpeg/bin` (trên Windows dùng hai tệp `.exe`).
+- Mặc định NovaCut thử cổng 8765 đến 8774 và mở lại đúng bản đang chạy. Để cố định cổng, sao chép `.env.example` thành `.env` và bỏ dấu `#` trước `PORT=8765`. Nếu đặt cổng cố định đã bị chiếm, chọn cổng khác.
+- Các khóa AI trong `.env` được dùng khi chưa nhập khóa trong giao diện và vẫn dùng địa chỉ mặc định của nhà cung cấp. Không đưa khóa cá nhân lên GitHub.
 
-*(Trên macOS, bạn cũng có thể nhấp đúp chuột thẳng vào tệp `Mo_NovaCut_AI_Studio.command` trong Finder để mở ứng dụng ngay lập tức!)*
+| Thao tác trong thư mục NovaCut | Windows PowerShell | macOS / Linux |
+|---|---|---|
+| Cài và kiểm tra, không mở giao diện | `.\Mo_NovaCut_AI_Studio.bat --setup-only` | `bash run.sh --setup-only` |
+| Cài lại thư viện | `.\Mo_NovaCut_AI_Studio.bat --repair` | `bash run.sh --repair` |
+| Kiểm thử ngoại tuyến sau khi cài | `.\.venv\Scripts\python.exe -m unittest discover -s tests -v` | `.venv/bin/python -m unittest discover -s tests -v` |
 
-Sau khi chạy `./run.sh`, trình duyệt sẽ tự động mở tại: **http://127.0.0.1:8765**
+GitHub Actions được cấu hình để kiểm tra cài đặt, mở máy chủ hai lần và chạy kiểm thử trên Windows, macOS và Ubuntu. Xem kết quả của từng lần chạy trong mục **Actions**.
 
----
+Các bài kiểm thử dùng video ngắn tạo trong thư mục tạm. Gateway, tài khoản, dịch vụ giọng đọc, đăng bài và đích phát trực tiếp được mô phỏng. Lần chạy 1.000 video kiểm tra hàng đợi và trạng thái, không tiêu tốn lượt tạo video trên Muse.
 
 ## 📂 Cấu Trúc Thư Mục Chính
 
@@ -110,14 +216,14 @@ novacut-ai-studio/
 │   ├── main.py                # FastAPI Server & 108 REST API Endpoints
 │   ├── yt_reup_studio.py      # Động cơ né Content-ID YouTube (Nhạc AI độc bản, Đổi góc 3.8s, Lời bình Fair-Use, Chấm điểm 0-100 & Rút gọn phim)
 │   ├── ai_hub.py              # Trung tâm kết nối Google Gemini, OpenAI ChatGPT, DeepSeek & Trợ lý kịch bản
-│   ├── capcut_bridge.py       # Cầu nối 2 chiều chuẩn gốc CapCut Desktop v9.9 (Hiện ngay trên màn hình chính CapCut)
+│   ├── capcut_bridge.py       # Xuất dự án CapCut và đọc bản nháp cục bộ
 │   ├── hardsub_ocr.py         # Quét chữ phụ đề in sẵn trên màn hình bằng Apple Vision Neural Engine & khử lặp câu
 │   ├── telegram_hub.py        # Liên kết Telegram 2 chiều (Đăng kênh, Nén <48MB, Điều khiển từ điện thoại)
 │   ├── video_splicer.py       # Bàn cắt ghép đa đoạn, khoét đoạn giữa, chuyển cảnh xfade & chia nhỏ tập
 │   ├── creator_extras.py      # Ghép đôi màn hình Split-Screen/PiP, Thumbnail Viral, GIF, Tua ngược & Nén nhẹ
 │   ├── oss_powertools.py      # 6 động cơ GitHub Open-Source (Auto-Editor, PySceneDetect, OpenCV, Pedalboard, NoiseReduce, Rembg ONNX)
 │   ├── downloader.py          # Bộ tải 4K đa nền tảng & chuẩn hoá H.264 (avc1)
-│   ├── transcriber.py         # Faster-Whisper Large-v3 Turbo 3-Pass 0 bỏ sót câu & lọc giọng sạch
+│   ├── transcriber.py         # Faster-Whisper Large-v3 Turbo nhận dạng và lọc giọng
 │   ├── translator.py          # Dịch ngữ cảnh đa câu 27 -> 26 ngôn ngữ & chống rò chữ ngoại ngữ
 │   ├── dubber.py              # Lồng tiếng cảm xúc phân vai Nam/Nữ bám chuẩn 100% theo Sub
 │   ├── video_narrator.py      # Gửi nội dung -> AI đọc trong video + căn khớp Sub

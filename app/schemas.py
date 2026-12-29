@@ -144,7 +144,7 @@ class JobOptions(BaseModel):
 
     # Translation options
     translation_engine: TranslationEngine = "auto"
-    api_key: Optional[str] = None
+    api_key: Optional[str] = Field(default=None, exclude=True, repr=False)
     api_model: Optional[str] = None
     api_base_url: Optional[str] = None
     translation_style: str = "Tự nhiên, truyền cảm, đúng ngữ cảnh người nói để lồng tiếng và làm phụ đề"

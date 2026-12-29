@@ -1,0 +1,109 @@
+#c-plan #ghOpen {
+  display: inline-flex; align-items: center; gap: 7px;
+  padding: 8px 12px; color: #c5eaff; font-size: 13px;
+}
+#ghDialog {
+  --ink: #eff6ff;
+  --muted: #b3c4da;
+  --accent: #7dd3fc;
+  --line: #304461;
+  --base: #0e182b;
+  color-scheme: dark;
+  margin: auto; padding: 0; width: min(910px, 96vw);
+  max-height: 92vh; max-height: 92dvh; overflow: hidden;
+  color: var(--ink); background: #141f34; border: 1px solid #374d6b; border-radius: 17px;
+  font-size: 14px; line-height: 1.5; overflow-wrap: anywhere;
+  box-shadow: 0 28px 95px #0008;
+}
+#ghDialog[open] { display: flex; flex-direction: column; }
+#ghDialog::backdrop { background: rgb(4 10 21 / 76%); }
+body:has(#ghDialog[open]) { overflow: hidden; }
+#ghDialog [hidden], #ghDialog legend, #ghDialog #ghChoose { display: none !important; }
+#ghDialog :is(h2, h3, h4, p, fieldset, form) { margin: 0; min-width: 0; }
+#ghDialog h2 { font-size: 20px; letter-spacing: -.5px; }
+#ghDialog h3 { font-size: 22px; font-weight: 660; letter-spacing: -.5px; }
+#ghDialog :is(p,span) { font-size: 13px; color: var(--muted); }
+#ghDialog :is(button, input, textarea, select) {
+  font: inherit; color: inherit; box-shadow: none; background: var(--base);
+  border: 1px solid var(--line); border-radius: 9px; min-width: 0;
+  font-size: 14px; padding: 9px 12px; max-width: 100%; min-height: 38px;
+}
+#ghDialog :is(input,textarea,select) { display: block; width: 100%; color: var(--ink); }
+#ghDialog textarea { resize: vertical; max-height: 32vh; }
+#ghDialog input[type=file] { font-size: 13px; padding: 8px; }
+#ghDialog input[type=range] { padding: 0; height: 16px; min-height: 16px; accent-color: var(--accent); }
+#ghDialog :is(button, select, summary) { cursor: pointer; }
+#ghDialog :is(button, input, textarea, select):disabled { opacity: .5; cursor: not-allowed; }
+#ghDialog :is(a,button,input,select,summary,textarea):focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+#ghDialog :is(button, select):not(:disabled):hover { border-color: #7790b0; }
+#ghDialog button.gh-primary { background: var(--accent); color: #062138; border-color: var(--accent); font-weight: 650; }
+#ghDialog button.gh-primary:not(:disabled):hover { background: #abe2ff; border-color: #abe2ff; }
+#ghDialog a { color: var(--accent); text-decoration: none; font-weight: 550; }
+#ghDialog a:hover { text-decoration: underline; text-underline-offset: 4px; }
+#ghDialog header, #ghDialog .gh-line { display: flex; align-items: center; gap: 10px; }
+#ghDialog header { padding: 16px 22px; border-bottom: 1px solid var(--line); }
+#ghDialog header > div, #ghDialog h3 { min-width: 0; flex: 1; }
+#ghDialog #ghRefresh { font-size: 13px; }
+#ghDialog #ghClose { border-color: transparent; font-size: 25px; line-height: 1; padding: 4px; width: 38px; background: transparent; }
+#ghDialog #ghClose:hover { background: #21314a; }
+#ghDialog .gh-body {
+  display: grid; grid-template-columns: 250px minmax(0,1fr);
+  min-height: 0; height: min(610px, 70vh); overflow: hidden;
+}
+#ghDialog :is(nav,#ghPanel) { overflow-y: auto; overscroll-behavior: contain; scrollbar-color: #475e7b transparent; }
+#ghDialog nav { background: var(--base); padding: 15px 12px; border-right: 1px solid var(--line); }
+#ghDialog nav h4 { font-size: 12px; font-weight: 550; color: #9bb1cf; padding: 0 10px 5px; }
+#ghDialog nav button + h4 { margin-top: 15px; }
+#ghDialog nav button {
+  display: flex; align-items: center; justify-content: space-between; gap: 8px;
+  font-size: 14px; line-height: 1.3; border-color: transparent; text-align: left;
+  width: 100%; min-height: 36px; padding: 8px 10px;
+}
+#ghDialog nav button::after {
+  content: ""; width: 7px; height: 7px; flex: none; border-radius: 50%; border: 1px solid #8499b6;
+}
+#ghDialog nav button[data-ready=true]::after { background: #5ad9b0; border-color: #5ad9b0; }
+#ghDialog nav button[aria-current=true] { color: #c0ebff; background: #193652; border-color: #326080; font-weight: 600; }
+#ghDialog #ghPanel { padding: 24px 26px 28px; }
+#ghDialog #ghDescription { margin-top: 6px; font-size: 14px; }
+#ghDialog #ghState { margin-top: 12px; color: #ffd596; }
+#ghDialog #ghState[data-ready=true] { color: #85e9c8; }
+#ghDialog .gh-line { flex-wrap: wrap; }
+#ghDialog .gh-line label { flex: 1 1 136px; min-width: 0; }
+#ghDialog fieldset { border: 0; padding: 0; margin-top: 20px; }
+#ghDialog :is(form,#ghJump,#ghPaint,#ghBrushTools) { display: grid; grid-template-columns: minmax(0,1fr); gap: 14px; }
+#ghDialog :is(form,#ghJump) > button { justify-self: start; }
+#ghDialog label { display: grid; gap: 6px; align-content: start; color: #d7e5f7; font-weight: 550; }
+#ghDialog :is(input,textarea,select) { font-weight: 430; }
+#ghDialog #ghExternal { display: inline-block; margin-top: 16px; }
+#ghDialog details { margin-top: 22px; border-top: 1px solid var(--line); padding-top: 16px; }
+#ghDialog details > :not(summary) { margin-top: 12px; }
+#ghDialog summary { color: #d9ebff; font-weight: 550; }
+#ghDialog #ghGuide { white-space: pre-line; }
+#ghDialog #ghAll { padding: 5px 0; font-size: 13px; color: var(--accent); background: transparent; border: 0; }
+#ghDialog #ghAll:hover { text-decoration: underline; }
+#ghDialog canvas {
+  cursor: crosshair; touch-action: none; width: auto; height: auto; max-width: 100%; max-height: 39vh;
+  justify-self: center; background-size: 100% 100%; outline: 1px solid var(--line);
+}
+#ghDialog footer { padding: 14px 22px; background: #111b2e; border-top: 1px solid var(--line); overflow: auto; max-height: 28vh; flex-shrink: 0; }
+#ghDialog footer p:empty { display: none; }
+#ghDialog #ghError { color: #ffbbba; }
+#ghDialog #ghNotice { color: #c8eaff; }
+#ghDialog progress { display: block; margin: 8px 0 2px; width: 100%; height: 9px; accent-color: var(--accent); }
+#ghDialog #ghPreview { max-width: 135px; max-height: 92px; border-radius: 8px; }
+#ghDialog #ghPath { flex: 1 1 168px; font-size: 12px; word-break: break-word; }
+#ghDialog #ghResult { margin-top: 8px; gap: 15px; }
+@media (max-width: 670px) {
+  #ghDialog { width: calc(100vw - 20px); max-height: 95dvh; }
+  #ghDialog .gh-body { grid-template-columns: minmax(0,1fr); grid-template-rows: auto minmax(0,1fr); }
+  #ghDialog header, #ghDialog footer { padding: 12px 14px; }
+  #ghDialog #ghPanel { padding: 16px; }
+  #ghDialog header { gap: 6px; }
+  #ghDialog h2 { font-size: 17px; }
+  #ghDialog h3 { font-size: 19px; }
+  #ghDialog #ghRefresh { padding: 6px 9px; }
+  #ghDialog #ghProjects { display: none; }
+  #ghDialog #ghChoose { display: block !important; margin: 14px 16px 0; width: calc(100% - 32px); }
+  #ghDialog input, #ghDialog select, #ghDialog textarea { font-size: 16px; }
+}

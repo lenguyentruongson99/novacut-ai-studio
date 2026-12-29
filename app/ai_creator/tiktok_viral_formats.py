@@ -25,6 +25,7 @@ import cv2
 import numpy as np
 from PIL import Image, ImageDraw, ImageFont
 
+from ..frame_designer import load_system_font
 from .config import ensure_ffmpeg
 from .limb_kinematics import get_cached_human_rig, render_articulated_human_frame, stream_frames_parallel
 from .video_engines import _fit_cover, ffmpeg_has_videotoolbox
@@ -40,27 +41,7 @@ def _clean_pil_text(txt: str) -> str:
 
 
 def _load_vn_font(size: int, bold: bool = True) -> ImageFont.FreeTypeFont | ImageFont.ImageFont:
-    candidates = (
-        [
-            "/System/Library/Fonts/Supplemental/Arial Bold.ttf",
-            "/System/Library/Fonts/Supplemental/Arial Unicode.ttf",
-            "/Library/Fonts/Arial Unicode.ttf",
-            "/System/Library/Fonts/HelveticaNeue.ttc",
-        ]
-        if bold
-        else [
-            "/System/Library/Fonts/Supplemental/Arial.ttf",
-            "/System/Library/Fonts/Supplemental/Arial Unicode.ttf",
-            "/Library/Fonts/Arial Unicode.ttf",
-        ]
-    )
-    for fp in candidates:
-        if Path(fp).exists():
-            try:
-                return ImageFont.truetype(fp, max(16, int(size)))
-            except Exception:
-                continue
-    return ImageFont.load_default()
+    return load_system_font(max(16, int(size)), bold=bold)
 
 
 def _draw_four_point_sparkle(dr: ImageDraw.ImageDraw, cx: int, cy: int, r_outer: int, fill=(255, 255, 255, 248)) -> None:
@@ -337,9 +318,9 @@ def render_beat_drop_transformation_video(
 
     stream_frames_parallel(total_frames, _make_bd_frame, proc.stdin, workers=4)
 
-    proc.stdin.close()
-    err = proc.stderr.read().decode("utf-8", errors="replace") if proc.stderr else ""
-    if proc.wait() != 0:
+    _, stderr = proc.communicate()
+    err = stderr.decode("utf-8", errors="replace")
+    if proc.returncode != 0:
         raise RuntimeError(f"Lỗi xuất video biến hình Beat-Drop: {err[-240:]}")
 
     a_filter = (
@@ -456,9 +437,9 @@ def render_split_50_50_compare_video(
 
     stream_frames_parallel(total_frames, _make_split_frame, proc.stdin, workers=4)
 
-    proc.stdin.close()
-    err = proc.stderr.read().decode("utf-8", errors="replace") if proc.stderr else ""
-    if proc.wait() != 0:
+    _, stderr = proc.communicate()
+    err = stderr.decode("utf-8", errors="replace")
+    if proc.returncode != 0:
         raise RuntimeError(f"Lỗi xuất video so kè 50/50: {err[-240:]}")
 
     a_filter = (

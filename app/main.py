@@ -1,10 +1,13 @@
 from __future__ import annotations
 
 import asyncio
-import json
+from collections import deque
+import mimetypes
+import os
 from pathlib import Path
 import re
 import shutil
+import sys
 import time
 from typing import Literal, Optional
 import urllib.parse
@@ -13,7 +16,7 @@ import uuid
 from fastapi import FastAPI, File, Form, HTTPException, Request, UploadFile
 from fastapi.responses import FileResponse, Response
 from fastapi.staticfiles import StaticFiles
-from pydantic import BaseModel
+from pydantic import BaseModel, ValidationError
 
 from .ai_creator.config import (
     BUILTIN_BEATS,
@@ -34,6 +37,9 @@ from .ai_creator.hypercut_engine import (
     generate_thousand_scene_plan,
 )
 from .ai_creator.motion_engine import motion_capabilities
+from .ai_creator.film_api import router as film_router
+from .ai_creator.github_api import router as github_router
+from .ai_creator.muse_api import router as muse_router
 from .ai_creator.prompt_director import _translate_to_en, build_storyboard_prompts
 from .ai_creator.schemas import (
     CookingVlogRequest,
@@ -70,6 +76,7 @@ from .config import (
     ensure_ffmpeg,
 )
 from .continuity_memory import BatchContinuityRequest, continuity_manager
+from .desktop import open_browser
 from .download_manager import download_manager
 from .downloader import probe_video_url
 from .livestream_engine import (
@@ -110,6 +117,7 @@ from .creator_extras import (
 )
 from .storage_manager import (
     MEDIA_EXT_TYPES,
+    SUBFOLDER_MAP,
     choose_folder_via_finder,
     clean_workspace_temp_cache,
     clear_vault_category,
@@ -136,6 +144,7 @@ from .ai_hub import (
     run_ai_creator_assistant,
     save_ai_connections,
     test_ai_provider_connection,
+    with_project_keys,
 )
 from .capcut_bridge import (
     CapCutExportRequest,
@@ -217,6 +226,9 @@ app = FastAPI(
     title="NovaCut AI Studio — Tải 4K • Dịch Lồng Tiếng • Phim Ngắn DramaHub A→Z • Phim AI 60fps • Live Đa Luồng FB/TikTok/YT",
     version="11.0.0",
 )
+app.include_router(muse_router)
+app.include_router(film_router)
+app.include_router(github_router)
 
 
 @app.middleware("http")
@@ -276,6 +288,11 @@ async def _on_startup() -> None:
     job_manager.schedule_resumable_jobs()
 
 
+@app.get("/api/instance")
+async def api_instance() -> dict:
+    return {"app": "novacut", "instance": os.environ.get("NOVACUT_INSTANCE", "")}
+
+
 @app.get("/api/config")
 async def get_config() -> dict:
     return {
@@ -303,7 +320,7 @@ async def get_config() -> dict:
 
 
 # ==============================================================================
-# 1. LOCAL FILE STORAGE, MEDIA VAULT & MAC FINDER INTEGRATION
+# 1. LOCAL FILE STORAGE, MEDIA VAULT & DESKTOP INTEGRATION
 # ==============================================================================
 class SetFolderRequest(BaseModel):
     path: str
@@ -313,11 +330,16 @@ class RevealRequest(BaseModel):
     path: Optional[str] = None
 
 
+async def _desktop_call(function, *args):
+    try:
+        return await asyncio.to_thread(function, *args)
+    except (ValueError, RuntimeError, OSError) as exc:
+        raise HTTPException(400, str(exc)) from exc
+
+
 @app.get("/api/storage/info")
 async def api_storage_info(category: Optional[str] = None, media_type: Optional[str] = None):
     fin_dir = get_finished_folder()
-    if not any(p.is_file() and not p.name.startswith(".") for p in fin_dir.iterdir()):
-        await asyncio.to_thread(sync_existing_finished_videos)
     return {
         "output_root": str(get_output_root()),
         "finished_root": str(fin_dir),
@@ -358,7 +380,7 @@ async def api_sync_finished():
 @app.post("/api/storage/reveal-finished")
 async def api_reveal_finished_folder():
     fin_dir = get_finished_folder()
-    await asyncio.to_thread(reveal_in_finder, str(fin_dir))
+    await _desktop_call(reveal_in_finder, str(fin_dir))
     return {"opened": str(fin_dir)}
 
 
@@ -366,19 +388,19 @@ async def api_reveal_finished_folder():
 async def api_set_folder(req: SetFolderRequest):
     if not req.path.strip():
         raise HTTPException(status_code=400, detail="Đường dẫn thư mục không được để trống.")
-    p = await asyncio.to_thread(set_output_root, req.path)
+    p = await _desktop_call(set_output_root, req.path)
     return {"output_root": str(p)}
 
 
 @app.post("/api/storage/choose-folder")
 async def api_choose_folder():
-    chosen = await asyncio.to_thread(choose_folder_via_finder)
+    chosen = await _desktop_call(choose_folder_via_finder)
     return {"output_root": str(chosen or get_output_root()), "changed": chosen is not None}
 
 
 @app.post("/api/storage/reveal")
 async def api_reveal_in_finder(req: RevealRequest):
-    opened = await asyncio.to_thread(reveal_in_finder, req.path)
+    opened = await _desktop_call(reveal_in_finder, req.path)
     return {"opened": opened}
 
 
@@ -393,28 +415,57 @@ async def api_save_to_mac_downloads(req: RevealRequest):
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
 
+def _form_options(model: type[BaseModel], raw: str):
+    """Return a useful client error without echoing the form or embedded API keys."""
+    try:
+        return model.model_validate_json(raw)
+    except ValidationError as exc:
+        err = exc.errors(include_input=False, include_url=False)[0]
+        location = ".".join(map(str, err["loc"])) or "JSON"
+        raise HTTPException(422, f"Thông số không hợp lệ tại {location}. Hãy kiểm tra lại.") from None
+
+
 async def _stream_upload_to_disk(uf: UploadFile, dest: Path) -> Path:
-    """Stream multi-GB UploadFile to disk in 16MB chunks without buffering in RAM."""
-    dest.parent.mkdir(parents=True, exist_ok=True)
-    with dest.open("wb") as f_out:
-        while True:
-            chunk = await uf.read(16 * 1024 * 1024)
-            if not chunk:
-                break
-            f_out.write(chunk)
+    """Copy large spooled uploads off the event loop, publishing only complete files."""
+    def copy():
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        part = dest.with_name(f".{uuid.uuid4().hex}.part")
+        try:
+            with part.open("wb") as out:
+                shutil.copyfileobj(uf.file, out, length=4 * 1024 * 1024)
+                if out.tell() == 0:
+                    raise HTTPException(400, "Tệp tải lên trống.")
+            part.replace(dest)
+        finally:
+            part.unlink(missing_ok=True)
+    try:
+        await asyncio.to_thread(copy)
+    except OSError as exc:
+        raise HTTPException(507, "Không lưu được tệp tải lên. Kiểm tra quyền ghi và dung lượng.") from exc
     return dest
+
+
+def _media_type(path: Path) -> str:
+    if path.suffix.lower() == ".srt":
+        return "text/plain; charset=utf-8"
+    return mimetypes.guess_type(path.name)[0] or "application/octet-stream"
 
 
 class PickLocalRequest(BaseModel):
     kind: str = "video"
 
 
+# Permit previews from a second drive without granting access to the whole drive.
+_picked_files: deque[Path] = deque(maxlen=128)
+
+
 @app.post("/api/storage/pick-local-file")
 async def api_pick_local_file(req: PickLocalRequest = PickLocalRequest()):
-    """Zero-copy native Finder file picker for 10GB–50GB+ local files (0 seconds, 0 GB copied!)."""
-    picked = await asyncio.to_thread(pick_local_file_via_finder, req.kind)
+    """Select media on this computer without uploading it through HTTP."""
+    picked = await _desktop_call(pick_local_file_via_finder, req.kind)
     if not picked:
         return {"picked": False}
+    _picked_files.append(Path(picked["abs_path"]))
     q_path = urllib.parse.quote(picked["abs_path"], safe="")
     picked["picked"] = True
     picked["stream_url"] = f"/api/storage/stream-abs?path={q_path}"
@@ -424,17 +475,13 @@ async def api_pick_local_file(req: PickLocalRequest = PickLocalRequest()):
 @app.get("/api/storage/stream-abs")
 async def api_stream_abs_file(path: str, download: bool = False):
     p = Path(path).expanduser().resolve()
-    home = Path.home().resolve()
-    if not str(p).startswith(str(home)) or not p.is_file():
-        raise HTTPException(status_code=404, detail="Không tìm thấy tệp trên máy.")
-    ext = p.suffix.lower()
-    mtype_kind = MEDIA_EXT_TYPES.get(ext, "video")
-    if mtype_kind == "audio":
-        mime = "audio/mpeg" if ext == ".mp3" else "audio/wav"
-    elif mtype_kind == "image" or ext in (".png", ".jpg", ".jpeg", ".webp", ".bmp", ".gif"):
-        mime = "image/gif" if ext == ".gif" else ("image/png" if ext == ".png" else "image/jpeg")
-    else:
-        mime = "video/mp4"
+    roots = [Path.home().resolve(), get_output_root().resolve(), BASE_DIR / "workspace"]
+    if sys.platform == "darwin":
+        roots.append(Path("/Volumes"))
+    authorized = p in _picked_files or any(p.is_relative_to(root) for root in roots)
+    if not authorized or not p.is_file() or p.suffix.lower() not in MEDIA_EXT_TYPES:
+        raise HTTPException(status_code=404, detail="Không tìm thấy tệp đa phương tiện trên máy.")
+    mime = _media_type(p)
     if download:
         return FileResponse(p, media_type=mime, filename=p.name)
     return FileResponse(p, media_type=mime)
@@ -458,6 +505,27 @@ async def api_storage_rename(req: RenameVaultRequest):
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
 
+def _check_idle(job) -> None:
+    if job and job.status in ("running", "queued", "uploading"):
+        raise HTTPException(409, "Tác vụ đang chạy. Hãy chờ hoàn tất trước khi thao tác.")
+
+
+def _active_saves(category: str | None = None) -> bool:
+    groups = {
+        "downloads": [download_manager.items],
+        "translated": [job_manager.jobs, narrator_manager.jobs, dramahub_manager.jobs],
+        "ai_created": [AI_JOBS],
+        "edited": [editor_manager.jobs, splicer_manager.jobs],
+        "tts": [tts_manager.jobs],
+    }
+    for name, collections in groups.items():
+        if category not in (None, "finished", "uploads", name):
+            continue
+        if any(j.status in ("queued", "running") for collection in collections for j in collection.values()):
+            return True
+    return False
+
+
 class ClearCategoryRequest(BaseModel):
     category: Optional[str] = None
 
@@ -477,15 +545,30 @@ async def api_storage_delete(req: RevealRequest):
 
 
 @app.post("/api/storage/clear-category")
-async def api_storage_clear_category(req: ClearCategoryRequest = ClearCategoryRequest()):
-    cnt = await asyncio.to_thread(clear_vault_category, req.category or None)
-    if not req.category or req.category == "downloads":
-        download_manager.clear_all(delete_saved_files=False)
+async def api_storage_clear_category(request: Request, req: ClearCategoryRequest):
+    if "category" not in req.model_fields_set or (req.category is not None and req.category not in SUBFOLDER_MAP):
+        raise HTTPException(400, "Hãy chọn một ngăn hợp lệ hoặc xác nhận xoá toàn bộ kho.")
+    runner = getattr(getattr(request.app.state, 'muse_queue', None), 'runner', None)
+    assembly = getattr(request.app.state, "muse_assembly", None)
+    auto_film = getattr(request.app.state, "auto_film", None)
+    joining = req.category in (None, "edited", "ai_created", "finished") and (
+        (assembly and assembly.running) or (auto_film and auto_film.running)
+    )
+    if joining or _active_saves(req.category) or (req.category in (None, "ai_created") and runner and not runner.done()):
+        raise HTTPException(409, "Đang có tác vụ lưu tệp vào kho. Hãy chờ hoàn tất trước khi dọn.")
+    try:
+        cnt = await asyncio.to_thread(clear_vault_category, req.category)
+    except OSError as exc:
+        raise HTTPException(400, "Không thể dọn hết tệp. Hãy kiểm tra quyền ghi của thư mục.") from exc
+    if req.category in (None, "downloads"):
+        await asyncio.to_thread(download_manager.clear_all, False)
     return {"deleted_count": cnt}
 
 
 @app.post("/api/storage/clean-cache")
 async def api_storage_clean_cache():
+    if _active_saves() or editor_manager.cancel_events or splicer_manager._cancel_flags:
+        raise HTTPException(409, "Chờ các tác vụ đang xử lý hoàn tất trước khi dọn bộ nhớ nháp.")
     return await asyncio.to_thread(clean_workspace_temp_cache)
 
 
@@ -495,12 +578,16 @@ async def api_upload_to_vault(files: list[UploadFile] = File(...)):
     tmp_dir = BASE_DIR / "workspace" / "_tmp_vault"
     tmp_dir.mkdir(parents=True, exist_ok=True)
 
+    if any(Path(uf.filename or "").suffix.lower() not in MEDIA_EXT_TYPES for uf in files):
+        raise HTTPException(400, "Hãy chọn tệp video, ảnh, âm thanh hoặc phụ đề được hỗ trợ.")
     for uf in files:
         fname = uf.filename or "uploaded_file.mp4"
-        tmp_p = tmp_dir / f"{uuid.uuid4().hex[:6]}_{fname}"
-        await _stream_upload_to_disk(uf, tmp_p)
-        dest = await asyncio.to_thread(save_to_output_folder, tmp_p, "uploads", Path(fname).stem)
-        tmp_p.unlink(missing_ok=True)
+        tmp_p = tmp_dir / f"{uuid.uuid4().hex}{Path(fname).suffix}"
+        try:
+            await _stream_upload_to_disk(uf, tmp_p)
+            dest = await asyncio.to_thread(save_to_output_folder, tmp_p, "uploads", Path(fname).stem)
+        finally:
+            tmp_p.unlink(missing_ok=True)
         saved_items.append({"name": dest.name, "abs_path": str(dest)})
 
     return {"uploaded": saved_items, "files": await asyncio.to_thread(list_vault_files)}
@@ -510,19 +597,9 @@ async def api_upload_to_vault(files: list[UploadFile] = File(...)):
 async def api_stream_vault_file(rel: str, download: bool = False):
     root = get_output_root().resolve()
     target = (root / rel).resolve()
-    if not str(target).startswith(str(root)) or not target.is_file():
+    if not target.is_relative_to(root) or not target.is_file() or target.suffix.lower() not in MEDIA_EXT_TYPES:
         raise HTTPException(status_code=404, detail="Không tìm thấy tệp trong kho lưu trữ.")
-
-    ext = target.suffix.lower()
-    mtype_kind = MEDIA_EXT_TYPES.get(ext, "video")
-    mime = "video/mp4"
-    if mtype_kind == "audio":
-        mime = "audio/mpeg" if ext == ".mp3" else "audio/wav"
-    elif mtype_kind == "image":
-        mime = "image/gif" if ext == ".gif" else ("image/png" if ext == ".png" else "image/jpeg")
-    elif mtype_kind == "subtitle":
-        mime = "text/plain; charset=utf-8"
-
+    mime = _media_type(target)
     if download:
         return FileResponse(target, media_type=mime, filename=target.name)
     return FileResponse(target, media_type=mime)
@@ -544,7 +621,9 @@ async def api_start_downloads(req: DirectDownloadRequest):
     clean = [u.strip() for u in req.urls if u and u.strip()]
     if not clean:
         raise HTTPException(status_code=400, detail="Vui lòng dán ít nhất 1 đường dẫn video.")
-    items = download_manager.enqueue_downloads(req)
+    if len(clean) > 20:
+        raise HTTPException(400, "Mỗi lượt tải tối đa 20 đường dẫn.")
+    items = download_manager.enqueue_downloads(req.model_copy(update={"urls": clean}))
     return {"count": len(items), "items": items}
 
 
@@ -556,11 +635,12 @@ async def api_list_downloads():
 @app.post("/api/downloader/clear")
 async def api_clear_downloads():
     cnt = await asyncio.to_thread(download_manager.clear_all, True)
-    return {"deleted_count": cnt}
+    return {"deleted_count": cnt, "skipped_count": len(download_manager.items)}
 
 
 @app.delete("/api/downloader/{dl_id}")
 async def api_delete_download_item(dl_id: str):
+    _check_idle(download_manager.get_item(dl_id))
     ok = await asyncio.to_thread(download_manager.delete_item, dl_id, True)
     if not ok:
         raise HTTPException(status_code=404, detail="Mục tải này đã được xoá trước đó.")
@@ -604,7 +684,11 @@ async def api_translate_downloaded_item(dl_id: str, options: JobOptions = JobOpt
 
     job = job_manager.create_job(options=options, title=it.title, source_url=it.url)
     copied_path = (JOBS_DIR / job.job_id) / f"from_dl{src_file.suffix}"
-    await asyncio.to_thread(fast_copy_file, src_file, copied_path)
+    try:
+        await asyncio.to_thread(fast_copy_file, src_file, copied_path)
+    except OSError as exc:
+        job_manager._update(job.job_id, status="failed", step="error", error=str(exc), message="Không sao chép được video.")
+        raise HTTPException(507, "Không sao chép được video vào thư mục làm việc.") from exc
     asyncio.create_task(job_manager.run_upload_job(job.job_id, copied_path, f"{it.title}.mp4"))
     return job
 
@@ -622,13 +706,14 @@ async def list_jobs(include_segments: bool = False) -> list:
 
 @app.post("/api/jobs/clear")
 async def api_clear_jobs():
-    cnt = await asyncio.to_thread(job_manager.clear_all_jobs, True)
-    return {"deleted_count": cnt}
+    cnt = await asyncio.to_thread(job_manager.clear_all_jobs, False)
+    return {"deleted_count": cnt, "skipped_count": len(job_manager.jobs)}
 
 
 @app.delete("/api/jobs/{job_id}")
 async def api_delete_job(job_id: str):
-    ok = await asyncio.to_thread(job_manager.delete_job, job_id, True)
+    _check_idle(job_manager.get_job(job_id))
+    ok = await asyncio.to_thread(job_manager.delete_job, job_id, False)
     if not ok:
         raise HTTPException(status_code=404, detail="Không tìm thấy mục dịch cần xoá.")
     return {"deleted": job_id}
@@ -639,6 +724,8 @@ async def api_retry_job(job_id: str):
     job = job_manager.get_job(job_id)
     if not job:
         raise HTTPException(status_code=404, detail="Không tìm thấy tiến trình này.")
+    _check_idle(job)
+    job_manager.mark_rerender_queued(job_id)
     asyncio.create_task(job_manager.resume_existing_job(job_id))
     return job
 
@@ -665,8 +752,10 @@ async def create_batch_url_jobs(req: BatchUrlJobRequest):
     clean_urls = [u.strip() for u in req.urls if u and u.strip()]
     if not clean_urls:
         raise HTTPException(status_code=400, detail="Vui lòng nhập ít nhất 1 đường dẫn video.")
+    if len(clean_urls) > 15:
+        raise HTTPException(400, "Mỗi lượt dịch tối đa 15 đường dẫn.")
     created_jobs = []
-    for idx, url in enumerate(clean_urls[:15], start=1):
+    for idx, url in enumerate(clean_urls, start=1):
         job = job_manager.create_job(
             options=req.options.model_copy(deep=True),
             title=f"[Hàng đợi #{idx}] {url[:42]}...",
@@ -683,24 +772,36 @@ async def create_upload_job(
     vault_path: str = Form(default=""),
     options_json: str = Form("{}"),
 ):
-    opts = JobOptions.model_validate(json.loads(options_json or "{}"))
+    opts = _form_options(JobOptions, options_json or "{}")
     if file and file.filename:
+        if file.size == 0:
+            raise HTTPException(400, "Tệp tải lên trống.")
         filename = file.filename
         suffix = Path(filename).suffix.lower() or ".mp4"
         job = job_manager.create_job(options=opts, title=Path(filename).stem)
         raw_upload_path = (JOBS_DIR / job.job_id) / f"uploaded_raw{suffix}"
-        await _stream_upload_to_disk(file, raw_upload_path)
-        await asyncio.to_thread(save_to_output_folder, raw_upload_path, "uploads", Path(filename).stem)
+        try:
+            await _stream_upload_to_disk(file, raw_upload_path)
+            await asyncio.to_thread(save_to_output_folder, raw_upload_path, "uploads", Path(filename).stem)
+        except (HTTPException, OSError) as exc:
+            job_manager._update(job.job_id, status="failed", step="error", error=str(exc), message="Không lưu được video.")
+            if isinstance(exc, HTTPException):
+                raise
+            raise HTTPException(507, "Không lưu được video vào kho.") from exc
         asyncio.create_task(job_manager.run_upload_job(job.job_id, raw_upload_path, filename))
         return job
 
     if vault_path.strip():
         vp = Path(vault_path.strip()).expanduser().resolve()
-        if not vp.exists():
+        if not vp.is_file():
             raise HTTPException(status_code=404, detail="Tệp đã chọn không tồn tại.")
         job = job_manager.create_job(options=opts, title=vp.stem)
         copied = (JOBS_DIR / job.job_id) / f"from_vault{vp.suffix}"
-        await asyncio.to_thread(fast_copy_file, vp, copied)
+        try:
+            await asyncio.to_thread(fast_copy_file, vp, copied)
+        except OSError as exc:
+            job_manager._update(job.job_id, status="failed", step="error", error=str(exc), message="Không sao chép được video.")
+            raise HTTPException(507, "Không sao chép được video vào thư mục làm việc.") from exc
         asyncio.create_task(job_manager.run_upload_job(job.job_id, copied, vp.name))
         return job
 
@@ -905,7 +1006,7 @@ async def api_tts_generate(
     request_json: str = Form(...),
     bgm_file: Optional[UploadFile] = File(default=None),
 ):
-    req = TTSGenerateRequest.model_validate_json(request_json)
+    req = _form_options(TTSGenerateRequest, request_json)
     bgm_path: Optional[Path] = None
     if bgm_file and bgm_file.filename:
         ext = Path(bgm_file.filename).suffix.lower() or ".mp3"
@@ -924,13 +1025,14 @@ async def api_tts_list():
 
 @app.post("/api/tts/clear")
 async def api_tts_clear():
-    cnt = await asyncio.to_thread(tts_manager.clear_all_jobs, True)
-    return {"deleted_count": cnt}
+    cnt = await asyncio.to_thread(tts_manager.clear_all_jobs, False)
+    return {"deleted_count": cnt, "skipped_count": len(tts_manager.jobs)}
 
 
 @app.delete("/api/tts/{tts_id}")
 async def api_tts_delete(tts_id: str):
-    ok = await asyncio.to_thread(tts_manager.delete_job, tts_id, True)
+    _check_idle(tts_manager.get_job(tts_id))
+    ok = await asyncio.to_thread(tts_manager.delete_job, tts_id, False)
     if not ok:
         raise HTTPException(status_code=404, detail="Không tìm thấy bản thu TTS cần xoá.")
     return {"deleted": tts_id}
@@ -1002,7 +1104,7 @@ async def api_run_video_editor(
     vault_bgm_path: str = Form(default=""),
     bg_file: Optional[UploadFile] = File(default=None),
 ):
-    opts = VideoEditOptions.model_validate_json(options_json)
+    opts = _form_options(VideoEditOptions, options_json)
     prep_dir = EDITS_DIR / f"prep_{uuid.uuid4().hex[:6]}"
     prep_dir.mkdir(parents=True, exist_ok=True)
 
@@ -1014,7 +1116,7 @@ async def api_run_video_editor(
         await asyncio.to_thread(save_to_output_folder, src_video, "uploads", Path(video_file.filename).stem)
     elif vault_video_path.strip():
         cand = Path(vault_video_path.strip()).expanduser().resolve()
-        if cand.exists():
+        if cand.is_file():
             src_video = cand
 
     if src_video is None or not src_video.exists():
@@ -1034,7 +1136,7 @@ async def api_run_video_editor(
         await _stream_upload_to_disk(bgm_file, bgm_path)
     elif vault_bgm_path.strip():
         cand_a = Path(vault_bgm_path.strip()).expanduser().resolve()
-        if cand_a.exists():
+        if cand_a.is_file():
             bgm_path = cand_a
 
     bg_image_path: Optional[Path] = None
@@ -1065,25 +1167,31 @@ class QuickToolRequest(BaseModel):
 @app.post("/api/editor/snapshot")
 async def api_editor_snapshot(req: QuickToolRequest):
     vp = Path(req.video_path).expanduser().resolve()
-    if not vp.exists():
-        raise HTTPException(status_code=404, detail="Hãy chọn 1 video từ Kho Tệp hoặc Máy Mac trước khi chụp khung hình.")
-    saved = await asyncio.to_thread(extract_snapshot_png, vp, req.timestamp_sec)
+    if not vp.is_file():
+        raise HTTPException(status_code=404, detail="Hãy chọn một video từ Kho Tệp hoặc máy tính trước khi chụp khung hình.")
+    try:
+        saved = await asyncio.to_thread(extract_snapshot_png, vp, req.timestamp_sec)
+    except (RuntimeError, ValueError, OSError) as exc:
+        raise HTTPException(400, str(exc)) from exc
     return {"saved_path": str(saved), "name": saved.name}
 
 
 @app.post("/api/editor/extract-mp3")
 async def api_editor_extract_mp3(req: QuickToolRequest):
     vp = Path(req.video_path).expanduser().resolve()
-    if not vp.exists():
-        raise HTTPException(status_code=404, detail="Hãy chọn 1 video từ Kho Tệp hoặc Máy Mac trước khi tách nhạc MP3.")
-    saved = await asyncio.to_thread(extract_video_mp3, vp)
+    if not vp.is_file():
+        raise HTTPException(status_code=404, detail="Hãy chọn một video từ Kho Tệp hoặc máy tính trước khi tách nhạc MP3.")
+    try:
+        saved = await asyncio.to_thread(extract_video_mp3, vp)
+    except (RuntimeError, ValueError, OSError) as exc:
+        raise HTTPException(400, str(exc)) from exc
     return {"saved_path": str(saved), "name": saved.name}
 
 
 @app.post("/api/editor/separate-vocals")
 async def api_editor_separate_vocals(req: QuickToolRequest):
     vp = Path(req.video_path).expanduser().resolve()
-    if not vp.exists():
+    if not vp.is_file():
         raise HTTPException(status_code=404, detail="Hãy chọn 1 video trước khi tách giọng nói gốc.")
     try:
         return await asyncio.to_thread(separate_media_vocals, vp, True, True)
@@ -1118,7 +1226,7 @@ async def api_editor_logo_remove_bg(req: LogoPathRequest):
 @app.post("/api/powertools/jumpcut-silence")
 async def api_powertools_jumpcut(req: QuickToolRequest):
     vp = Path(req.video_path).expanduser().resolve()
-    if not vp.exists():
+    if not vp.is_file():
         raise HTTPException(status_code=404, detail="Hãy chọn 1 video trước khi cắt khoảng lặng.")
     try:
         return await asyncio.to_thread(run_auto_editor_jumpcut, vp)
@@ -1129,7 +1237,7 @@ async def api_powertools_jumpcut(req: QuickToolRequest):
 @app.post("/api/powertools/split-scenes")
 async def api_powertools_split_scenes(req: QuickToolRequest):
     vp = Path(req.video_path).expanduser().resolve()
-    if not vp.exists():
+    if not vp.is_file():
         raise HTTPException(status_code=404, detail="Hãy chọn 1 video trước khi tự cắt tách cảnh.")
     try:
         return await asyncio.to_thread(run_pyscenedetect_highlights, vp, 5)
@@ -1140,7 +1248,7 @@ async def api_powertools_split_scenes(req: QuickToolRequest):
 @app.post("/api/powertools/smart-face-916")
 async def api_powertools_smart_face_916(req: QuickToolRequest):
     vp = Path(req.video_path).expanduser().resolve()
-    if not vp.exists():
+    if not vp.is_file():
         raise HTTPException(status_code=404, detail="Hãy chọn 1 video trước khi cắt dọc 9:16 bám khuôn mặt.")
     try:
         return await asyncio.to_thread(run_opencv_smart_face_916, vp)
@@ -1151,7 +1259,7 @@ async def api_powertools_smart_face_916(req: QuickToolRequest):
 @app.post("/api/powertools/studio-audio")
 async def api_powertools_studio_audio(req: QuickToolRequest):
     vp = Path(req.video_path).expanduser().resolve()
-    if not vp.exists():
+    if not vp.is_file():
         raise HTTPException(status_code=404, detail="Hãy chọn 1 video trước khi lọc ồn & nâng cấp âm thanh.")
     try:
         return await asyncio.to_thread(run_spotify_pedalboard_mastering, vp, True)
@@ -1258,7 +1366,7 @@ async def api_run_video_narrator(
     video_file: Optional[UploadFile] = File(default=None),
     vault_video_path: str = Form(default=""),
 ):
-    req = VideoNarrateRequest.model_validate_json(request_json)
+    req = _form_options(VideoNarrateRequest, request_json)
     src_video: Optional[Path] = None
     if video_file and video_file.filename:
         ext = Path(video_file.filename).suffix.lower() or ".mp4"
@@ -1267,7 +1375,7 @@ async def api_run_video_narrator(
         await asyncio.to_thread(save_to_output_folder, src_video, "uploads", Path(video_file.filename).stem)
     elif vault_video_path.strip():
         cand = Path(vault_video_path.strip()).expanduser().resolve()
-        if cand.exists():
+        if cand.is_file():
             src_video = cand
 
     try:
@@ -1307,7 +1415,7 @@ async def api_narrator_file(nar_id: str, filename: str, download: bool = False):
 @app.get("/api/editor/companion-srt")
 async def api_editor_companion_srt(video_path: str):
     vp = Path(video_path).expanduser().resolve()
-    if not vp.exists():
+    if not vp.is_file():
         return {"found": False, "has_clean_source": False, "srt_text": "", "srt_path": ""}
     bundle = await asyncio.to_thread(resolve_protected_subtitle_bundle, vp)
     srt_txt = (bundle.get("srt_text") or "").strip()
@@ -1336,11 +1444,13 @@ async def api_get_edit(edit_id: str):
 
 @app.get("/api/editor/{edit_id}/edited.mp4")
 async def api_serve_edited_mp4(edit_id: str, download: bool = False):
+    j = editor_manager.get_job(edit_id)
     fpath = EDITS_DIR / edit_id / "edited.mp4"
-    if not fpath.exists():
+    if not fpath.is_file() and j and j.status == "completed" and j.saved_disk_path:
+        fpath = Path(j.saved_disk_path)
+    if not fpath.is_file():
         raise HTTPException(status_code=404, detail="Tệp chưa sẵn sàng.")
     if download:
-        j = editor_manager.get_job(edit_id)
         stem = "".join(c if c.isalnum() or c in " -_()" else "_" for c in (j.title if j else edit_id)).strip()[:65]
         return FileResponse(fpath, media_type="video/mp4", filename=f"{stem}.mp4")
     return FileResponse(fpath, media_type="video/mp4")
@@ -1469,6 +1579,9 @@ async def api_creator_get_job(job_id: str):
 async def api_creator_delete_job(job_id: str):
     if "/" in job_id or ".." in job_id:
         raise HTTPException(status_code=400, detail="ID không hợp lệ.")
+    if job_id not in AI_JOBS:
+        raise HTTPException(404, "Không tìm thấy dự án AI.")
+    _check_idle(AI_JOBS[job_id])
     AI_JOBS.pop(job_id, None)
     pdir = AI_PROJECTS_DIR / job_id
     if pdir.exists():
@@ -1590,21 +1703,19 @@ async def api_creator_tryon_preview(
     photo: Optional[UploadFile] = File(default=None),
     garment: Optional[UploadFile] = File(default=None),
 ):
-    req = DanceGenerateRequest.model_validate_json(request_json)
+    req = _form_options(DanceGenerateRequest, request_json)
     preview_id = f"tryon-{int(time.time() * 1000)}-{uuid.uuid4().hex[:4]}"
     pdir = _ai_proj_dir(preview_id)
 
     photo_path: Optional[Path] = None
     if photo and photo.filename:
         photo_path = pdir / f"user_char{Path(photo.filename).suffix.lower() or '.jpg'}"
-        with photo_path.open("wb") as f_out:
-            shutil.copyfileobj(photo.file, f_out)
+        await _stream_upload_to_disk(photo, photo_path)
 
     garment_path: Optional[Path] = None
     if garment and garment.filename:
         garment_path = pdir / f"user_garment{Path(garment.filename).suffix.lower() or '.jpg'}"
-        with garment_path.open("wb") as f_out:
-            shutil.copyfileobj(garment.file, f_out)
+        await _stream_upload_to_disk(garment, garment_path)
 
     try:
         w, h = target_dimensions(req.aspect_ratio)
@@ -1646,35 +1757,31 @@ async def api_creator_dance(
     garment: Optional[UploadFile] = File(default=None),
     driving_video: Optional[UploadFile] = File(default=None),
 ):
-    req = DanceGenerateRequest.model_validate_json(request_json)
+    req = _form_options(DanceGenerateRequest, request_json)
     job_id = f"ai-{int(time.time() * 1000)}-{uuid.uuid4().hex[:4]}"
     pdir = _ai_proj_dir(job_id)
 
     photo_path: Optional[Path] = None
     if photo and photo.filename:
         photo_path = pdir / f"user_char{Path(photo.filename).suffix.lower() or '.jpg'}"
-        with photo_path.open("wb") as f_out:
-            shutil.copyfileobj(photo.file, f_out)
+        await _stream_upload_to_disk(photo, photo_path)
         await asyncio.to_thread(save_to_output_folder, photo_path, "uploads", Path(photo.filename).stem)
 
     garment_path: Optional[Path] = None
     if garment and garment.filename:
         garment_path = pdir / f"user_garment{Path(garment.filename).suffix.lower() or '.jpg'}"
-        with garment_path.open("wb") as f_out:
-            shutil.copyfileobj(garment.file, f_out)
+        await _stream_upload_to_disk(garment, garment_path)
         await asyncio.to_thread(save_to_output_folder, garment_path, "uploads", f"QuanAo_{Path(garment.filename).stem}")
 
     music_path: Optional[Path] = None
     if music and music.filename:
         music_path = pdir / f"user_music{Path(music.filename).suffix.lower() or '.mp3'}"
-        with music_path.open("wb") as f_out:
-            shutil.copyfileobj(music.file, f_out)
+        await _stream_upload_to_disk(music, music_path)
 
     driving_path: Optional[Path] = None
     if driving_video and driving_video.filename:
         driving_path = pdir / f"user_driving{Path(driving_video.filename).suffix.lower() or '.mp4'}"
-        with driving_path.open("wb") as f_out:
-            shutil.copyfileobj(driving_video.file, f_out)
+        await _stream_upload_to_disk(driving_video, driving_path)
 
     job = StudioJobStatus(
         job_id=job_id,
@@ -1768,15 +1875,14 @@ async def api_creator_cooking(
     music: Optional[UploadFile] = File(default=None),
     step_photos: Optional[list[UploadFile]] = File(default=None),
 ):
-    req = CookingVlogRequest.model_validate_json(request_json)
+    req = _form_options(CookingVlogRequest, request_json)
     job_id = f"ai-{int(time.time() * 1000)}-{uuid.uuid4().hex[:4]}"
     pdir = _ai_proj_dir(job_id)
 
     photo_path: Optional[Path] = None
     if photo and photo.filename:
         photo_path = pdir / f"user_cook{Path(photo.filename).suffix.lower() or '.jpg'}"
-        with photo_path.open("wb") as f_out:
-            shutil.copyfileobj(photo.file, f_out)
+        await _stream_upload_to_disk(photo, photo_path)
         await asyncio.to_thread(save_to_output_folder, photo_path, "uploads", f"NguoiNau_{Path(photo.filename).stem}")
 
     step_photo_paths: list[Path] = []
@@ -1784,15 +1890,13 @@ async def api_creator_cooking(
         for s_idx, sp in enumerate(step_photos[:10]):
             if sp and sp.filename:
                 sp_path = pdir / f"user_step_{s_idx + 1:02d}{Path(sp.filename).suffix.lower() or '.jpg'}"
-                with sp_path.open("wb") as f_out:
-                    shutil.copyfileobj(sp.file, f_out)
+                await _stream_upload_to_disk(sp, sp_path)
                 step_photo_paths.append(sp_path)
 
     music_path: Optional[Path] = None
     if music and music.filename:
         music_path = pdir / f"user_cook_music{Path(music.filename).suffix.lower() or '.mp3'}"
-        with music_path.open("wb") as f_out:
-            shutil.copyfileobj(music.file, f_out)
+        await _stream_upload_to_disk(music, music_path)
 
     job = StudioJobStatus(
         job_id=job_id,
@@ -1853,15 +1957,14 @@ async def api_creator_talking(
     request_json: str = Form(...),
     photo: Optional[UploadFile] = File(default=None),
 ):
-    req = TalkingAvatarRequest.model_validate_json(request_json)
+    req = _form_options(TalkingAvatarRequest, request_json)
     job_id = f"ai-{int(time.time() * 1000)}-{uuid.uuid4().hex[:4]}"
     pdir = _ai_proj_dir(job_id)
 
     photo_path: Optional[Path] = None
     if photo and photo.filename:
         photo_path = pdir / f"user_mc{Path(photo.filename).suffix.lower() or '.jpg'}"
-        with photo_path.open("wb") as f_out:
-            shutil.copyfileobj(photo.file, f_out)
+        await _stream_upload_to_disk(photo, photo_path)
 
     job = StudioJobStatus(
         job_id=job_id, kind="talking", status="running", progress=4, message="Đang tạo Nữ MC AI & thu âm...", title=req.title
@@ -1907,7 +2010,9 @@ async def api_creator_stitch(
     files: list[UploadFile] = File(...),
     request_json: str = Form(...),
 ):
-    req = StoryVideoRequest.model_validate_json(request_json)
+    req = _form_options(StoryVideoRequest, request_json)
+    if not files or len(req.scenes) != len(files):
+        raise HTTPException(400, "Số cảnh phải bằng số video cần nối.")
     job_id = f"ai-{int(time.time() * 1000)}-{uuid.uuid4().hex[:4]}"
     pdir = _ai_proj_dir(job_id)
     saved_clips: list[Path] = []
@@ -1915,11 +2020,9 @@ async def api_creator_stitch(
     for idx, uf in enumerate(files):
         ext = Path(uf.filename or "clip.mp4").suffix.lower() or ".mp4"
         cp = pdir / f"up_{idx + 1:02d}{ext}"
-        with cp.open("wb") as f_out:
-            shutil.copyfileobj(uf.file, f_out)
+        await _stream_upload_to_disk(uf, cp)
         saved_clips.append(cp)
 
-    req.scenes = req.scenes[: len(saved_clips)]
     job = StudioJobStatus(
         job_id=job_id, kind="stitch", status="running", progress=5, message="Đang nối liền mạch các video...", title=req.story_title
     )
@@ -1938,6 +2041,8 @@ async def api_creator_stitch(
             job.saved_disk_path = str(saved_disk)
             ts_q = int(time.time())
             job.output_video_url = f"/api/creator/jobs/{job_id}/media/output.mp4?v={ts_q}"
+            if (pdir / "story.srt").is_file():
+                job.srt_url = f"/api/creator/jobs/{job_id}/media/story.srt?v={ts_q}"
             job.preview_images = [f"/api/creator/jobs/{job_id}/media/{fn}" for fn in res.get("preview_images", [])]
             job.status = "completed"
             job.progress = 100
@@ -1960,10 +2065,10 @@ SAFE_AI_MEDIA_RE = re.compile(r"^[a-zA-Z0-9_\-]+\.(mp4|srt|jpg|png)$")
 async def api_creator_serve_media(job_id: str, filename: str, download: bool = False):
     if not SAFE_AI_MEDIA_RE.match(filename):
         raise HTTPException(status_code=404, detail="Tệp không hợp lệ.")
-    fpath = _ai_proj_dir(job_id) / filename
-    if not fpath.exists():
+    fpath = AI_PROJECTS_DIR / job_id / filename
+    if not fpath.is_file() or fpath.resolve().parent.parent != AI_PROJECTS_DIR.resolve():
         raise HTTPException(status_code=404, detail="Tệp chưa sẵn sàng.")
-    mtype = "video/mp4" if filename.endswith(".mp4") else ("text/plain; charset=utf-8" if filename.endswith(".srt") else "image/jpeg")
+    mtype = _media_type(fpath)
     if download:
         j = AI_JOBS.get(job_id)
         stem = "".join(c if c.isalnum() or c in " -_" else "_" for c in (j.title if j else job_id)).strip()[:55]
@@ -1995,12 +2100,12 @@ ALLOWED_EXTERNAL_PREFIXES = (
 
 @app.post("/api/system/open-external")
 async def api_open_external_browser(req: OpenExternalUrlRequest):
-    import subprocess
-
     u = (req.url or "").strip()
-    if not u.startswith(ALLOWED_EXTERNAL_PREFIXES):
+    if not any(u == prefix.rstrip("/") or u.startswith(prefix.rstrip("/") + "/")
+               or u.startswith(prefix.rstrip("/") + "?") or u.startswith(prefix.rstrip("/") + "#")
+               for prefix in ALLOWED_EXTERNAL_PREFIXES):
         raise HTTPException(status_code=400, detail="URL ngoài danh sách cho phép.")
-    subprocess.Popen(["open", u])
+    await _desktop_call(open_browser, u)
     return {"opened": u}
 
 
@@ -2100,7 +2205,7 @@ async def api_get_pub_accounts():
 
 @app.post("/api/publisher/accounts")
 async def api_save_pub_accounts(cfg: SocialAccountsConfig):
-    return save_social_accounts(cfg)
+    return save_social_accounts(load_social_accounts().model_copy(update=cfg.model_dump(exclude_unset=True)))
 
 
 @app.post("/api/publisher/post")
@@ -2118,11 +2223,12 @@ async def api_list_published():
 
 @app.post("/api/publisher/clear")
 async def api_clear_published():
-    return {"deleted_count": publisher_manager.clear_jobs()}
+    return {"deleted_count": publisher_manager.clear_jobs(), "skipped_count": len(publisher_manager.jobs)}
 
 
 @app.delete("/api/publisher/{pub_id}")
 async def api_delete_published(pub_id: str):
+    _check_idle(publisher_manager.jobs.get(pub_id))
     ok = publisher_manager.delete_job(pub_id)
     if not ok:
         raise HTTPException(status_code=404, detail="Không tìm thấy lịch sử đăng bài.")
@@ -2147,7 +2253,11 @@ async def api_splicer_upload_clips(files: list[UploadFile] = File(...)):
         fname = re.sub(r'[\\/:*?"<>|]+', "_", uf.filename or "clip.mp4")
         dest = SPLICER_UPLOADS_DIR / f"clip_{int(time.time() * 1000)}_{uuid.uuid4().hex[:5]}_{fname}"
         await _stream_upload_to_disk(uf, dest)
-        meta = await asyncio.to_thread(probe_splicer_media, dest)
+        try:
+            meta = await asyncio.to_thread(probe_splicer_media, dest)
+        except (RuntimeError, ValueError, OSError) as exc:
+            dest.unlink(missing_ok=True)
+            raise HTTPException(400, str(exc)) from exc
         q_p = urllib.parse.quote(str(dest), safe="")
         meta["stream_url"] = f"/api/storage/stream-abs?path={q_p}"
         items.append(meta)
@@ -2267,14 +2377,20 @@ async def api_get_telegram_config():
 
 @app.post("/api/telegram/config")
 async def api_save_telegram_config(cfg: TelegramConfig):
-    saved = save_telegram_config(cfg)
+    changes = cfg.model_dump(exclude_unset=True)
+    merged = load_telegram_config().model_copy(update=changes)
+    if merged.remote_bot_enabled:
+        if not merged.bot_token.strip():
+            raise HTTPException(400, "Hãy nhập token của bot để bật điều khiển từ xa.")
+        if not merged.allowed_ids():
+            raise HTTPException(400, "Hãy nhập ID người dùng Telegram được phép điều khiển, cách nhau bằng dấu phẩy.")
+    saved = save_telegram_config(merged)
     telegram_daemon.sync_from_config()
-    # Keep publisher accounts synced too
     acc = load_social_accounts()
-    if cfg.bot_token.strip():
-        acc.telegram_bot_token = cfg.bot_token.strip()
-    if cfg.default_chat_id.strip():
-        acc.telegram_chat_id = cfg.default_chat_id.strip()
+    if "bot_token" in changes:
+        acc.telegram_bot_token = saved.bot_token.strip()
+    if "default_chat_id" in changes:
+        acc.telegram_chat_id = saved.default_chat_id.strip()
     save_social_accounts(acc)
     return {"config": saved, "status": telegram_daemon.status()}
 
@@ -2329,38 +2445,40 @@ async def api_telegram_send_media(req: TelegramSendMediaRequest):
 # ==============================================================================
 # 10. GLOBAL AI HUB (GEMINI • CHATGPT • DEEPSEEK) & 2-WAY CAPCUT DESKTOP BRIDGE
 # ==============================================================================
-@app.get("/api/ai-hub/config")
-async def api_get_ai_hub_config():
-    cfg = load_ai_connections()
+def _connection_response(cfg: AIConnectionsConfig) -> dict:
+    active = with_project_keys(cfg)
     return {
         "config": cfg,
         "status": {
-            "gemini_connected": bool(cfg.gemini_api_key.strip()),
-            "openai_connected": bool(cfg.openai_api_key.strip()),
-            "deepseek_connected": bool(cfg.deepseek_api_key.strip()),
-            "groq_connected": bool(cfg.groq_api_key.strip()),
+            f"{name}_connected": bool(getattr(active, f"{name}_api_key").strip())
+            for name in ("gemini", "openai", "deepseek", "groq")
         },
     }
 
 
+@app.get("/api/ai-hub/config")
+async def api_get_ai_hub_config():
+    return _connection_response(load_ai_connections())
+
+
 @app.post("/api/ai-hub/config")
 async def api_save_ai_hub_config(cfg: AIConnectionsConfig):
-    saved = save_ai_connections(cfg)
+    current = load_ai_connections()
+    changes = cfg.model_dump(exclude_unset=True)
+    for provider in ("openai", "deepseek"):
+        url, key = f"{provider}_base_url", f"{provider}_api_key"
+        if url in changes and changes[url].strip().rstrip("/") != getattr(current, url).strip().rstrip("/"):
+            # A changed target must not silently inherit the previous destination's key.
+            if key not in changes and getattr(current, key):
+                raise HTTPException(400, "Hãy nhập khóa mới hoặc xóa khóa cũ khi đổi địa chỉ API.")
+    saved = save_ai_connections(current.model_copy(update=changes))
     try:
         from .ai_creator.video_engines import reset_anon_zerogpu_cooldown
 
         reset_anon_zerogpu_cooldown()
     except Exception:
         pass
-    return {
-        "config": saved,
-        "status": {
-            "gemini_connected": bool(saved.gemini_api_key.strip()),
-            "openai_connected": bool(saved.openai_api_key.strip()),
-            "deepseek_connected": bool(saved.deepseek_api_key.strip()),
-            "groq_connected": bool(saved.groq_api_key.strip()),
-        },
-    }
+    return _connection_response(saved)
 
 
 @app.post("/api/ai-hub/test")
@@ -2545,7 +2663,7 @@ async def api_dramahub_poster_render(
     vid_p: Optional[Path] = None
     if source_video_path.strip():
         cand = Path(source_video_path.strip()).expanduser().resolve()
-        if cand.exists():
+        if cand.is_file():
             vid_p = cand
 
     fname = f"poster_{int(time.time() * 1000)}_{uuid.uuid4().hex[:5]}.jpg"
@@ -2590,8 +2708,8 @@ async def api_dramahub_start_job(
     video: Optional[UploadFile] = File(default=None),
     logo: Optional[UploadFile] = File(default=None),
 ):
+    req = _form_options(DramaAutoRequest, request_json)
     try:
-        req = DramaAutoRequest.model_validate_json(request_json)
         up_vid: Optional[Path] = None
         up_logo: Optional[Path] = None
         if video is not None and video.filename:
@@ -2620,6 +2738,7 @@ async def api_dramahub_get_job(drama_id: str):
 
 @app.delete("/api/dramahub/jobs/{drama_id}")
 async def api_dramahub_delete_job(drama_id: str):
+    _check_idle(dramahub_manager.get_job(drama_id))
     ok = await asyncio.to_thread(dramahub_manager.delete_job, drama_id)
     if not ok:
         raise HTTPException(status_code=404, detail="Không tìm thấy mục phim ngắn cần xoá.")

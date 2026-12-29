@@ -6,17 +6,16 @@ import time
 from typing import Literal, Optional
 import uuid
 
-import edge_tts
 import numpy as np
 from pydantic import BaseModel, Field
 import soundfile as sf
 
-from .config import SUBTITLE_THEMES, SUBTITLE_THEME_MAP, SUPPORTED_VOICES, WORKSPACE_DIR, ensure_ffmpeg, resolve_edge_voice_preset
+from .config import SUBTITLE_THEMES, SUBTITLE_THEME_MAP, SUPPORTED_VOICES, WORKSPACE_DIR, ensure_ffmpeg
 from .downloader import download_universal_media
-from .dubber import _compute_segment_prosody, _master_voice_audio, _prepare_expressive_tts_text
+from .frame_designer import ass_font_name
 from .media_utils import ffmpeg_has_encoder, get_media_info, run_cmd, run_ffmpeg_with_progress
 from .storage_manager import save_to_output_folder
-from .tts_studio import _fmt_srt_ts, _pick_gender_voice, _synth_bgm_block
+from .tts_studio import _fmt_srt_ts, _pick_gender_voice, _synth_bgm_block, run_speech_tasks, script_lines, synthesize_phrase
 from .vocal_separator import _stft_separate_block
 
 NARRATOR_DIR = WORKSPACE_DIR / "narrator_jobs"
@@ -103,7 +102,7 @@ def _split_into_short_sub_phrases(raw_text: str, lang: str, primary_voice: str, 
     role_re = re.compile(r"^\s*\[?(nữ|nu|female|girl|mc|nam|male|boy)\]?\s*[:\-]\s*(.+)$", re.IGNORECASE)
 
     phrases: list[tuple[str, str]] = []
-    lines = [ln.strip() for ln in re.split(r"\r?\n+", raw_text or "") if ln.strip() and not re.match(r"^\d+$", ln.strip()) and "-->" not in ln]
+    lines = script_lines(raw_text)
 
     for l_idx, line in enumerate(lines):
         cur_v = primary_voice
@@ -185,7 +184,7 @@ def _write_narrator_ass(
     px, py = int(round(out_w * sc)), int(round(out_h * sc))
 
     font_px = int(round(req.sub_font_size * 1.95))
-    font_name = "Arial Unicode MS" if MAC_UNICODE_FONT_FILE.exists() else "Arial"
+    font_name = ass_font_name()
     theme = SUBTITLE_THEME_MAP.get(req.sub_theme) or SUBTITLE_THEMES[0]
 
     if req.sub_position == "center":
@@ -277,9 +276,8 @@ class VideoNarratorManager:
         jdir = self._jdir(nar_id)
         clips_dir = jdir / "clips"
         clips_dir.mkdir(parents=True, exist_ok=True)
-        ffmpeg, _ = ensure_ffmpeg()
-
         try:
+            ffmpeg, _ = ensure_ffmpeg()
             src_vid = video_path
             if src_vid is None:
                 def _dl_cb(pct: int, msg: str) -> None:
@@ -303,58 +301,22 @@ class VideoNarratorManager:
                 raise RuntimeError("Không tách được câu hợp lệ từ nội dung đã nhập.")
             job.phrase_count = len(phrases)
 
-            rate_str = f"{req.rate_pct:+d}%"
-            pitch_str = f"{req.pitch_hz:+d}Hz"
             sem = asyncio.Semaphore(8)
             done_c = 0
             wav_map: dict[int, Path] = {}
 
             async def _synth_one(idx: int, v_id: str, txt: str) -> None:
                 nonlocal done_c
-                mp3_p = clips_dir / f"p_{idx:04d}.mp3"
                 wav_p = clips_dir / f"p_{idx:04d}.wav"
-                exp_txt = _prepare_expressive_tts_text(txt, req.lang) or txt
-                dyn_rate, dyn_pitch, dyn_vol, _ = _compute_segment_prosody(
-                    text=exp_txt,
-                    seg_idx=idx,
-                    energy_ratio=1.0,
-                    base_rate=req.rate_pct,
-                    emotion_style="auto_expressive",
-                )
-                p_val = max(-20, min(20, int(dyn_pitch.replace("Hz", "")) + req.pitch_hz))
-                final_pitch = f"{p_val:+d}Hz"
                 async with sem:
-                    for attempt in range(3):
-                        try:
-                            ev_voice, ev_rate, ev_pitch = resolve_edge_voice_preset(v_id, dyn_rate, final_pitch)
-                            comm = edge_tts.Communicate(
-                                text=exp_txt,
-                                voice=ev_voice,
-                                rate=ev_rate,
-                                pitch=ev_pitch,
-                                volume=dyn_vol,
-                            )
-                            await comm.save(str(mp3_p))
-                            if mp3_p.exists() and mp3_p.stat().st_size > 100:
-                                break
-                        except Exception:
-                            await asyncio.sleep(0.5 * (attempt + 1))
-                    if mp3_p.exists() and mp3_p.stat().st_size > 100:
-                        await asyncio.to_thread(
-                            run_cmd,
-                            [ffmpeg, "-y", "-i", str(mp3_p), "-ac", "2", "-ar", str(SAMPLE_RATE), "-acodec", "pcm_s16le", str(wav_p)],
-                        )
-                        raw_a, _ = await asyncio.to_thread(sf.read, str(wav_p), dtype="float32", always_2d=True)
-                        mono_m = await asyncio.to_thread(_master_voice_audio, raw_a[:, 0])
-                        stereo_m = np.column_stack([mono_m, mono_m])
-                        await asyncio.to_thread(sf.write, str(wav_p), stereo_m, SAMPLE_RATE, subtype="PCM_16")
-                        wav_map[idx] = wav_p
+                    await synthesize_phrase(idx, txt, v_id, req.lang, req.rate_pct, req.pitch_hz, wav_p, ffmpeg)
+                    wav_map[idx] = wav_p
                 done_c += 1
                 job.progress = 22 + int(done_c * 38 / len(phrases))
                 job.message = f"AI đang đọc nội dung ({done_c}/{len(phrases)} câu)..."
                 self._save(job)
 
-            await asyncio.gather(*(_synth_one(i, v, t) for i, (v, t) in enumerate(phrases)))
+            await run_speech_tasks(_synth_one(i, v, t) for i, (v, t) in enumerate(phrases))
 
             job.progress = 62
             job.message = "Đang tự động căn chỉnh khớp thời lượng giọng đọc, phụ đề & khung hình..."
@@ -600,7 +562,7 @@ class VideoNarratorManager:
             )
 
             saved_mp4 = await asyncio.to_thread(save_to_output_folder, out_mp4, "translated", job.title)
-            await asyncio.to_thread(save_to_output_folder, srt_path, "translated", job.title)
+            await asyncio.to_thread(save_to_output_folder, srt_path, "translated", saved_mp4.stem)
 
             ts_q = int(time.time())
             job.duration = round(target_out_dur, 2)

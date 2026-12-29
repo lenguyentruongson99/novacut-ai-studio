@@ -6,6 +6,7 @@ from pathlib import Path
 import re
 import shutil
 import time
+import uuid
 from typing import Optional
 
 import edge_tts
@@ -31,6 +32,10 @@ class TelegramConfig(BaseModel):
     cta_button_text: str = ""
     cta_button_url: str = ""
     notify_on_complete: bool = False
+
+    def allowed_ids(self) -> set[str]:
+        ids = {v for v in re.split(r"[,;\s]+", self.allowed_user_ids.strip()) if v}
+        return ids if all(re.fullmatch(r"[1-9][0-9]*", v) for v in ids) else set()
 
 
 class TelegramSendMediaRequest(BaseModel):
@@ -132,7 +137,7 @@ def _compress_video_under_48mb(src_video: Path) -> Path:
     audio_kbps = 96 if total_kbps < 450 else 128
     video_kbps = max(220, min(4500, total_kbps - audio_kbps))
 
-    out_p = TG_WORK_DIR / f"tgslim_{int(time.time() * 1000)}_{src_video.stem[:24]}.mp4"
+    out_p = TG_WORK_DIR / f"tgslim_{uuid.uuid4().hex}.mp4"
     run_cmd([
         ffmpeg, "-y", "-threads", "0",
         "-i", str(src_video),
@@ -254,6 +259,8 @@ class TelegramRemoteDaemon:
         self._task: Optional[asyncio.Task] = None
         self._running = False
         self._last_update_id = 0
+        self._token = ""
+        self._vault_views: dict[str, list[dict]] = {}
         self.recent_logs: list[str] = []
         self.bot_username: str = ""
 
@@ -275,10 +282,18 @@ class TelegramRemoteDaemon:
 
     def sync_from_config(self) -> None:
         cfg = load_telegram_config()
-        if cfg.remote_bot_enabled and cfg.bot_token.strip():
+        token = cfg.bot_token.strip()
+        if token != self._token:
+            self.stop()
+            self.bot_username = ""
+            self._last_update_id = 0
+            self._token = token
+        if cfg.remote_bot_enabled and token and cfg.allowed_ids():
             self.start()
         else:
             self.stop()
+            if cfg.remote_bot_enabled and not cfg.allowed_ids():
+                self._log("Hãy thêm ID người dùng Telegram được phép trước khi bật điều khiển từ xa.")
 
     def start(self) -> None:
         if self._task and not self._task.done():
@@ -287,17 +302,15 @@ class TelegramRemoteDaemon:
         self._task = asyncio.create_task(self._poll_loop())
 
     def stop(self) -> None:
+        self._vault_views.clear()
         self._running = False
         if self._task and not self._task.done():
             self._task.cancel()
         self._task = None
 
     def _is_authorized(self, user_id: str, chat_id: str, cfg: TelegramConfig) -> bool:
-        allowed_raw = cfg.allowed_user_ids.strip()
-        if not allowed_raw:
-            return True
-        allowed_set = {x.strip() for x in re.split(r"[,;\s]+", allowed_raw) if x.strip()}
-        return user_id in allowed_set or chat_id in allowed_set
+        # A destination/group ID is not a user's identity. Never open access by default.
+        return user_id in cfg.allowed_ids()
 
     async def _poll_loop(self) -> None:
         self._log("🤖 Đã bật Bot điều khiển từ xa 2 chiều trên Telegram.")
@@ -325,6 +338,10 @@ class TelegramRemoteDaemon:
                         await asyncio.sleep(6.0)
                         continue
 
+                    # Settings may have changed during the long poll.
+                    cfg = load_telegram_config()
+                    if not cfg.remote_bot_enabled or tok != cfg.bot_token.strip():
+                        break
                     for upd in data.get("result") or []:
                         self._last_update_id = max(self._last_update_id, int(upd["update_id"]))
                         msg = upd.get("message") or upd.get("channel_post")
@@ -354,10 +371,10 @@ class TelegramRemoteDaemon:
             if low in ("/start", "/help", "menu"):
                 help_txt = (
                     "🎬 NovaCut AI Studio — Điều Khiển Từ Xa Qua Điện Thoại:\n\n"
-                    "1️⃣ Dán trực tiếp bất kỳ Link YouTube / TikTok / Facebook / Bilibili vào đây → Máy Mac tự tải chuẩn H.264 không logo & gửi trả file .MP4 ngay cho bạn!\n"
+                    "1️⃣ Dán trực tiếp bất kỳ Link YouTube / TikTok / Facebook / Bilibili vào đây → NovaCut tự tải chuẩn H.264 không logo & gửi trả file .MP4 ngay cho bạn!\n"
                     "2️⃣ /tts <nội dung> → Thu âm giọng đọc AI Tiếng Việt & gửi trả file .MP3\n"
-                    "3️⃣ /kho → Xem 10 tệp mới nhất trong Kho Tệp máy Mac\n"
-                    "4️⃣ /gui_1, /gui_2... → Lấy tệp tương ứng từ máy Mac gửi thẳng sang điện thoại!"
+                    "3️⃣ /kho → Xem 10 tệp mới nhất trong Kho tệp\n"
+                    "4️⃣ /gui_1, /gui_2... → Lấy tệp tương ứng từ máy tính gửi thẳng sang điện thoại!"
                 )
                 await send_text_to_telegram(help_txt, chat_id=chat_id, bot_token=tok)
                 return
@@ -366,7 +383,8 @@ class TelegramRemoteDaemon:
                 stats = await asyncio.to_thread(get_storage_disk_stats)
                 files = await asyncio.to_thread(list_vault_files)
                 top = files[:10]
-                lines = [f"📂 Kho Tệp Máy Mac ({stats['vault_mb']} MB):"]
+                self._vault_views[chat_id] = top
+                lines = [f"📂 Kho tệp ({stats['vault_mb']} MB):"]
                 for i, f in enumerate(top, start=1):
                     lines.append(f"{i}. {f['name']} ({f['size_mb']} MB) → Bấm /gui_{i}")
                 if not top:
@@ -376,12 +394,16 @@ class TelegramRemoteDaemon:
 
             m_send = re.match(r"^/(?:gui_|send\s+)(\d+)$", low)
             if m_send:
-                idx = max(1, int(m_send.group(1))) - 1
-                files = await asyncio.to_thread(list_vault_files)
-                if idx >= len(files):
-                    await send_text_to_telegram("❌ Số thứ tự vượt quá danh sách /kho.", chat_id=chat_id, bot_token=tok)
+                idx = int(m_send.group(1)) - 1
+                files = self._vault_views.get(chat_id, [])
+                if not 0 <= idx < len(files):
+                    await send_text_to_telegram("Hãy dùng /kho rồi chọn số thứ tự trong danh sách.", chat_id=chat_id, bot_token=tok)
                     return
                 target = files[idx]
+                source = Path(target["abs_path"])
+                if source.is_symlink() or not source.is_file() or source.stat().st_mtime != target["mtime"]:
+                    await send_text_to_telegram("Tệp đã thay đổi. Hãy xem lại /kho.", chat_id=chat_id, bot_token=tok)
+                    return
                 await send_text_to_telegram(f"📤 Đang gửi tệp: {target['name']}...", chat_id=chat_id, bot_token=tok)
                 await send_media_to_telegram(target["abs_path"], caption=f"📂 {target['name']}", chat_id=chat_id, bot_token=tok)
                 self._log(f"✓ Đã gửi {target['name']} sang Telegram {chat_id}")
@@ -393,7 +415,7 @@ class TelegramRemoteDaemon:
                     await send_text_to_telegram("Hãy nhập nội dung sau /tts, ví dụ: /tts Xin chào các bạn", chat_id=chat_id, bot_token=tok)
                     return
                 await send_text_to_telegram("🎙️ Đang thu âm giọng AI Tiếng Việt...", chat_id=chat_id, bot_token=tok)
-                tmp_mp3 = TG_WORK_DIR / f"tg_tts_{int(time.time() * 1000)}.mp3"
+                tmp_mp3 = TG_WORK_DIR / f"tg_tts_{uuid.uuid4().hex}.mp3"
                 comm = edge_tts.Communicate(script, voice="vi-VN-HoaiMyNeural")
                 await comm.save(str(tmp_mp3))
                 saved = await asyncio.to_thread(save_to_output_folder, tmp_mp3, "tts", f"Telegram_TTS_{script[:22]}")
@@ -413,7 +435,7 @@ class TelegramRemoteDaemon:
                     saved = await asyncio.to_thread(save_to_output_folder, res["file_path"], "downloads", res["title"])
                     await send_media_to_telegram(
                         saved,
-                        caption=f"✅ {res['title']}\n📂 Đã lưu vào máy Mac ({res['file_size_mb']} MB)",
+                        caption=f"✅ {res['title']}\n📂 Đã lưu vào máy ({res['file_size_mb']} MB)",
                         chat_id=chat_id,
                         bot_token=tok,
                     )

@@ -1,34 +1,50 @@
 from __future__ import annotations
 
 import json
-import os
 from pathlib import Path
 import shutil
 import subprocess
+import sys
+import tempfile
 import threading
 from typing import Any, Callable, Optional
+import uuid
 
 from .config import ensure_ffmpeg
 
 
 def fast_copy_file(src: Path, dst: Path) -> Path:
-    """
-    Zero-copy APFS clone (`cp -c`) on macOS: clones a 20 GB video in <5ms using 0 extra disk blocks!
-    Falls back cleanly to 16 MB buffered stream copy if across different volumes.
-    """
-    s_res = src.resolve()
-    d_res = dst.resolve()
-    if s_res == d_res:
+    """Try an APFS clone on macOS. Publish only a complete copy on all OSes."""
+    s_res = src.resolve(strict=True)
+    if s_res == dst.resolve():
         return dst
     dst.parent.mkdir(parents=True, exist_ok=True)
-    if dst.exists():
-        dst.unlink(missing_ok=True)
-    proc = subprocess.run(["cp", "-c", str(s_res), str(d_res)], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-    if proc.returncode == 0 and dst.exists():
-        return dst
-    with s_res.open("rb") as f_in, dst.open("wb") as f_out:
-        shutil.copyfileobj(f_in, f_out, length=16 * 1024 * 1024)
+    temporary = dst.parent.resolve() / f".{uuid.uuid4().hex}.part"
+    try:
+        cloned = False
+        if sys.platform == "darwin":
+            try:
+                proc = subprocess.run(
+                    ["/bin/cp", "-c", str(s_res), str(temporary)], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                )
+                cloned = proc.returncode == 0 and temporary.is_file()
+            except OSError:
+                pass
+        if not cloned:
+            temporary.unlink(missing_ok=True)
+            shutil.copyfile(s_res, temporary)
+        temporary.replace(dst)
+    finally:
+        temporary.unlink(missing_ok=True)
     return dst
+
+
+def ffconcat_entry(path: Path) -> str:
+    """Escape a local absolute filename for FFmpeg's concat demuxer (-safe 0)."""
+    name = path.resolve().as_posix()
+    if "\n" in name or "\r" in name:
+        raise ValueError("Tên tệp chứa ký tự xuống dòng. Hãy đổi tên tệp trước khi ghép.")
+    return "file 'file:" + name.replace("'", "'\\''") + "'"
 
 
 def run_cmd(cmd: list[str]) -> subprocess.CompletedProcess[str]:
@@ -36,7 +52,8 @@ def run_cmd(cmd: list[str]) -> subprocess.CompletedProcess[str]:
         cmd,
         stdout=subprocess.PIPE,
         stderr=subprocess.PIPE,
-        text=True,
+        encoding="utf-8",
+        errors="replace",
     )
     if proc.returncode != 0:
         err_tail = "\n".join(proc.stderr.splitlines()[-15:])
@@ -63,13 +80,16 @@ def run_ffmpeg_with_progress(
     Execute FFmpeg with `-progress pipe:1 -nostats` to stream real-time 0% -> 100% progress,
     processed timestamp, and GPU encoding speed (e.g. 4.8x) even on multi-hour 10GB+ videos!
     """
-    full_cmd = [cmd[0], "-nostats", "-progress", "pipe:1", *cmd[1:]]
+    if cancel_event is not None and cancel_event.is_set():
+        raise RuntimeError("Đã dừng xuất video theo yêu cầu của bạn.")
+    full_cmd = [cmd[0], "-nostdin", "-nostats", "-progress", "pipe:1", *cmd[1:]]
     proc = subprocess.Popen(
         full_cmd,
         cwd=cwd,
         stdout=subprocess.PIPE,
         stderr=subprocess.PIPE,
-        text=True,
+        encoding="utf-8",
+        errors="replace",
         bufsize=1,
     )
     assert proc.stdout is not None
@@ -95,8 +115,7 @@ def run_ffmpeg_with_progress(
 
     try:
         for raw_line in proc.stdout:
-            if cancel_event is not None and getattr(cancel_event, "is_set", lambda: False)():
-                proc.terminate()
+            if cancel_event is not None and cancel_event.is_set():
                 raise RuntimeError("Đã dừng xuất video theo yêu cầu của bạn.")
 
             line = raw_line.strip()
@@ -118,9 +137,21 @@ def run_ffmpeg_with_progress(
                             )
             elif line == "progress=end" and progress_cb:
                 progress_cb(99, f"{stage_prefix}: 99% (Đang đóng gói tệp MP4 faststart...)")
+    except BaseException:
+        # A failing callback also stops consumption of the progress pipe.
+        # Terminate the encoder before waiting or it could block on a full pipe.
+        if proc.poll() is None:
+            proc.terminate()
+            try:
+                proc.wait(timeout=4)
+            except subprocess.TimeoutExpired:
+                proc.kill()
+        raise
     finally:
         ret = proc.wait()
         err_thread.join(timeout=2.0)
+        proc.stdout.close()
+        proc.stderr.close()
 
     if ret != 0:
         err_tail = "".join(stderr_chunks[-20:])
@@ -139,7 +170,7 @@ def ffmpeg_has_filter(filter_name: str) -> bool:
         [ffmpeg, "-filters"],
         stdout=subprocess.PIPE,
         stderr=subprocess.DEVNULL,
-        text=True,
+        encoding="utf-8", errors="replace",
     )
     ok = any(f" {filter_name} " in line for line in proc.stdout.splitlines())
     _FILTER_CACHE[filter_name] = ok
@@ -154,9 +185,24 @@ def ffmpeg_has_encoder(encoder_name: str) -> bool:
         [ffmpeg, "-encoders"],
         stdout=subprocess.PIPE,
         stderr=subprocess.DEVNULL,
-        text=True,
+        encoding="utf-8", errors="replace",
     )
     ok = any(f" {encoder_name} " in line for line in proc.stdout.splitlines())
+    # FFmpeg can list VideoToolbox even when the current session cannot create
+    # a compression session (e.g. headless macOS). Check once before selecting it.
+    if ok and encoder_name == "h264_videotoolbox":
+        try:
+            probe = subprocess.run(
+                [
+                    ffmpeg, "-v", "error", "-nostdin", "-f", "lavfi",
+                    "-i", "color=size=640x360:rate=30", "-frames:v", "1",
+                    "-c:v", encoder_name, "-pix_fmt", "yuv420p", "-f", "null", "-",
+                ],
+                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=10,
+            )
+            ok = probe.returncode == 0
+        except (OSError, subprocess.TimeoutExpired):
+            ok = False
     _ENCODER_CACHE[encoder_name] = ok
     return ok
 
@@ -169,7 +215,8 @@ def get_media_info(video_path: Path) -> dict[str, Any]:
             "-v",
             "error",
             "-show_entries",
-            "format=duration,size:stream=codec_type,codec_name,codec_tag_string,pix_fmt,width,height,channels",
+            "format=duration,size:stream=codec_type,codec_name,codec_tag_string,pix_fmt,width,height,channels,sample_rate,time_base,avg_frame_rate"
+            ":stream_side_data=rotation:stream_tags=rotate:stream_disposition=attached_pic",
             "-of",
             "json",
             str(video_path),
@@ -188,18 +235,33 @@ def get_media_info(video_path: Path) -> dict[str, Any]:
     pix_fmt = ""
     acodec = ""
     audio_channels = 0
+    video_time_base = frame_rate = audio_sample_rate = ""
 
     for stream in data.get("streams", []):
         ctype = stream.get("codec_type")
-        if ctype == "video" and not has_video:
+        if ctype == "video" and not has_video and not stream.get("disposition", {}).get("attached_pic"):
             has_video = True
             width = int(stream.get("width") or 1280)
             height = int(stream.get("height") or 720)
+            # Match FFmpeg's automatic rotation of phone recordings when
+            # choosing the canvas and placing overlays in display coordinates.
+            rotation = next(
+                (sd["rotation"] for sd in stream.get("side_data_list", []) if "rotation" in sd),
+                stream.get("tags", {}).get("rotate", 0),
+            )
+            try:
+                if round(float(rotation)) % 180 == 90:
+                    width, height = height, width
+            except (TypeError, ValueError, OverflowError):
+                pass
+            video_time_base = str(stream.get("time_base") or "")
+            frame_rate = str(stream.get("avg_frame_rate") or "")
             vcodec = str(stream.get("codec_name") or "").lower()
             vtag = str(stream.get("codec_tag_string") or "").lower()
             pix_fmt = str(stream.get("pix_fmt") or "").lower()
         elif ctype == "audio" and not has_audio:
             has_audio = True
+            audio_sample_rate = str(stream.get("sample_rate") or "")
             acodec = str(stream.get("codec_name") or "").lower()
             audio_channels = int(stream.get("channels") or 2)
 
@@ -210,6 +272,9 @@ def get_media_info(video_path: Path) -> dict[str, Any]:
         "height": height,
         "has_audio": has_audio,
         "has_video": has_video,
+        "video_time_base": video_time_base,
+        "frame_rate": frame_rate,
+        "audio_sample_rate": audio_sample_rate,
         "vcodec": vcodec,
         "vtag": vtag,
         "pix_fmt": pix_fmt,
@@ -244,6 +309,37 @@ def extract_audio_wav(
         ]
     )
     return output_wav
+
+
+def reduce_stationary_noise(samples, sample_rate: int, prop_decrease: float):
+    """Denoise mono or channels-first samples without importing Torch in the server."""
+    import numpy as np
+
+    # noisereduce imports its optional Torch backend even for CPU-only jobs. On
+    # some Macs this aborts the whole interpreter, which try/except cannot catch.
+    worker = """
+import sys
+import numpy as np
+import scipy.signal
+sys.modules['torch'] = None
+import noisereduce as nr
+del sys.modules['torch']
+audio = np.load(sys.argv[1], mmap_mode='r', allow_pickle=False)
+clean = nr.reduce_noise(y=audio, sr=int(sys.argv[3]), stationary=True,
+                        prop_decrease=float(sys.argv[4]))
+np.save(sys.argv[2], clean.astype(np.float32, copy=False), allow_pickle=False)
+"""
+    with tempfile.TemporaryDirectory(prefix="novacut-denoise-") as folder:
+        source = Path(folder) / "in.npy"
+        result = Path(folder) / "out.npy"
+        np.save(source, samples, allow_pickle=False)
+        proc = subprocess.run(
+            [sys.executable, "-c", worker, str(source), str(result), str(sample_rate), str(prop_decrease)],
+            stdout=subprocess.DEVNULL, stderr=subprocess.PIPE,
+        )
+        if proc.returncode or not result.is_file():
+            raise RuntimeError("Không chạy được bộ lọc ồn trong tiến trình riêng.")
+        return np.load(result, allow_pickle=False)
 
 
 def ensure_universal_h264_mp4(

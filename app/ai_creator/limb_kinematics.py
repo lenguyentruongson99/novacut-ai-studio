@@ -293,10 +293,7 @@ def build_anatomical_human_rig(pose_img: Image.Image, width: int, height: int) -
         f_dir = (wr_pt - el_pt) / max(1.0, lf)
         tip_pt = np.clip(wr_pt + f_dir * (sh_span * 0.42), [0, 0], [width - 1, height - 1])
 
-        # STRICT Full-Forearm Clearance Test:
-        # Check BOTH elbow->torso AND wrist->torso distance AND verify background air gap (`alpha_fg < 70`)
-        # at BOTH mid-forearm AND wrist-to-hip bridge so hanging arms touching a dress NEVER pull dress blobs!
-        d_el = _point_to_segment_dist(el_pt, sh_pt, hip_pt) / sh_span
+        # Check the wrist distance and the foreground mask across the forearm.
         d_wr = _point_to_segment_dist(wr_pt, sh_pt, hip_pt) / sh_span
 
         def _bridge_has_real_air(pt_a: np.ndarray, pt_b: np.ndarray) -> bool:
@@ -700,8 +697,8 @@ def render_multipose_optical_flow_clip(
 
     stream_frames_parallel(total_frames, _make_one_frame, proc.stdin, workers=4)
 
-    proc.stdin.close()
-    err = proc.stderr.read().decode("utf-8", errors="replace") if proc.stderr else ""
-    if proc.wait() != 0:
+    _, stderr = proc.communicate()
+    err = stderr.decode("utf-8", errors="replace")
+    if proc.returncode != 0:
         raise RuntimeError(f"Lỗi xuất chuyển động xương khớp nhân vật: {err[-260:]}")
     return out_mp4

@@ -7,7 +7,7 @@ from typing import Callable, Optional
 import unicodedata
 
 from .config import SUBTITLE_THEME_MAP, TARGET_LANG_MAP, ensure_ffmpeg
-from .frame_designer import FrameLayoutPlan, build_frame_layout_and_assets
+from .frame_designer import FrameLayoutPlan, ass_font_name, build_frame_layout_and_assets
 from .media_utils import ffmpeg_has_encoder, get_media_info, run_ffmpeg_with_progress
 from .schemas import JobOptions, SegmentItem, SubtitleTrackInfo
 from .yt_reup_studio import build_yt_anti_content_id_vfilter, generate_unique_cinema_bgm_wav
@@ -126,12 +126,7 @@ def _clean_subtitle_display_text(text: str) -> str:
 
 
 def _select_ass_font_for_lang(lang_code: str, sample_text: str = "") -> str:
-    """
-    Chooses the exact native macOS font with 100% glyph & combining-mark coverage for the target language:
-    - Thai (`th`) -> `Thonburi` (native Apple Thai font — zero broken/shifted tone marks!)
-    - CJK / Khmer / Lao / Hindi / Arabic -> `Arial Unicode MS`
-    - Vietnamese & Latin -> `Arial` (`Arial Bold.ttf`)
-    """
+    """Prefer script-specific macOS fonts when present, then use the local sans family."""
     lg = (lang_code or "").lower()
     if lg == "th" or THAI_SCRIPT_RE.search(sample_text or ""):
         if (MAC_UNICODE_FONT_DIR / "Thonburi.ttc").exists():
@@ -143,9 +138,7 @@ def _select_ass_font_for_lang(lang_code: str, sample_text: str = "") -> str:
             return "Arial Unicode MS"
     if MAC_UNICODE_FONT_FILE.exists():
         return "Arial"
-    if MAC_FALLBACK_FONT_FILE.exists():
-        return "Arial Unicode MS"
-    return "Arial"
+    return ass_font_name()
 
 
 def _is_safe_nospace_break(t: str, pos: int) -> bool:
@@ -1115,7 +1108,7 @@ def render_final_video(
 
         try:
             run_ffmpeg_with_progress(
-                cmd, total_duration, progress_cb, cwd=str(job_dir), stage_prefix="Đang xuất video GPU"
+                cmd, total_duration, progress_cb, cwd=str(job_dir), stage_prefix="Đang xuất video"
             )
             if output_mp4.exists() and output_mp4.stat().st_size > 1024:
                 return output_mp4

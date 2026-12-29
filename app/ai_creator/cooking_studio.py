@@ -7,9 +7,10 @@ import subprocess
 from typing import Callable, Optional
 
 import numpy as np
-from PIL import Image, ImageDraw, ImageFont
+from PIL import Image, ImageDraw
 import soundfile as sf
 
+from ..frame_designer import load_system_font
 from .config import BASE_DIR, COOKING_VLOG_PRESETS, ensure_ffmpeg
 from .dance_studio import _prepare_static_room_fg_layers, download_music_from_url, prepare_uploaded_music
 from .hypercut_engine import cadence_target_seconds, get_hypercut_assets_dir, render_lifelike_60fps_human_shot
@@ -55,7 +56,7 @@ def _resolve_safe_local_image(raw_path: str) -> Optional[Path]:
         )
         if not any(cand == root or root in cand.parents for root in allowed_roots):
             return None
-        if cand.is_file() and cand.suffix.lower() in (".jpg", ".jpeg", ".png", ".webp") and cand.stat().st_size > 5_000:
+        if cand.is_file() and cand.suffix.lower() in (".jpg", ".jpeg", ".png", ".webp") and cand.stat().st_size:
             return cand
     except Exception:
         return None
@@ -263,11 +264,7 @@ def _make_camcorder_rec_overlay_png(width: int, height: int, out_png: Path) -> P
     dot_cy = margin + int(height * 0.042)
     dr.ellipse((dot_cx - dot_r, dot_cy - dot_r, dot_cx + dot_r, dot_cy + dot_r), fill=(239, 68, 68, 250))
 
-    fnt: ImageFont.FreeTypeFont | ImageFont.ImageFont
-    try:
-        fnt = ImageFont.truetype("/System/Library/Fonts/Supplemental/Arial Bold.ttf", max(32, int(width * 0.042)))
-    except Exception:
-        fnt = ImageFont.load_default()
+    fnt = load_system_font(max(32, int(width * 0.042)))
     dr.text((dot_cx + dot_r + 14, dot_cy - dot_r - 7), "REC", font=fnt, fill=white)
 
     # Top-right battery icon
@@ -372,6 +369,13 @@ def _format_srt_ts(sec: float) -> str:
     return f"{h:02d}:{m:02d}:{s:02d},{ms_part:03d}"
 
 
+def _shot_durations(duration: float, count: int, fps: int) -> list[float]:
+    # Round cumulative boundaries so repeated short cuts don't drift from the narration.
+    total_frames = max(count, round(duration * fps))
+    edges = [round(i * total_frames / count) for i in range(count + 1)]
+    return [(right - left) / fps for left, right in zip(edges, edges[1:])]
+
+
 def _fit_clip_to_duration_30fps(
     in_mp4: Path,
     out_mp4: Path,
@@ -380,6 +384,7 @@ def _fit_clip_to_duration_30fps(
     height: int,
     rec_overlay_png: Optional[Path] = None,
     fps: int = 30,
+    start_sec: Optional[float] = None,
 ) -> Path:
     """Scales any AI/fallback video clip cleanly to exact 1080x1920 target FPS (30 or 60fps) and target_dur."""
     ffmpeg, _ = ensure_ffmpeg()
@@ -396,7 +401,14 @@ def _fit_clip_to_duration_30fps(
     scale_f = f"scale={width}:{height}:force_original_aspect_ratio=increase,crop={width}:{height},setsar=1,{fps_interp}"
 
     # If clip is slightly shorter than target_dur, gently slow-stretch up to 1.25x or loop smoothly forward-reverse
-    if src_dur < target_dur - 0.15:
+    if start_sec is not None:
+        # Rapid cuts must advance through the source instead of replaying its first second.
+        in_args = [
+            "-stream_loop", "-1", "-ss", f"{start_sec % src_dur:.5f}",
+            "-t", f"{target_dur + 0.15:.5f}", "-i", str(in_mp4),
+        ]
+        v_core = f"[0:v]{scale_f},setpts=PTS-STARTPTS"
+    elif src_dur < target_dur - 0.15:
         ratio = target_dur / src_dur
         if ratio <= 1.28:
             v_core = f"[0:v]{scale_f},setpts={ratio:.4f}*PTS,trim=duration={target_dur:.3f},setpts=PTS-STARTPTS"
@@ -419,6 +431,7 @@ def _fit_clip_to_duration_30fps(
         in_args = ["-i", str(in_mp4)]
         v_core = f"[0:v]{scale_f},trim=duration={target_dur:.3f},setpts=PTS-STARTPTS"
 
+    v_core += f",tpad=stop_mode=clone:stop_duration=0.25,trim=duration={target_dur:.5f}"
     if rec_overlay_png and rec_overlay_png.exists():
         cmd = [
             ffmpeg, "-y", *in_args, "-i", str(rec_overlay_png),
@@ -457,9 +470,11 @@ async def create_long_cooking_vlog_video(
     preset = next((p for p in COOKING_VLOG_PRESETS if p["id"] == req.preset_id), COOKING_VLOG_PRESETS[0])
 
     # Build steps list (preset steps, user's custom line-by-line Vietnamese steps, or uploaded multi-photo sequence)
-    valid_step_photos = [p for p in (uploaded_step_photos or []) if p and p.exists() and p.stat().st_size > 4_000][:10]
+    valid_step_photos = [p for p in (uploaded_step_photos or []) if p and p.is_file() and p.stat().st_size][:10]
     bridged_koc_photo = _resolve_safe_local_image(req.precomputed_cook_path)
-    primary_cook_photo = uploaded_cook_photo if (uploaded_cook_photo and uploaded_cook_photo.exists()) else bridged_koc_photo
+    primary_cook_photo = uploaded_cook_photo if (uploaded_cook_photo and uploaded_cook_photo.is_file()) else bridged_koc_photo
+    if req.precomputed_cook_path.strip() and not primary_cook_photo and not valid_step_photos:
+        raise ValueError("Không tìm thấy ảnh mẫu đã khóa. Hãy bỏ khóa hoặc chọn lại ảnh.")
 
     steps_raw = list(preset["steps"])
     custom_step_lines = [ln.strip() for ln in (req.custom_steps_vi or "").splitlines() if ln.strip()]
@@ -505,7 +520,10 @@ async def create_long_cooking_vlog_video(
 
     # Scale durations proportionally to match requested total duration
     raw_sum = sum(float(s.get("dur", 4.5)) for s in steps_raw) or 39.0
-    scale_factor = float(req.duration_seconds) / raw_sum
+    hc_assets = get_hypercut_assets_dir()
+    taste_src = hc_assets / "tt_cook_taste_hook.jpg"
+    teaser_dur = 1.65 if req.tiktok_vlog_style == "reverse_hook_tasting" and taste_src.is_file() else 0.0
+    scale_factor = (float(req.duration_seconds) - teaser_dur) / raw_sum
 
     cook_dna = preset["cook_dna"]
     if req.custom_cook_prompt.strip():
@@ -546,7 +564,7 @@ async def create_long_cooking_vlog_video(
             w_p = proj_dir / f"vo_{idx_v + 1:02d}.wav"
             async with vo_sem:
                 dur_v = await _synth_narration_wav(txt_v, req.voice_id, w_p) if txt_v else 0.0
-            base_d = max(3.0, min(9.5, float(st_v.get("dur", 4.5)) * scale_factor))
+            base_d = float(st_v.get("dur", 4.5)) * scale_factor
             eff_d = max(base_d, dur_v + 0.45) if dur_v > 0.2 else base_d
             return txt_v, (w_p if dur_v > 0.2 else None), round(eff_d, 2)
 
@@ -559,7 +577,7 @@ async def create_long_cooking_vlog_video(
         for st in steps_raw:
             vo_texts.append("")
             vo_wavs.append(None)
-            step_durs.append(round(max(3.0, min(10.0, float(st.get("dur", 4.5)) * scale_factor)), 2))
+            step_durs.append(round(float(st.get("dur", 4.5)) * scale_factor, 2))
 
     # 2. Prepare keyframe + REAL 3D motion clip for EVERY scene!
     preview_files: list[str] = []
@@ -577,30 +595,25 @@ async def create_long_cooking_vlog_video(
     fps_int = 60 if int(req.target_fps) >= 50 else 30
     is_rapid_cut = req.cut_cadence != "classic_4_2s"
     shot_target_sec = cadence_target_seconds(req.cut_cadence)
-    hc_assets = get_hypercut_assets_dir()
     total_visual_cuts = 0
 
     from .tiktok_viral_formats import make_cooking_tiktok_step_overlay_rgba
 
     # Optional 1.65s Reverse-Hook First-Bite Tasting Teaser at 0:00 (@chou.iu 937K-like TikTok hook!)
-    teaser_dur = 0.0
-    if req.tiktok_vlog_style == "reverse_hook_tasting":
-        taste_src = hc_assets / "tt_cook_taste_hook.jpg"
-        if taste_src.exists():
-            teaser_dur = 1.65
-            teaser_ov = make_cooking_tiktok_step_overlay_rgba(
-                width, height, req.tiktok_vlog_style, 0, n_steps,
-                step_title_vi="Thử miếng đầu tiên nóng hổi!", dish_name_vi=req.dish_name,
-                is_overhead=False, is_teaser_hook=True,
-            )
-            teaser_mp4 = proj_dir / "cook_norm_00_teaser.mp4"
-            await asyncio.to_thread(
-                render_lifelike_60fps_human_shot,
-                taste_src, teaser_mp4, teaser_dur, width, height, fps_int,
-                "wide_24mm", True, False, teaser_ov, req.seed + 99, "cook_stir_scoop", 120.0,
-            )
-            norm_clips.append(teaser_mp4)
-            total_visual_cuts += 1
+    if teaser_dur:
+        teaser_ov = make_cooking_tiktok_step_overlay_rgba(
+            width, height, req.tiktok_vlog_style, 0, n_steps,
+            step_title_vi="Thử miếng đầu tiên nóng hổi!", dish_name_vi=req.dish_name,
+            is_overhead=False, is_teaser_hook=True,
+        )
+        teaser_mp4 = proj_dir / "cook_norm_00_teaser.mp4"
+        await asyncio.to_thread(
+            render_lifelike_60fps_human_shot,
+            taste_src, teaser_mp4, teaser_dur, width, height, fps_int,
+            "wide_24mm", True, False, teaser_ov, req.seed + 99, "cook_stir_scoop", 120.0,
+        )
+        norm_clips.append(teaser_mp4)
+        total_visual_cuts += 1
 
     caps = motion_capabilities(req.hf_token, req.muse_api_key, req.gemini_api_key)
     has_any_gpu_key = any(caps.values())
@@ -622,8 +635,8 @@ async def create_long_cooking_vlog_video(
             _fit_cover(Image.open(valid_step_photos[i]), width, height).save(kf_path, format="JPEG", quality=94)
         elif not has_custom_visual and cached_step.exists() and cached_step.stat().st_size > 15_000:
             _fit_cover(Image.open(cached_step), width, height).save(kf_path, format="JPEG", quality=94)
-        elif uploaded_cook_photo and uploaded_cook_photo.exists() and i == 0 and not is_overhead:
-            _fit_cover(Image.open(uploaded_cook_photo), width, height).save(kf_path, format="JPEG", quality=94)
+        elif primary_cook_photo and i == 0 and not is_overhead:
+            _fit_cover(Image.open(primary_cook_photo), width, height).save(kf_path, format="JPEG", quality=94)
         else:
             if is_overhead:
                 img_prompt = st["image_action"].replace("OVERHEAD_ONLY:", "").strip()
@@ -650,8 +663,8 @@ async def create_long_cooking_vlog_video(
             )
             # If this step had a verified preset/bridged image and fetch fell back, prefer the real human kitchen/model photo!
             if kf_path.stat().st_size < 12_000:
-                if bridged_koc_photo and bridged_koc_photo.exists() and not is_overhead:
-                    _fit_cover(Image.open(bridged_koc_photo), width, height).save(kf_path, format="JPEG", quality=94)
+                if primary_cook_photo and not is_overhead:
+                    _fit_cover(Image.open(primary_cook_photo), width, height).save(kf_path, format="JPEG", quality=94)
                 elif cached_step.exists() and cached_step.stat().st_size > 15_000:
                     _fit_cover(Image.open(cached_step), width, height).save(kf_path, format="JPEG", quality=94)
 
@@ -698,7 +711,7 @@ async def create_long_cooking_vlog_video(
                         pass
             except Exception:
                 if req.require_real_motion:
-                    raise RuntimeError(NO_MOTION_WARNING)
+                    raise RuntimeError(f"Không thể tạo chuyển động 3D cho cảnh {i + 1}. Hãy kiểm tra dịch vụ và khóa API.")
                 if not has_any_gpu_key:
                     consecutive_anon_failures += 1
 
@@ -717,7 +730,7 @@ async def create_long_cooking_vlog_video(
             combined_ov_rgba: Optional[np.ndarray] = np.dstack([np.clip(rgb_o, 0, 255).astype(np.uint8), np.clip(a_o * 255.0, 0, 255).astype(np.uint8)])
         else:
             combined_ov_rgba = tiktok_step_ov if tiktok_step_ov is not None else use_rec_rgba
-        if combined_ov_rgba is not None and use_rec is None:
+        if tiktok_step_ov is not None:
             step_ov_png = proj_dir / f"step_ov_{i + 1:02d}.png"
             Image.fromarray(combined_ov_rgba, mode="RGBA").save(step_ov_png)
             use_rec = step_ov_png
@@ -760,8 +773,8 @@ async def create_long_cooking_vlog_video(
             if is_rapid_cut and step_dur >= shot_target_sec * 1.6:
                 # Cut real 3D video clip into brisk multi-focal 1s sub-shots at target FPS!
                 n_sub = max(2, min(8, int(round(step_dur / shot_target_sec))))
-                sub_dur = step_dur / n_sub
-                for sub_i in range(n_sub):
+                start_sec = 0.0
+                for sub_i, sub_dur in enumerate(_shot_durations(step_dur, n_sub, fps_int)):
                     sub_out = proj_dir / f"cook_norm_{i + 1:02d}_{sub_i + 1:02d}.mp4"
                     await asyncio.to_thread(
                         _fit_clip_to_duration_30fps,
@@ -772,7 +785,9 @@ async def create_long_cooking_vlog_video(
                         height,
                         use_rec,
                         fps_int,
+                        start_sec,
                     )
+                    start_sec += sub_dur
                     norm_clips.append(sub_out)
                     total_visual_cuts += 1
             else:
@@ -792,7 +807,7 @@ async def create_long_cooking_vlog_video(
         elif is_rapid_cut:
             # HYPER-CUT 1-SECOND / SUB-SECOND MULTI-ANGLE 60FPS LIFELIKE LIMB-KINEMATICS MONTAGE!
             n_sub = max(2, min(10, int(round(step_dur / max(0.45, shot_target_sec)))))
-            sub_dur = round(step_dur / n_sub, 3)
+            sub_durs = _shot_durations(step_dur, n_sub, fps_int)
             if is_overhead:
                 sub_framings = ["wide_24mm", "action_macro_50mm", "overhead_showcase", "medium_35mm"]
             else:
@@ -807,7 +822,7 @@ async def create_long_cooking_vlog_video(
                 render_lifelike_60fps_human_shot(
                     src_for_sub,
                     sub_out,
-                    sub_dur,
+                    sub_durs[sub_i],
                     width,
                     height,
                     fps_int,
@@ -979,9 +994,8 @@ async def create_long_cooking_vlog_video(
     )
 
     if req.burn_subtitles and srt_path and srt_path.exists():
-        esc_srt = str(srt_path).replace("\\", "\\\\").replace(":", "\\:")
         sub_vf = (
-            f"subtitles='{esc_srt}':force_style='FontName=Arial,FontSize=15,PrimaryColour=&H00FFFFFF,"
+            f"subtitles='{srt_path.name}':force_style='FontName=Arial,FontSize=15,PrimaryColour=&H00FFFFFF,"
             f"OutlineColour=&H00000000,BorderStyle=1,Outline=2,Shadow=1,Alignment=2,MarginV=55'"
         )
         mux_cmd = [
@@ -995,7 +1009,7 @@ async def create_long_cooking_vlog_video(
             "-map", "0:v:0", "-map", "1:a:0",
             "-c:v", "copy", "-c:a", "aac", "-b:a", "192k", "-shortest", "-movflags", "+faststart", str(out_mp4),
         ]
-    await asyncio.to_thread(subprocess.run, mux_cmd, check=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+    await asyncio.to_thread(subprocess.run, mux_cmd, cwd=proj_dir, check=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
 
     # Thumbnail from overhead food showcase or first frame
     thumb_src = proj_dir / (preview_files[4] if len(preview_files) >= 5 else preview_files[0])

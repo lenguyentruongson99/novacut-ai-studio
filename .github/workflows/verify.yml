@@ -1,0 +1,74 @@
+name: NovaCut desktop
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+permissions:
+  contents: read
+
+jobs:
+  desktop:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, ubuntu-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    env:
+      PYTHONUTF8: "1"
+      NOVACUT_NO_BROWSER: "1"
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Install from the Windows launcher
+        if: runner.os == 'Windows'
+        shell: cmd
+        run: call Mo_NovaCut_AI_Studio.bat --setup-only
+      - name: Install from the macOS or Linux launcher
+        if: runner.os != 'Windows'
+        run: bash run.sh --setup-only
+      - name: Check server, second launch, Node.js and offline tests
+        shell: bash
+        run: |
+          if [ "$RUNNER_OS" = "Windows" ]; then
+            python_bin=.venv/Scripts/python.exe
+          else
+            python_bin=.venv/bin/python
+          fi
+          "$python_bin" -c "from app.config import ensure_runtime_paths; import subprocess; ensure_runtime_paths(); subprocess.run(['node', '--version'], check=True)"
+          "$python_bin" tests/smoke_launch.py
+          "$python_bin" -u - <<'PY'
+          import faulthandler
+          import subprocess
+          import unittest
+          from app.config import ensure_ffmpeg
+
+          for tool in ensure_ffmpeg():
+              print(subprocess.check_output([tool, "-version"], timeout=15).splitlines()[0])
+
+          class DesktopResult(unittest.TextTestResult):
+              def startTest(self, test):
+                  faulthandler.dump_traceback_later(60, repeat=True)
+                  super().startTest(test)
+
+              def stopTest(self, test):
+                  faulthandler.cancel_dump_traceback_later()
+                  super().stopTest(test)
+
+              def addError(self, test, err):
+                  super().addError(test, err)
+                  self.stream.writeln(self.errors[-1][1])
+
+              def addFailure(self, test, err):
+                  super().addFailure(test, err)
+                  self.stream.writeln(self.failures[-1][1])
+
+          suite = unittest.defaultTestLoader.discover("tests")
+          result = unittest.TextTestRunner(verbosity=2, resultclass=DesktopResult).run(suite)
+          raise SystemExit(not result.wasSuccessful())
+          PY

@@ -3,6 +3,7 @@ from __future__ import annotations
 from pathlib import Path
 from PIL import Image, ImageDraw, ImageFont
 
+from ..frame_designer import load_system_font
 from .video_engines import _fit_cover
 
 MAC_UNICODE_FONT_FILE = Path("/System/Library/Fonts/Supplemental/Arial Unicode.ttf")
@@ -30,16 +31,17 @@ def generate_viral_thumbnail(
 
     font_big_sz = max(32, int(min(width, height) * 0.068))
     font_sm_sz = max(18, int(min(width, height) * 0.032))
-    try:
-        if MAC_UNICODE_FONT_FILE.exists():
-            font_big = ImageFont.truetype(str(MAC_UNICODE_FONT_FILE), font_big_sz)
-            font_sm = ImageFont.truetype(str(MAC_UNICODE_FONT_FILE), font_sm_sz)
-        else:
-            font_big = ImageFont.load_default()
-            font_sm = ImageFont.load_default()
-    except Exception:
-        font_big = ImageFont.load_default()
-        font_sm = ImageFont.load_default()
+
+    def title_font(size: int):
+        if MAC_UNICODE_FONT_FILE.is_file():
+            try:
+                return ImageFont.truetype(str(MAC_UNICODE_FONT_FILE), size)
+            except OSError:
+                pass
+        return load_system_font(size, bold=False)
+
+    font_big = title_font(font_big_sz)
+    font_sm = title_font(font_sm_sz)
 
     # Top-left glowing badge
     bx, by = 36, 34

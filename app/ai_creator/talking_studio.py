@@ -163,6 +163,8 @@ async def create_talking_mc_video(
             cmd = [
                 ffmpeg,
                 "-y",
+                "-loglevel",
+                "error",
                 "-f",
                 "rawvideo",
                 "-pix_fmt",
@@ -225,9 +227,10 @@ async def create_talking_mc_video(
                 fr = Image.alpha_composite(fr.convert("RGBA"), ov).convert("RGB")
                 proc.stdin.write(fr.tobytes())
 
-            proc.stdin.close()
-            if proc.wait() != 0:
-                raise RuntimeError("Lỗi xuất khung hình Nữ MC.")
+            _, stderr = proc.communicate()
+            err = stderr.decode("utf-8", errors="replace")
+            if proc.returncode != 0:
+                raise RuntimeError(f"Lỗi xuất khung hình Nữ MC: {err[-300:]}")
 
         await asyncio.to_thread(_render_mc)
 

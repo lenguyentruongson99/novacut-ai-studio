@@ -13,8 +13,9 @@ from PIL import Image, ImageDraw, ImageEnhance
 import soundfile as sf
 import yt_dlp
 
+from ..frame_designer import load_system_font
 from .config import BASE_DIR, BUILTIN_BEATS, DANCE_STYLES, DANCER_PRESETS, ensure_ffmpeg
-from .motion_engine import NO_MOTION_WARNING, animate_real_human_clip
+from .motion_engine import NO_MOTION_WARNING, animate_real_human_clip, motion_capabilities
 from .prompt_director import _translate_to_en
 from .schemas import DanceGenerateRequest
 from .thumbnail_gen import generate_viral_thumbnail
@@ -27,7 +28,6 @@ from .video_engines import (
     generate_muse_cloud_clip,
     generate_veo3_clip,
     generate_viggle_remake_dance_clip,
-    generate_wan_realistic_dance_clip,
     target_dimensions,
 )
 
@@ -254,6 +254,8 @@ def prepare_uploaded_music(in_audio: Path, out_wav: Path, max_duration: float) -
 def analyze_music_beats(wav_path: Path, fps: int = 24) -> dict:
     audio, sr = sf.read(str(wav_path), dtype="float32", always_2d=True)
     mono = np.mean(audio, axis=1)
+    if not mono.size:
+        raise ValueError("Tệp âm thanh không có dữ liệu để phân tích nhịp.")
     duration = mono.size / sr
     total_frames = max(fps, int(round(duration * fps)))
     hop = max(1, int(round(sr / fps)))
@@ -598,8 +600,8 @@ def render_beat_choreography_video(
         raw_video.unlink(missing_ok=True)
         return bpm
 
-    beat_data = analyze_music_beats(music_wav, fps=24)
-    fps = 24
+    fps = fps_int
+    beat_data = analyze_music_beats(music_wav, fps=fps)
     total_frames = beat_data["total_frames"]
     bpm = beat_data["bpm"]
     kick_env = beat_data["kick_env"]
@@ -726,9 +728,9 @@ def render_beat_choreography_video(
             pct = 62 + int(f_idx * 30 / max(1, total_frames))
             progress_cb(pct, f"Đang dựng MV vũ đạo đa góc máy {bpm} BPM ({int(f_idx * 100 / total_frames)}%)...")
 
-    proc.stdin.close()
-    err = proc.stderr.read().decode("utf-8", errors="replace") if proc.stderr else ""
-    if proc.wait() != 0:
+    _, stderr = proc.communicate()
+    err = stderr.decode("utf-8", errors="replace")
+    if proc.returncode != 0:
         raise RuntimeError(f"Lỗi dựng hình nhảy theo nhạc: {err[-300:]}")
 
     subprocess.run(
@@ -817,10 +819,7 @@ def _make_shop_tag_overlay_png(width: int, height: int, shop_tag_text: str, out_
         fnt = ImageFont.truetype("/System/Library/Fonts/SFNSRounded.ttf", max(24, int(width * 0.028)))
         fnt.set_variation_by_axes([400, 760])
     except Exception:
-        try:
-            fnt = ImageFont.truetype("/System/Library/Fonts/Supplemental/Arial Bold.ttf", max(24, int(width * 0.028)))
-        except Exception:
-            fnt = ImageFont.load_default()
+        fnt = load_system_font(max(24, int(width * 0.028)), family="rounded_edtech")
     bb = dr.textbbox((0, 0), txt, font=fnt)
     tw, th = bb[2] - bb[0], bb[3] - bb[1]
     px, py = 22, 12
@@ -879,7 +878,7 @@ def assemble_realistic_tiktok_dance_mp4(
         text=True,
     )
     try:
-        phrase_dur = max(1.5, float((pr.stdout or "").strip()))
+        phrase_dur = max(1 / target_fps, float((pr.stdout or "").strip()))
     except Exception:
         phrase_dur = 3.6
 
@@ -919,10 +918,12 @@ def assemble_realistic_tiktok_dance_mp4(
         loop_input = ["-stream_loop", "-1", "-t", f"{target_dur:.3f}", "-i", str(unit_mp4)]
         base_v_chain = f"[0:v]fps={fps_int}"
     else:
-        loop_input = ["-t", f"{target_dur:.3f}", "-i", str(joined_raw)]
+        # Read enough input for the BPM speed-up, then trim after retiming.
+        loop_input = ["-t", f"{target_dur * ideal_speed + 0.2:.3f}", "-i", str(joined_raw)]
         base_v_chain = (
             f"[0:v]setpts={pts_mul:.4f}*PTS,{fps_flt},scale={width}:{height}:force_original_aspect_ratio=increase,"
-            f"crop={width}:{height},unsharp=5:5:0.45:3:3:0.0"
+            f"crop={width}:{height},unsharp=5:5:0.45:3:3:0.0,"
+            f"tpad=stop_mode=clone:stop_duration=0.5,trim=duration={target_dur:.3f}"
         )
 
     a_filter = (
@@ -1001,8 +1002,6 @@ def render_hypercut_60fps_fashion_video(
     n_shots = max(6, min(90, int(round(total_dur / shot_target))))
     base_dur = total_dur / n_shots
     framing_cycle = ["wide_24mm", "action_macro_50mm", "face_reaction_85mm", "medium_35mm"]
-
-    from concurrent.futures import ThreadPoolExecutor
 
     kin_style = (
         "dance_soi_dong"
@@ -1102,17 +1101,16 @@ async def prepare_fashion_model_portrait(
     """
     preview_files: list[str] = []
     preset = next((p for p in DANCER_PRESETS if p["id"] == req.preset_id), DANCER_PRESETS[0])
-    style_meta = next((s for s in DANCE_STYLES if s["id"] == req.dance_style_id), DANCE_STYLES[0])
-    poses_list: list[str] = style_meta["poses"]
 
     # Case A: Reuse already-approved Virtual Try-On portrait across multiple songs!
     if req.precomputed_model_path.strip():
         pre_p = Path(req.precomputed_model_path.strip()).expanduser().resolve()
-        if pre_p.exists():
-            dest = proj_dir / "pose_01.jpg"
-            _fit_cover(Image.open(pre_p), width, height).save(dest, format="JPEG", quality=94)
-            preview_files.append(dest.name)
-            return dest, preview_files, "Ảnh mẫu đã mặc đồ sẵn"
+        if not pre_p.is_file():
+            raise ValueError("Không tìm thấy ảnh mẫu đã khóa. Hãy bỏ khóa hoặc chọn lại ảnh.")
+        dest = proj_dir / "pose_01.jpg"
+        _fit_cover(Image.open(pre_p), width, height).save(dest, format="JPEG", quality=94)
+        preview_files.append(dest.name)
+        return dest, preview_files, "Ảnh mẫu đã mặc đồ sẵn"
 
     # Case B: Base model image (uploaded model photo OR photorealistic Flux generation)
     base_model_path = proj_dir / ("model_base.jpg" if (uploaded_garment and uploaded_garment.exists()) else "pose_01.jpg")
@@ -1364,6 +1362,8 @@ async def create_female_dance_video(
                     ] if p.exists()
                 ]
             )
+            if not haul_sets:
+                haul_sets = after_fits or [before_fit]
             v_previews = []
             for idx_h, hp in enumerate(haul_sets, start=1):
                 dst_h = proj_dir / f"haul_set_{idx_h:02d}.jpg"
@@ -1434,10 +1434,25 @@ async def create_female_dance_video(
         and not has_cloud_gpu_key
         and not req.require_real_motion
     )
+    # Honor an approved outfit even when turbo bypasses the cloud motion engine.
+    # Preparing it once also keeps local and provider-specific modes consistent.
+    uses_cloud_engine = not skip_anon_cloud_wait and req.motion_mode in (
+        "wan22_realistic_dance", "viggle_motion_clone", "kling_fal_cloud", "veo3_dance", "musepose_cloud"
+    )
+    if not uses_cloud_engine and (
+        req.precomputed_model_path.strip() or (uploaded_garment and uploaded_garment.is_file())
+    ):
+        uploaded_photo, _, _ = await prepare_fashion_model_portrait(
+            req, proj_dir, width, height, uploaded_photo, uploaded_garment, progress_cb
+        )
     # =========================================================================
     # MODE 1 (NEW DEFAULT): REALISTIC WAN 2.2 / VIGGLE MOTION-CLONE / KLING DANCE
     # =========================================================================
-    if (not skip_anon_cloud_wait) and req.motion_mode in ("wan22_realistic_dance", "viggle_motion_clone", "kling_fal_cloud"):
+    if uses_cloud_engine:
+        if req.motion_mode == "veo3_dance" and not (req.gemini_api_key or "").strip():
+            raise ValueError("Chưa nhập Gemini API Key để gọi mô hình Google Veo 3.")
+        if req.motion_mode == "musepose_cloud" and not (req.muse_api_key or "").strip():
+            raise ValueError("Chưa nhập API Key Fal.ai cho chế độ Muse Cloud.")
         ref_img, preview_files, vton_used = await prepare_fashion_model_portrait(
             req=req,
             proj_dir=proj_dir,
@@ -1451,7 +1466,45 @@ async def create_female_dance_video(
         raw_clips: list[Path] = []
         engine_used = ""
 
-        if req.motion_mode == "viggle_motion_clone":
+        if req.motion_mode == "veo3_dance":
+            n_clips = max(1, int(math.ceil(actual_dur / 6.0)))
+            cur_frame = ref_img
+            for ci in range(n_clips):
+                if progress_cb:
+                    progress_cb(25 + int(ci * 55 / n_clips), f"Google Veo 3 đang tạo đoạn nhảy #{ci + 1}/{n_clips}...")
+                c_out = proj_dir / f"veo_dance_{ci + 1:02d}.mp4"
+                dance_p = (
+                    f"{identity}. {poses_list[ci % len(poses_list)]}. "
+                    "Smooth realistic dance choreography in rhythm to upbeat music, fluid full-body dance movement, 24fps."
+                )
+                await generate_veo3_clip(
+                    prompt=dance_p,
+                    out_mp4=c_out,
+                    api_key=req.gemini_api_key or "",
+                    veo_model=req.veo_model,
+                    aspect_ratio=req.aspect_ratio,
+                    init_image_path=cur_frame,
+                )
+                raw_clips.append(c_out)
+                if ci + 1 < n_clips:
+                    cur_frame = await asyncio.to_thread(extract_last_frame, c_out, proj_dir / f"veo_last_{ci + 1:02d}.png")
+            engine_used = "Google Veo 3"
+        elif req.motion_mode == "musepose_cloud":
+            if progress_cb:
+                progress_cb(35, "Đang tạo chuyển động nhảy trên Fal.ai...")
+            raw_muse = proj_dir / "muse_raw.mp4"
+            await generate_muse_cloud_clip(
+                prompt=f"{identity}, realistic full-body rhythmic dance performance",
+                out_mp4=raw_muse,
+                provider="fal",
+                api_key=req.muse_api_key or "",
+                endpoint="fal-ai/wan-i2v",
+                ref_image_path=ref_img,
+                driving_video_url=req.muse_driving_video_url or req.driving_dance_url.strip() or None,
+            )
+            raw_clips.append(raw_muse)
+            engine_used = "Wan I2V (Fal.ai)"
+        elif req.motion_mode == "viggle_motion_clone":
             drv_vid: Optional[Path] = uploaded_driving_video if (uploaded_driving_video and uploaded_driving_video.exists()) else None
             drv_url = (req.driving_dance_url or req.music_url or preset.get("ref_tiktok_url") or "").strip()
             if drv_vid is None and drv_url:
@@ -1479,7 +1532,7 @@ async def create_female_dance_video(
                 except Exception:
                     pass
 
-        if req.motion_mode == "kling_fal_cloud":
+        elif req.motion_mode == "kling_fal_cloud":
             if progress_cb:
                 progress_cb(45, "🔥 Kling AI / Wan Cloud đang dựng chuyển động nhảy thật (múa tay • uốn eo) của người mẫu...")
             c1 = proj_dir / "kling_clip_01.mp4"
@@ -1496,7 +1549,7 @@ async def create_female_dance_video(
                 aspect_ratio=req.aspect_ratio,
             )
             raw_clips.append(c1)
-        elif not raw_clips:
+        if not raw_clips:
             if progress_cb:
                 progress_cb(40, "💃 Động cơ Chuyển Động Thật (Kling / Veo 3 / Wan 2.2) đang tạo múa tay, uốn eo, lắc hông & độ rũ vải thật...")
             try:
@@ -1541,13 +1594,13 @@ async def create_female_dance_video(
                         pass
             except Exception:
                 if req.require_real_motion:
-                    raise RuntimeError(NO_MOTION_WARNING)
+                    raise RuntimeError("Không thể tạo chuyển động 3D. Hãy kiểm tra dịch vụ và khóa API.")
                 if progress_cb:
                     progress_cb(55, "⚡ GPU đám mây miễn phí đang hết lượt ẩn danh — chuyển sang tách nền phòng tĩnh + lắc eo/vai tự nhiên (dán HF Token miễn phí hoặc Fal Key để có múa tay 3D 100%)...")
 
         if raw_clips:
             if progress_cb:
-                progress_cb(86, f"🎵 Đang khớp nhịp nhạc {bpm} BPM, nâng nét Full HD 1080×1920 30fps & xuất MP4...")
+                progress_cb(86, f"🎵 Đang khớp nhịp nhạc {bpm} BPM, xuất Full HD {width}×{height} {req.target_fps}fps...")
             out_mp4 = proj_dir / "output.mp4"
             await asyncio.to_thread(
                 assemble_realistic_tiktok_dance_mp4,
@@ -1562,6 +1615,7 @@ async def create_female_dance_video(
                 req.shop_safe_audio,
                 req.target_fps,
             )
+            await asyncio.to_thread(_apply_optional_conversion_pill, out_mp4, req.target_fps)
             thumb = await asyncio.to_thread(
                 generate_viral_thumbnail,
                 ref_img,
@@ -1590,102 +1644,6 @@ async def create_female_dance_video(
     preview_files = []
     pose_paths: list[Path] = []
 
-    if req.motion_mode == "veo3_dance":
-        ref_img = uploaded_photo if (uploaded_photo and uploaded_photo.exists()) else (proj_dir / "pose_01.jpg")
-        if not ref_img.exists():
-            if progress_cb:
-                progress_cb(18, "Đang tạo ảnh mẫu nhân vật nữ giống thật cho Veo 3...")
-            await asyncio.to_thread(
-                fetch_photorealistic_image,
-                f"{identity}, standing naturally facing camera with relaxed arms and soft natural expression",
-                ref_img,
-                width,
-                height,
-                req.seed,
-                req.hf_token,
-                preset["id"],
-            )
-        preview_files.append(ref_img.name)
-
-        n_clips = max(1, int(math.ceil(actual_dur / 6.0)))
-        veo_clips: list[Path] = []
-        cur_frame = ref_img
-        for ci in range(n_clips):
-            if progress_cb:
-                progress_cb(25 + int(ci * 55 / n_clips), f"Google Veo 3 đang tạo đoạn nhảy #{ci + 1}/{n_clips}...")
-            c_out = proj_dir / f"veo_dance_{ci + 1:02d}.mp4"
-            dance_p = (
-                f"{identity}. {poses_list[ci % len(poses_list)]}. "
-                f"Smooth realistic dance choreography in rhythm to upbeat music, fluid full-body dance movement, 24fps."
-            )
-            await generate_veo3_clip(
-                prompt=dance_p,
-                out_mp4=c_out,
-                api_key=req.gemini_api_key or "",
-                veo_model=req.veo_model,
-                aspect_ratio=req.aspect_ratio,
-                init_image_path=cur_frame,
-            )
-            veo_clips.append(c_out)
-            cur_frame = extract_last_frame(c_out, proj_dir / f"veo_last_{ci + 1:02d}.png")
-
-        ffmpeg, _ = ensure_ffmpeg()
-        concat_txt = proj_dir / "concat.txt"
-        concat_txt.write_text("\n".join(f"file '{c.name}'" for c in veo_clips), encoding="utf-8")
-        out_mp4 = proj_dir / "output.mp4"
-        await asyncio.to_thread(
-            subprocess.run,
-            [
-                ffmpeg, "-y", "-f", "concat", "-safe", "0", "-i", str(concat_txt),
-                "-i", str(music_wav), "-map", "0:v:0", "-map", "1:a:0",
-                "-c:v", "copy", "-c:a", "aac", "-shortest", "-movflags", "+faststart", str(out_mp4),
-            ],
-            cwd=str(proj_dir), check=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-        )
-        thumb = await asyncio.to_thread(generate_viral_thumbnail, ref_img, proj_dir / "thumbnail.jpg", req.title, "AI DANCE MV", width, height)
-        beat_info = await asyncio.to_thread(analyze_music_beats, music_wav, 24)
-        return {"output_mp4": out_mp4, "thumbnail": thumb.name, "preview_images": preview_files, "bpm": beat_info["bpm"]}
-
-    if req.motion_mode == "musepose_cloud":
-        ref_img = uploaded_photo if (uploaded_photo and uploaded_photo.exists()) else (proj_dir / "pose_01.jpg")
-        if not ref_img.exists():
-            await asyncio.to_thread(
-                fetch_photorealistic_image,
-                f"{identity}, standing naturally facing camera with relaxed arms and soft natural expression",
-                ref_img,
-                width,
-                height,
-                req.seed,
-                req.hf_token,
-                preset["id"],
-            )
-        preview_files.append(ref_img.name)
-        raw_muse = proj_dir / "muse_raw.mp4"
-        await generate_muse_cloud_clip(
-            prompt=f"{identity}, realistic full-body rhythmic dance performance",
-            out_mp4=raw_muse,
-            provider="fal",
-            api_key=req.muse_api_key or "",
-            endpoint="fal-ai/wan-i2v",
-            ref_image_path=ref_img,
-            driving_video_url=req.muse_driving_video_url,
-        )
-        ffmpeg, _ = ensure_ffmpeg()
-        out_mp4 = proj_dir / "output.mp4"
-        await asyncio.to_thread(
-            subprocess.run,
-            [
-                ffmpeg, "-y", "-stream_loop", "-1", "-i", str(raw_muse), "-i", str(music_wav),
-                "-map", "0:v:0", "-map", "1:a:0", "-t", f"{actual_dur:.2f}",
-                "-c:v", "libx264", "-preset", "veryfast", "-pix_fmt", "yuv420p",
-                "-c:a", "aac", "-movflags", "+faststart", str(out_mp4),
-            ],
-            check=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-        )
-        thumb = await asyncio.to_thread(generate_viral_thumbnail, ref_img, proj_dir / "thumbnail.jpg", req.title, "MUSE DANCE", width, height)
-        beat_info = await asyncio.to_thread(analyze_music_beats, music_wav, 24)
-        return {"output_mp4": out_mp4, "thumbnail": thumb.name, "preview_images": preview_files, "bpm": beat_info["bpm"]}
-
     # Instant 100% Free Photorealistic Limb-Kinematics & Multi-Pose Choreography Modes
     hc_seq_dir = BASE_DIR / "static" / "realistic_hypercut"
     preset_multipose_map = {
@@ -1697,7 +1655,10 @@ async def create_female_dance_video(
         "tt_beatdrop_glam_red": ["tt_trans_after_glam_01.jpg", "tt_trans_after_glam_02.jpg"],
         "tt_vanity_fitcheck_crop": ["tt_mirror_fitcheck_01.jpg", "tt_mirror_fitcheck_02.jpg"],
     }
-    use_bundled_multipose = (not user_had_custom_photo) and (preset["id"] in preset_multipose_map)
+    use_bundled_multipose = (
+        not user_had_custom_photo and req.seed == 2026 and not fallback_single_groove
+        and req.motion_mode != "single_photo_groove" and preset["id"] in preset_multipose_map
+    )
 
     if use_bundled_multipose:
         seq_names = preset_multipose_map[preset["id"]]
@@ -1716,7 +1677,7 @@ async def create_female_dance_video(
         pose_paths.append(fitted_path)
         preview_files.append(fitted_path.name)
 
-    if not pose_paths and (req.motion_mode == "single_photo_groove" or fallback_single_groove):
+    if not pose_paths and (req.motion_mode == "single_photo_groove" or fallback_single_groove or skip_anon_cloud_wait):
         if progress_cb:
             progress_cb(25, "AI đang chụp ảnh chân dung toàn thân nhân vật nữ siêu thực...")
         p1 = proj_dir / "pose_01.jpg"
@@ -1729,6 +1690,7 @@ async def create_female_dance_video(
             req.seed,
             req.hf_token,
             preset["id"],
+            not user_had_custom_photo and req.seed == 2026,
         )
         pose_paths.append(p1)
         preview_files.append(p1.name)
@@ -1746,6 +1708,7 @@ async def create_female_dance_video(
                 req.seed,
                 req.hf_token,
                 preset["id"],
+                not user_had_custom_photo and req.seed == 2026,
             )
             p_b = fetch_photorealistic_image(
                 f"{identity}, {selected_poses[1]}, consistent real human face and identical outfit",
@@ -1817,7 +1780,7 @@ async def create_female_dance_video(
             req.shop_safe_audio,
         )
 
-        await asyncio.to_thread(_apply_optional_conversion_pill, out_mp4, fps_out)
+    await asyncio.to_thread(_apply_optional_conversion_pill, out_mp4, fps_out)
 
     thumb = await asyncio.to_thread(
         generate_viral_thumbnail,

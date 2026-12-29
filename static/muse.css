@@ -1,0 +1,171 @@
+/* Muse uses its own queue and Gateway connection. */
+#ws-creator:has(#c-muse:not(.hidden)) :is(#topGpuQuickBar, #aiCreatorHistoryCard, #aiCreatorResultCard) {
+  display: none !important;
+}
+.tab-btn[data-ctab="c-muse"]:not(.active) {
+  color: #bae6fd;
+  border-color: rgba(56,189,248,.4);
+}
+#c-muse {
+  font-size: 13px;
+  overflow-wrap: anywhere;
+  font-variant-numeric: tabular-nums;
+}
+#c-muse [hidden], #c-muse p:empty {
+  display: none !important;
+}
+#c-muse h3 {
+  font-size: 20px;
+}
+#c-muse a {
+  color: #7dd3fc;
+  text-underline-offset: 3px;
+}
+#c-muse .muse-help {
+  margin-top: 8px;
+  line-height: 1.6;
+  color: #cbd5e1;
+}
+#c-muse .muse-help summary {
+  cursor: pointer;
+  color: #7dd3fc;
+}
+#c-muse .muse-help ol {
+  margin: 6px 0 0 20px;
+}
+#c-muse .btn-ghost-sm {
+  padding: 6px 9px;
+  color: #cbd5e1;
+}
+#c-muse button:disabled {
+  opacity: .5;
+  cursor: not-allowed;
+}
+#c-muse .btn-ghost-sm:is(:hover, [aria-pressed="true"]) {
+  background: rgba(56,189,248,.13);
+  border-color: rgba(56,189,248,.5);
+  color: #bae6fd;
+}
+#c-muse .muse-row, #c-muse .muse-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 7px;
+}
+#c-muse .muse-row {
+  justify-content: space-between;
+}
+#c-muse :is(.muse-columns, .muse-connect, .muse-settings) {
+  display: grid;
+  gap: 12px;
+  margin-top: 14px;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+#c-muse .muse-columns {
+  align-items: start;
+  margin-top: 18px;
+}
+#c-muse .muse-connect {
+  grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr) auto;
+  align-items: end;
+}
+#c-muse label {
+  display: block;
+  min-width: 0;
+  font-weight: 600;
+  color: #e2e8f0;
+}
+#c-muse :is(input, select, textarea) {
+  width: 100%;
+  display: block;
+  margin-top: 5px;
+  font: inherit;
+  font-weight: 400;
+  padding: 8px 10px;
+  color: var(--text-main);
+  background: rgba(9,13,24,.85);
+  border: 1px solid rgba(255,255,255,.16);
+  border-radius: 9px;
+}
+#c-muse :is(input,select), #museCheck {
+  height: 40px;
+}
+#c-muse textarea {
+  resize: vertical;
+  min-height: 80px;
+}
+#c-muse .muse-settings .field-hint {
+  align-self: center;
+  margin-top: 0;
+}
+#c-muse .subpanel > .muse-row {
+  margin-bottom: 12px;
+}
+#c-muse #museStart, #museDetail .muse-row, #museDetail .muse-actions:not(:empty) {
+  margin-top: 12px;
+}
+#museEmpty {
+  margin: 32px auto;
+  max-width: 340px;
+  text-align: center;
+}
+#museBar {
+  display: block;
+  margin-top: 6px;
+  width: 100%;
+  height: 10px;
+  accent-color: #38bdf8;
+}
+#museAccounts {
+  color: #bae6fd;
+}
+#museItems {
+  margin-top: 10px;
+  overflow-y: auto;
+  max-height: 310px;
+  list-style: none;
+}
+#museItems li {
+  padding: 10px 0;
+  border-top: 1px solid var(--card-border);
+}
+#museItems .muse-row {
+  margin: 0 0 4px;
+  justify-content: flex-start;
+  gap: 12px;
+}
+#museItems span {
+  color: #cbd5e1;
+}
+#museItems small {
+  color: var(--text-muted);
+  display: block;
+}
+#c-muse [role="alert"], #c-muse .muse-error, #museItems .failed {
+  color: #fda4af;
+}
+#c-muse .muse-ok, #museItems .succeeded {
+  color: #6ee7b7;
+}
+#museItems .partial {
+  color: #fcd34d;
+}
+#museItems .running {
+  color: #7dd3fc;
+}
+@media (max-width: 950px) {
+  #c-muse .muse-columns {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+@media (max-width: 680px) {
+  #c-muse {
+    padding: 14px;
+  }
+  #c-muse .muse-connect {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  #c-muse .muse-settings {
+    grid-template-columns: repeat(auto-fit, minmax(min(150px, 100%), 1fr));
+  }
+}

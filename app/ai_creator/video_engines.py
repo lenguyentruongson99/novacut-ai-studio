@@ -16,6 +16,7 @@ import httpx
 import numpy as np
 from PIL import Image, ImageDraw, ImageFilter
 
+from ..media_utils import ffmpeg_has_encoder
 from .config import ensure_ffmpeg
 from .schemas import AspectRatioType
 
@@ -25,14 +26,7 @@ def target_dimensions(aspect_ratio: AspectRatioType) -> tuple[int, int]:
 
 
 def ffmpeg_has_videotoolbox() -> bool:
-    ffmpeg, _ = ensure_ffmpeg()
-    proc = subprocess.run(
-        [ffmpeg, "-encoders"],
-        stdout=subprocess.PIPE,
-        stderr=subprocess.DEVNULL,
-        text=True,
-    )
-    return " h264_videotoolbox " in proc.stdout
+    return ffmpeg_has_encoder("h264_videotoolbox")
 
 
 def extract_last_frame(video_path: Path, out_png: Path) -> Path:
@@ -391,7 +385,7 @@ def _try_gradio_flux_krea_or_dev(
                 elif line.startswith("data:") and last_ev == "complete":
                     arr = json.loads(line[5:].strip())
                     if arr:
-                        img_url = _extract_gradio_media_url(base, "/gradio_api", arr[0]) if False else _extract_gradio_media_url(base_url, "/gradio_api", arr[0])
+                        img_url = _extract_gradio_media_url(base_url, "/gradio_api", arr[0])
                     break
                 elif last_ev == "error":
                     return None
@@ -638,12 +632,14 @@ def render_cinematic_motion_clip(
     ffmpeg, _ = ensure_ffmpeg()
     base_img = _fit_cover(Image.open(image_path), int(width * 1.18), int(height * 1.18))
     bw, bh = base_img.size
-    total_frames = max(24, int(round(duration * fps)))
+    total_frames = max(1, int(round(duration * fps)))
 
     enc = "h264_videotoolbox" if ffmpeg_has_videotoolbox() else "libx264"
     cmd = [
         ffmpeg,
         "-y",
+        "-loglevel",
+        "error",
         "-f",
         "rawvideo",
         "-pix_fmt",
@@ -709,9 +705,9 @@ def render_cinematic_motion_clip(
         )
         proc.stdin.write(frame.tobytes())
 
-    proc.stdin.close()
-    err = proc.stderr.read().decode("utf-8", errors="replace") if proc.stderr else ""
-    ret = proc.wait()
+    _, stderr = proc.communicate()
+    err = stderr.decode("utf-8", errors="replace")
+    ret = proc.returncode
     if ret != 0:
         raise RuntimeError(f"Lỗi xuất cảnh chuyển động: {err[-300:]}")
     return out_mp4

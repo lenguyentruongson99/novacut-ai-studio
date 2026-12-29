@@ -86,6 +86,10 @@ def _translate_from_vi(text: str, target_lang: str) -> str:
             return g_out.strip()
     except Exception:
         pass
+    try:
+        import translators as ts
+    except Exception:
+        return text.strip()
     for eng in ("bing", "alibaba"):
         try:
             to_code = "zh" if (target_lang == "zh" and eng == "alibaba") else target_lang

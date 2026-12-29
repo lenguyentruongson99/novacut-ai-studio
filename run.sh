@@ -1,74 +1,47 @@
 #!/usr/bin/env bash
-set -e
-
+set -euo pipefail
 cd "$(dirname "$0")"
-PORT="${PORT:-8765}"
-URL="http://127.0.0.1:${PORT}"
-RUNTIME_DIR="$(pwd)/.runtime"
-UV_BIN="${RUNTIME_DIR}/bin/uv"
+export PYTHONUTF8=1
+export UV_CACHE_DIR="${UV_CACHE_DIR:-$PWD/.runtime/uv-cache}"
+export UV_PYTHON_INSTALL_DIR="${UV_PYTHON_INSTALL_DIR:-$PWD/.runtime/python}"
+export UV_LINK_MODE="${UV_LINK_MODE:-copy}"
+export NOVACUT_UV="$PWD/.runtime/bin/uv"
 
-# ------------------------------------------------------------------------------
-# 1. Tự chuẩn bị Python 3.12 riêng cho dự án (macOS chỉ có sẵn Python 3.9 quá cũ)
-# ------------------------------------------------------------------------------
-ensure_uv() {
-  if [ -x "${UV_BIN}" ]; then
-    return 0
+bootstrap_uv() {
+  if [[ -x "$NOVACUT_UV" ]]; then return; fi
+  if command -v uv >/dev/null; then NOVACUT_UV="$(command -v uv)"; return; fi
+  case "$(uname -s)-$(uname -m)" in
+    Darwin-arm64) target=aarch64-apple-darwin; digest=9f29a3f22aff771cb5695eb5e3f77e359177e6d09ea0278b0aa3928ec6b63fb1 ;;
+    Darwin-x86_64) target=x86_64-apple-darwin; digest=07fdb9ee2c47f75a690aa112499a47795d16f4d4c6003e1fb039d129a7f75f45 ;;
+    Linux-x86_64) target=x86_64-unknown-linux-gnu; digest=5ef099434875a9c9178db4c6d058b829f9b0619aaf9258ee38dec848acc216b9 ;;
+    Linux-aarch64) target=aarch64-unknown-linux-gnu; digest=8c02faed8eca1fba99194a9ee56c4795ff78d894bb28559cc2898257d7a88fef ;;
+    *) echo "Chưa có bộ cài tự động cho hệ thống này. Hãy cài uv và Python 3.12." >&2; exit 1 ;;
+  esac
+  echo "Đang tải trình cài uv cho ${target}…"
+  mkdir -p .runtime/bin
+  stage="$(mktemp -d .runtime/uv-download.XXXXXXXX)"
+  trap 'rm -rf -- "$stage"' EXIT
+  url="https://github.com/astral-sh/uv/releases/download/0.14.0/uv-$target.tar.gz"
+  if command -v curl >/dev/null; then
+    curl --proto '=https' --proto-redir '=https' -fLsS --retry 2 --connect-timeout 20 -o "$stage/uv.tar.gz" "$url"
+  else
+    wget --https-only -O "$stage/uv.tar.gz" "$url"
   fi
-  if command -v uv >/dev/null 2>&1; then
-    mkdir -p "${RUNTIME_DIR}/bin"
-    ln -sf "$(command -v uv)" "${UV_BIN}"
-    return 0
+  if command -v sha256sum >/dev/null; then
+    actual="$(sha256sum "$stage/uv.tar.gz")"
+  else
+    actual="$(shasum -a 256 "$stage/uv.tar.gz")"
   fi
-  echo "⚙️ Đang tải bộ cài Python siêu tốc (uv) cho dự án..."
-  mkdir -p "${RUNTIME_DIR}/bin"
-  curl -LsSf https://astral.sh/uv/install.sh | \
-    env UV_INSTALL_DIR="${RUNTIME_DIR}/bin" UV_NO_MODIFY_PATH=1 INSTALLER_NO_MODIFY_PATH=1 sh >/dev/null
+  if [[ "${actual%% *}" != "$digest" ]]; then echo "Gói uv không khớp SHA-256. Hãy tải lại." >&2; exit 1; fi
+  tar -xzf "$stage/uv.tar.gz" -C "$stage" "uv-$target/uv"
+  mv "$stage/uv-$target/uv" "$NOVACUT_UV"
+  rm -rf -- "$stage"
+  trap - EXIT
 }
 
-REQ_HASH="$(shasum -a 256 requirements.txt | awk '{print $1}')"
-
-if [ ! -x ".venv/bin/python" ] || ! .venv/bin/python -c 'import sys; sys.exit(0 if sys.version_info >= (3, 10) else 1)' 2>/dev/null; then
-  echo "⚙️ Lần chạy đầu: đang cài Python 3.12 + toàn bộ thư viện (chỉ làm 1 lần, mất vài phút)..."
-  ensure_uv
-  export UV_PYTHON_INSTALL_DIR="${RUNTIME_DIR}/python"
-  export UV_CACHE_DIR="${RUNTIME_DIR}/uv-cache"
-  rm -rf .venv
-  "${UV_BIN}" python install 3.12
-  "${UV_BIN}" venv --python 3.12 .venv
-  "${UV_BIN}" pip install --python .venv/bin/python -r requirements.txt
-  echo "${REQ_HASH}" > .venv/.req_sha256
-elif [ "$(cat .venv/.req_sha256 2>/dev/null)" != "${REQ_HASH}" ]; then
-  echo "⚙️ Phát hiện thư viện mới trong requirements.txt — đang đồng bộ nhanh..."
-  if [ -x "${UV_BIN}" ]; then
-    UV_CACHE_DIR="${RUNTIME_DIR}/uv-cache" "${UV_BIN}" pip install --python .venv/bin/python -r requirements.txt
-  else
-    .venv/bin/python -m pip install -r requirements.txt
-  fi
-  echo "${REQ_HASH}" > .venv/.req_sha256
+bootstrap_uv
+if [[ -x .venv/bin/python ]] && .venv/bin/python -c 'import sys; sys.exit(sys.version_info[:2] != (3,12))' 2>/dev/null; then
+  exec .venv/bin/python launch.py "$@"
 fi
-
-# ------------------------------------------------------------------------------
-# 2. Mô hình tách nền u2netp (đã kèm sẵn trong workspace/ hoặc tải dự phòng)
-# ------------------------------------------------------------------------------
-if [ -s "workspace/u2net_models/models/u2netp/u2netp.onnx" ] && [ ! -s "$HOME/.u2net/u2netp.onnx" ]; then
-  mkdir -p "$HOME/.u2net"
-  cp "workspace/u2net_models/models/u2netp/u2netp.onnx" "$HOME/.u2net/u2netp.onnx" 2>/dev/null || true
-elif [ ! -s "$HOME/.u2net/u2netp.onnx" ]; then
-  mkdir -p "$HOME/.u2net"
-  curl -fsSL --connect-timeout 8 --max-time 45 -o "$HOME/.u2net/u2netp.onnx" \
-    "https://github.com/danielgatis/rembg/releases/download/v0.0.0/u2netp.onnx" || true
-fi
-
-if [ "${NOVACUT_SETUP_ONLY:-0}" = "1" ]; then
-  echo "✅ Đã cài đặt xong. Lần sau chỉ cần chạy ./run.sh hoặc nhấp đúp Mo_NovaCut_AI_Studio.command"
-  exit 0
-fi
-
-echo "=================================================================="
-echo "  🎬 NovaCut AI Studio — Tổ Hợp Tải 4K • Dịch • TTS • Edit • Live"
-echo "  🌐 Giao diện Web: ${URL}"
-echo "=================================================================="
-
-(sleep 2.5 && open "${URL}" 2>/dev/null || true) &
-
-exec .venv/bin/uvicorn app.main:app --host 127.0.0.1 --port "${PORT}"
+echo "Đang chuẩn bị Python 3.12 cho NovaCut…"
+exec "$NOVACUT_UV" run --quiet --no-config --no-project --python 3.12 launch.py "$@"

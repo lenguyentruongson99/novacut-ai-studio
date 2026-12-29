@@ -16,10 +16,10 @@ import yt_dlp
 
 from .config import JOBS_DIR, SUBTITLE_THEMES, SUBTITLE_THEME_MAP, WORKSPACE_DIR, ensure_ffmpeg
 from .downloader import _headers_for_url, _parse_timecode_to_sec, extract_url
-from .frame_designer import build_frame_layout_and_assets
+from .frame_designer import ass_font_name, build_frame_layout_and_assets
 from .media_utils import ffmpeg_has_encoder, get_media_info, run_cmd, run_ffmpeg_with_progress
 from .schemas import EditJobStatus, EraseRegion, LogoLayerItem, VideoEditOptions
-from .storage_manager import save_to_output_folder
+from .storage_manager import find_finished_copy, save_to_output_folder
 from .subtitles import (
     build_karaoke_word_pop_ass_events,
     build_scrolling_marquee_ass_events,
@@ -241,7 +241,7 @@ def _write_editor_overlay_ass(
     short_s = min(max(1, out_w), max(1, out_h))
     sc = 720.0 / short_s
     px, py = int(round(out_w * sc)), int(round(out_h * sc))
-    font_name = "Arial" if (MAC_UNICODE_FONT_DIR / "Arial Bold.ttf").exists() else ("Arial Unicode MS" if MAC_UNICODE_FONT_FILE.exists() else "Arial")
+    font_name = "Arial" if (MAC_UNICODE_FONT_DIR / "Arial Bold.ttf").exists() else ass_font_name()
     theme = SUBTITLE_THEME_MAP.get(sub_theme_id) or SUBTITLE_THEMES[0]
 
     anim_mode = sub_animation_mode
@@ -406,20 +406,34 @@ def _parse_srt_or_plain_to_ass_events(
 
 def extract_snapshot_png(video_path: Path, timestamp_sec: float = 1.0) -> Path:
     ffmpeg, _ = ensure_ffmpeg()
-    tmp_png = EDITS_DIR / f"snap_{int(time.time() * 1000)}.png"
-    run_cmd([ffmpeg, "-y", "-ss", f"{max(0.0, timestamp_sec):.3f}", "-i", str(video_path), "-frames:v", "1", str(tmp_png)])
-    saved = save_to_output_folder(tmp_png, "uploads", f"AnhChup_{video_path.stem}_{int(timestamp_sec)}s")
-    tmp_png.unlink(missing_ok=True)
-    return saved
+    EDITS_DIR.mkdir(parents=True, exist_ok=True)
+    tmp_png = EDITS_DIR / f"snap_{uuid.uuid4().hex}.png"
+    try:
+        # At the end of a clip the player may report duration, one frame past
+        # EOF. FFmpeg exits successfully but writes no image in that case.
+        run_cmd([ffmpeg, "-y", "-ss", f"{max(0.0, timestamp_sec):.3f}", "-i", str(video_path),
+                 "-frames:v", "1", str(tmp_png)])
+        if not tmp_png.is_file():
+            run_cmd([ffmpeg, "-y", "-sseof", "-1", "-i", str(video_path),
+                     "-update", "1", str(tmp_png)])
+        if not tmp_png.is_file():
+            raise ValueError("Không tìm thấy khung hình để chụp.")
+        return save_to_output_folder(tmp_png, "uploads", f"AnhChup_{video_path.stem}_{int(timestamp_sec)}s")
+    finally:
+        tmp_png.unlink(missing_ok=True)
 
 
 def extract_video_mp3(video_path: Path) -> Path:
     ffmpeg, _ = ensure_ffmpeg()
-    tmp_mp3 = EDITS_DIR / f"audio_{int(time.time() * 1000)}.mp3"
-    run_cmd([ffmpeg, "-y", "-i", str(video_path), "-vn", "-c:a", "libmp3lame", "-b:a", "320k", str(tmp_mp3)])
-    saved = save_to_output_folder(tmp_mp3, "tts", f"NhacTach_{video_path.stem}")
-    tmp_mp3.unlink(missing_ok=True)
-    return saved
+    if not get_media_info(video_path)["has_audio"]:
+        raise ValueError("Video này không có âm thanh để tách MP3.")
+    EDITS_DIR.mkdir(parents=True, exist_ok=True)
+    tmp_mp3 = EDITS_DIR / f"audio_{uuid.uuid4().hex}.mp3"
+    try:
+        run_cmd([ffmpeg, "-y", "-i", str(video_path), "-vn", "-c:a", "libmp3lame", "-b:a", "320k", str(tmp_mp3)])
+        return save_to_output_folder(tmp_mp3, "tts", f"NhacTach_{video_path.stem}")
+    finally:
+        tmp_mp3.unlink(missing_ok=True)
 
 
 def _clamp_box(reg: EraseRegion, frame_w: int, frame_h: int) -> tuple[int, int, int, int]:
@@ -555,8 +569,7 @@ def process_video_edit(
                         idx_shift += 1
                 except Exception:
                     continue
-        if shifted_blocks:
-            effective_srt_text = "\n\n".join(shifted_blocks)
+        effective_srt_text = "\n\n".join(shifted_blocks)
 
     if effective_srt_text:
         (work_dir / "active_subtitles.srt").write_text(effective_srt_text, encoding="utf-8")
@@ -564,7 +577,10 @@ def process_video_edit(
     input_video = actual_video_input
     info = get_media_info(input_video)
     cur_w, cur_h = int(info["width"]), int(info["height"])
-    has_orig_audio = bool(info["has_audio"]) or (protected_audio_file is not None)
+    if not info["has_video"]:
+        raise ValueError("Tệp không có luồng video để chỉnh sửa.")
+    has_orig_audio = bool(get_media_info(protected_audio_file)["has_audio"]
+                          if protected_audio_file is not None else info["has_audio"])
     orig_dur = float(info["duration"] or 0.0)
 
     if bgm_audio is None and opts.bgm_url.strip():
@@ -572,27 +588,27 @@ def process_video_edit(
             progress_cb(6, "Đang tải nhạc nền mới từ đường dẫn bạn nhập...")
         bgm_audio = _download_bgm_from_url(opts.bgm_url.strip(), work_dir)
 
-    t_start = _parse_timecode_to_sec(opts.trim_start)
+    t_start = t_start_probe or 0.0
     t_end = _parse_timecode_to_sec(opts.trim_end)
-
-    trimmed_dur = orig_dur
-    if t_end is not None and t_end > (t_start or 0.0):
-        trimmed_dur = t_end - (t_start or 0.0)
-    elif t_start is not None and t_start > 0 and orig_dur > t_start:
-        trimmed_dur = orig_dur - t_start
+    if (opts.trim_start.strip() and t_start_probe is None) or (opts.trim_end.strip() and t_end is None):
+        raise ValueError("Mốc cắt không hợp lệ. Nhập số giây hoặc giờ:phút:giây.")
+    if not math.isfinite(t_start) or (t_end is not None and not math.isfinite(t_end)):
+        raise ValueError("Mốc cắt phải là số hữu hạn.")
+    if orig_dur > 0:
+        t_end = min(t_end, orig_dur) if t_end is not None else orig_dur
+    if t_end is not None and t_end <= t_start:
+        raise ValueError("Mốc kết thúc phải sau mốc bắt đầu và nằm trong video.")
+    trimmed_dur = t_end - t_start if t_end is not None else 0.0
 
     eff_speed = float(opts.speed)
     if opts.anti_copyright_shield and abs(eff_speed - 1.0) <= 0.015:
         eff_speed = 1.04  # Imperceptible 4% cadence shift breaks visual scene-cut timeline hash!
 
-    expected_out_dur = max(0.5, trimmed_dur / max(0.5, eff_speed))
-
-    trim_args_in: list[str] = ["-ss", f"{t_start:.2f}"] if (t_start is not None and t_start > 0) else []
-    trim_args_out: list[str] = (
-        ["-t", f"{t_end - (t_start or 0.0):.2f}"]
-        if (t_end is not None and (t_start is None or t_end > t_start))
-        else []
-    )
+    expected_out_dur = trimmed_dur / eff_speed
+    # Bind the input duration to the video, never the next input (music or logo).
+    trim_args_in = ["-ss", f"{t_start:.3f}"] if t_start > 0 else []
+    if opts.trim_end.strip():
+        trim_args_in += ["-t", f"{trimmed_dur:.3f}"]
 
     # Collect all active logo layers (multi-logo canvas layers + optional legacy single logo upload)
     resolved_logos: list[LogoLayerItem] = []
@@ -634,10 +650,10 @@ def process_video_edit(
     video_already_h264 = (info["vcodec"] == "h264") and (cur_w % 2 == 0) and (cur_h % 2 == 0)
 
     # ULTRA-FAST LOSSLESS STREAM-COPY PATH FOR 10GB+ VIDEOS WHEN ONLY TRIMMING OR CHANGING/MUTING MUSIC!
-    if not visual_needed and video_already_h264:
+    if not visual_needed and video_already_h264 and not trim_args_in:
         if opts.audio_mode == "mute":
             cmd_fast = [
-                ffmpeg, "-y", "-threads", "0", *trim_args_in, "-i", str(input_video), *trim_args_out,
+                ffmpeg, "-y", "-threads", "0", *trim_args_in, "-i", str(input_video),
                 "-c:v", "copy", "-tag:v", "avc1", "-an", "-movflags", "+faststart", str(out_mp4),
             ]
             run_ffmpeg_with_progress(cmd_fast, expected_out_dur, progress_cb, stage_prefix="Xuất siêu tốc 0 nén lại", cancel_event=cancel_event)
@@ -646,7 +662,7 @@ def process_video_edit(
             bgm_ss = ["-ss", f"{opts.bgm_offset_sec:.2f}"] if opts.bgm_offset_sec > 0 else []
             cmd_fast = [
                 ffmpeg, "-y", "-threads", "0",
-                *trim_args_in, "-i", str(input_video), *trim_args_out,
+                *trim_args_in, "-i", str(input_video),
                 "-stream_loop", "-1", *bgm_ss, "-i", str(bgm_audio),
                 "-map", "0:v:0", "-map", "1:a:0",
                 "-c:v", "copy", "-tag:v", "avc1",
@@ -777,12 +793,12 @@ def process_video_edit(
             v_cur = vn
         elif reg.mode == "blur":
             v_a, v_b, v_bl, vn = _next_v(), _next_v(), _next_v(), _next_v()
-            # Ensure boxblur luma_radius fits inside half of min(bw, bh)
-            max_rad = max(2, min(bw, bh) // 2 - 1)
-            rad = max(2, min(max_rad, int(reg.blur_strength)))
+            # YUV 4:2:0 chroma planes are half the width and height of luma.
+            rad = min(int(reg.blur_strength), min(bw, bh) // 2)
+            chroma_rad = min(rad, min(bw, bh) // 4)
             fc.append(
                 f"{v_cur}split{v_a}{v_b};"
-                f"{v_b}crop={bw}:{bh}:{bx}:{by},boxblur={rad}:2{v_bl};"
+                f"{v_b}crop={bw}:{bh}:{bx}:{by},boxblur={rad}:2:{chroma_rad}:2{v_bl};"
                 f"{v_a}{v_bl}overlay={bx}:{by}{vn}"
             )
             v_cur = vn
@@ -822,7 +838,7 @@ def process_video_edit(
     if protected_audio_file is not None and protected_audio_file.exists():
         protected_audio_idx = next_input_idx
         next_input_idx += 1
-        extra_inputs += [*trim_args_in, "-i", str(protected_audio_file), *trim_args_out]
+        extra_inputs += [*trim_args_in, "-i", str(protected_audio_file)]
 
     # Optional: Strip Original Human Vocals while preserving background SFX/Music!
     stripped_orig_idx: Optional[int] = None
@@ -833,7 +849,7 @@ def process_video_edit(
         raw_wav = work_dir / "orig_for_strip.wav"
         clean_wav = work_dir / "orig_vocal_stripped.wav"
         run_cmd([
-            ffmpeg, "-y", "-threads", "0", *trim_args_in, "-i", str(audio_src_for_strip), *trim_args_out,
+            ffmpeg, "-y", "-threads", "0", *trim_args_in, "-i", str(audio_src_for_strip),
             "-vn", "-ar", "44100", "-ac", "2", "-acodec", "pcm_s16le", str(raw_wav),
         ])
         with sf.SoundFile(str(raw_wav), "r") as f_in, \
@@ -1147,7 +1163,6 @@ def process_video_edit(
             *trim_args_in,
             "-i",
             str(input_video),
-            *trim_args_out,
             *extra_inputs,
             "-filter_complex",
             ";".join(fc),
@@ -1253,7 +1268,7 @@ class VideoEditorManager:
             edit_id=edit_id,
             status="running",
             progress=2,
-            message="Đang thiết kế khung viền & chuẩn bị luồng xử lý GPU...",
+            message="Đang thiết kế khung viền và chuẩn bị xử lý video...",
             title=opts.title or source_video.stem,
             source_video_path=str(source_video),
         )
@@ -1286,15 +1301,18 @@ class VideoEditorManager:
             out_mp4 = await asyncio.to_thread(
                 process_video_edit, source_video, wdir, opts, logo_path, bgm_path, _prog, cancel_ev, bg_image_path
             )
+            if cancel_ev.is_set():
+                return
             saved_disk = await asyncio.to_thread(save_to_output_folder, out_mp4, "edited", job.title)
+            if cancel_ev.is_set():
+                return
 
             # Persist companion .SRT & clean-source orientation lock so future Rotate/Flip NEVER mirrors subtitles!
             active_srt = wdir / "active_subtitles.srt"
             saved_srt_disk: Optional[Path] = None
             if active_srt.is_file():
                 try:
-                    saved_srt_disk = saved_disk.with_suffix(".srt")
-                    await asyncio.to_thread(shutil.copyfile, active_srt, saved_srt_disk)
+                    saved_srt_disk = await asyncio.to_thread(save_to_output_folder, active_srt, "edited", saved_disk.stem)
                 except Exception:
                     saved_srt_disk = active_srt
 
@@ -1310,15 +1328,15 @@ class VideoEditorManager:
                             "vflip": bool(opts.vertical_flip),
                         }
                     )
-                await asyncio.to_thread(
-                    register_protected_subtitle_bundle,
-                    saved_disk,
-                    base_clean_v,
-                    saved_srt_disk,
-                    base_clean_a,
-                    tf_chain,
-                )
+                mirror = await asyncio.to_thread(find_finished_copy, saved_disk)
+                for target in (saved_disk, mirror):
+                    if target:
+                        await asyncio.to_thread(
+                            register_protected_subtitle_bundle, target, base_clean_v, saved_srt_disk, base_clean_a, tf_chain,
+                        )
 
+            if cancel_ev.is_set():
+                return
             ts_q = int(time.time())
             job.output_url = f"/api/editor/{edit_id}/edited.mp4?v={ts_q}"
             job.download_url = f"/api/editor/{edit_id}/edited.mp4?download=true"

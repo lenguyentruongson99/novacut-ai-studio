@@ -1,7 +1,11 @@
 from __future__ import annotations
 
+from functools import cache
+from importlib.util import find_spec
 import os
 import shutil
+import sys
+import threading
 from pathlib import Path
 
 BASE_DIR = Path(__file__).resolve().parent.parent
@@ -15,23 +19,58 @@ for _d in (WORKSPACE_DIR, JOBS_DIR, DOWNLOADS_DIR, MODELS_DIR):
     _d.mkdir(parents=True, exist_ok=True)
 
 
+def venv_executable(venv: Path, program: str = "python") -> Path:
+    if sys.platform == "win32":
+        return venv / "Scripts" / f"{program}.exe"
+    return venv / "bin" / program
+
+
+@cache
+def _wheel_node_dir() -> Path | None:
+    """Prefer the native Node executable to a Python console-script wrapper."""
+    executable = "node.exe" if sys.platform == "win32" else "node"
+    for package in ("nodejs_wheel", "nodejs_wheel_binaries"):
+        spec = find_spec(package)
+        if spec and spec.submodule_search_locations:
+            for folder in spec.submodule_search_locations:
+                for candidate in (Path(folder) / "bin", Path(folder)):
+                    if (candidate / executable).is_file():
+                        return candidate
+    return None
+
+
 def ensure_runtime_paths() -> None:
-    """Ensure ~/.local/bin (NodeJS for YouTube 4K/1080p60 decryption) is on PATH."""
+    """Include bundled tools and GUI launcher paths without duplicating entries."""
     extra_bins = [
-        str(Path.home() / ".local" / "bin"),
-        "/opt/homebrew/bin",
-        "/usr/local/bin",
+        BASE_DIR / ".runtime" / "bin",
+        BASE_DIR / ".runtime" / "ffmpeg" / "bin",
     ]
+    if node_dir := _wheel_node_dir():
+        extra_bins.append(node_dir)
+    extra_bins.extend([venv_executable(BASE_DIR / ".venv").parent, Path.home() / ".local" / "bin"])
+    if sys.platform == "win32":
+        if program_files := os.environ.get("ProgramFiles"):
+            extra_bins.append(Path(program_files) / "nodejs")
+    else:
+        extra_bins.extend([Path("/opt/homebrew/bin"), Path("/usr/local/bin")])
     cur_path = os.environ.get("PATH", "")
     parts = cur_path.split(os.pathsep) if cur_path else []
     for b in reversed(extra_bins):
-        if os.path.isdir(b) and b not in parts:
-            parts.insert(0, b)
+        if b.is_dir() and str(b) not in parts:
+            parts.insert(0, str(b))
     os.environ["PATH"] = os.pathsep.join(parts)
 
 
+_ffmpeg_lock = threading.Lock()
+
+
 def ensure_ffmpeg() -> tuple[str, str]:
-    """Ensure ffmpeg, ffprobe, and NodeJS runtime paths are configured."""
+    """Initialize the shared FFmpeg runtime once even when jobs start together."""
+    with _ffmpeg_lock:
+        return _find_ffmpeg()
+
+
+def _find_ffmpeg() -> tuple[str, str]:
     ensure_runtime_paths()
     ffmpeg_path = shutil.which("ffmpeg")
     ffprobe_path = shutil.which("ffprobe")
@@ -44,7 +83,8 @@ def ensure_ffmpeg() -> tuple[str, str]:
         static_ffmpeg.add_paths()
     except Exception as exc:
         raise RuntimeError(
-            f"Không tìm thấy ffmpeg và không thể khởi tạo static-ffmpeg: {exc}"
+            "Thiếu FFmpeg hoặc FFprobe. Kiểm tra mạng để tải tự động hoặc đặt cả hai "
+            "chương trình vào .runtime/ffmpeg/bin rồi khởi động lại NovaCut."
         ) from exc
 
     ffmpeg_path = shutil.which("ffmpeg")

@@ -2,11 +2,13 @@ from __future__ import annotations
 
 import asyncio
 import json
+import os
 from pathlib import Path
 import re
 import socket
 import ssl
 import subprocess
+import sys
 import time
 from typing import Any, Literal, Optional
 import urllib.parse
@@ -16,7 +18,8 @@ from pydantic import BaseModel, Field
 import yt_dlp
 
 from .config import WORKSPACE_DIR, ensure_ffmpeg
-from .media_utils import ensure_universal_h264_mp4, ffmpeg_has_encoder, get_media_info
+from .frame_designer import ass_font_name
+from .media_utils import ensure_universal_h264_mp4, ffconcat_entry, ffmpeg_has_encoder, get_media_info
 from .storage_manager import save_to_output_folder
 
 LIVE_DIR = WORKSPACE_DIR / "livestreams"
@@ -26,10 +29,6 @@ LIVE_COOKIES_FILE = WORKSPACE_DIR / "live_cookies.txt"
 
 MAC_UNICODE_FONT_DIR = Path("/System/Library/Fonts/Supplemental")
 MAC_UNICODE_FONT_FILE = MAC_UNICODE_FONT_DIR / "Arial Unicode.ttf"
-COCCOC_MAC_DIR = Path("~/Library/Application Support/CocCoc/Browser").expanduser()
-CHROME_MAC_DIR = Path("~/Library/Application Support/Google/Chrome").expanduser()
-SAFARI_MAC_COOKIES = Path("~/Library/Cookies").expanduser()
-BRAVE_MAC_DIR = Path("~/Library/Application Support/BraveSoftware/Brave-Browser").expanduser()
 
 CookieSourceType = Literal[
     "none",
@@ -52,18 +51,41 @@ DEFAULT_INGEST_URLS = {
 }
 
 
+def _browser_dirs() -> dict[str, Path]:
+    home = Path.home()
+    if sys.platform == "win32":
+        local = Path(os.environ.get("LOCALAPPDATA") or home / "AppData/Local")
+        roaming = Path(os.environ.get("APPDATA") or home / "AppData/Roaming")
+        return {
+            "coccoc": local / "CocCoc/Browser/User Data",
+            "chrome": local / "Google/Chrome/User Data",
+            "brave": local / "BraveSoftware/Brave-Browser/User Data",
+            "edge": local / "Microsoft/Edge/User Data",
+            "firefox": roaming / "Mozilla/Firefox/Profiles",
+        }
+    if sys.platform == "darwin":
+        root = home / "Library/Application Support"
+        return {
+            "coccoc": root / "CocCoc/Browser",
+            "safari": home / "Library/Cookies",
+            "chrome": root / "Google/Chrome",
+            "brave": root / "BraveSoftware/Brave-Browser",
+            "edge": root / "Microsoft Edge",
+            "firefox": root / "Firefox/Profiles",
+        }
+    root = Path(os.environ.get("XDG_CONFIG_HOME") or home / ".config")
+    return {
+        "chrome": root / "google-chrome",
+        "brave": root / "BraveSoftware/Brave-Browser",
+        "edge": root / "microsoft-edge",
+        "firefox": home / ".mozilla/firefox",
+    }
+
+
 def get_live_cookies_status() -> dict[str, Any]:
     has_file = LIVE_COOKIES_FILE.exists() and LIVE_COOKIES_FILE.stat().st_size > 24
     size_kb = round(LIVE_COOKIES_FILE.stat().st_size / 1024.0, 1) if has_file else 0.0
-    browsers: list[str] = []
-    if COCCOC_MAC_DIR.exists():
-        browsers.append("coccoc")
-    if SAFARI_MAC_COOKIES.exists():
-        browsers.append("safari")
-    if CHROME_MAC_DIR.exists():
-        browsers.append("chrome")
-    if BRAVE_MAC_DIR.exists():
-        browsers.append("brave")
+    browsers = [name for name, path in _browser_dirs().items() if path.is_dir()]
     return {
         "has_cookies_file": has_file,
         "cookies_file_kb": size_kb,
@@ -93,14 +115,17 @@ def _apply_live_cookies_to_ydl(ydl_opts: dict[str, Any], cookies_browser: Cookie
             ydl_opts["cookiefile"] = str(LIVE_COOKIES_FILE)
         return
     if cookies_browser == "coccoc":
-        if COCCOC_MAC_DIR.exists():
-            ydl_opts["cookiesfrombrowser"] = ("chrome", str(COCCOC_MAC_DIR))
+        coccoc = _browser_dirs().get("coccoc")
+        if coccoc and coccoc.is_dir():
+            ydl_opts["cookiesfrombrowser"] = ("chrome", str(coccoc))
         elif has_file:
             ydl_opts["cookiefile"] = str(LIVE_COOKIES_FILE)
         return
-    if cookies_browser == "chrome" and not CHROME_MAC_DIR.exists() and COCCOC_MAC_DIR.exists():
-        ydl_opts["cookiesfrombrowser"] = ("chrome", str(COCCOC_MAC_DIR))
-        return
+    if cookies_browser == "chrome" and sys.platform == "darwin":
+        browsers = _browser_dirs()
+        if not browsers["chrome"].is_dir() and browsers["coccoc"].is_dir():
+            ydl_opts["cookiesfrombrowser"] = ("chrome", str(browsers["coccoc"]))
+            return
     ydl_opts["cookiesfrombrowser"] = (cookies_browser,)
 
 
@@ -793,7 +818,7 @@ def test_rtmp_destination(req: TestLiveDestinationRequest) -> dict[str, Any]:
         target_url,
     ]
     try:
-        pr = subprocess.run(probe_cmd, capture_output=True, text=True, timeout=9)
+        pr = subprocess.run(probe_cmd, capture_output=True, encoding="utf-8", errors="replace", timeout=9)
         if pr.returncode == 0:
             extra = " (Đã tự chuyển sang cổng bảo mật RTMPS 443 vượt tường lửa)" if upgraded_yt_rtmps else ""
             return {
@@ -905,7 +930,7 @@ def _escape_ass(t: str) -> str:
 def _write_live_overlay_ass(ass_path: Path, w: int, h: int, badge_text: str, banner_text: str) -> Optional[Path]:
     if not badge_text.strip() and not banner_text.strip():
         return None
-    font_name = "Arial Unicode MS" if MAC_UNICODE_FONT_FILE.exists() else "Arial"
+    font_name = ass_font_name()
     header = f"""[Script Info]
 ScriptType: v4.00+
 PlayResX: {w}
@@ -1022,11 +1047,11 @@ def _append_canvas_branch(
     out_lbl = f"[vout_{tag}]"
     if with_monitor:
         fc.append(
-            f"{v_cur}fps={req.fps},format=yuv420p,split=2{out_lbl}[vmon];"
-            f"[vmon]fps=0.5,scale=480:-2[vjpg]"
+            f"{v_cur}setsar=1,fps={req.fps},format=yuv420p,split=2{out_lbl}[vmon];"
+            f"[vmon]fps=0.5:round=up:eof_action=pass,scale=480:-2[vjpg]"
         )
     else:
-        fc.append(f"{v_cur}fps={req.fps},format=yuv420p{out_lbl}")
+        fc.append(f"{v_cur}setsar=1,fps={req.fps},format=yuv420p{out_lbl}")
     return out_lbl
 
 
@@ -1055,7 +1080,7 @@ def _build_live_filter_complex(
     for idx, (bx, by, bw, bh, ox, oy) in enumerate(blur_boxes):
         fc.append(
             f"{v_cur}split=2[vb_base{idx}][vb_src{idx}];"
-            f"[vb_src{idx}]crop={bw}:{bh}:{bx}:{by},boxblur=16:2[vb_patch{idx}];"
+            f"[vb_src{idx}]crop={bw}:{bh}:{bx}:{by},boxblur='min(16,min(w,h)/2)':2:'min(16,min(cw,ch)/2)':2[vb_patch{idx}];"
             f"[vb_base{idx}][vb_patch{idx}]overlay={ox}:{oy}[vb_out{idx}]"
         )
         v_cur = f"[vb_out{idx}]"
@@ -1161,23 +1186,17 @@ def _prepare_seamless_playlist(valid_videos: list[Path], sdir: Path, ref_w: int,
     mismatched geometry/codecs or missing audio, normalizes them into uniform MPEG-TS `.ts` segments.
     """
     infos = [get_media_info(vp) for vp in valid_videos]
-    if len(valid_videos) == 1:
-        p0 = valid_videos[0]
-        esc = str(p0).replace("'", "'\\''")
-        pf = sdir / "playlist.txt"
-        pf.write_text(f"file '{esc}'\n", encoding="utf-8")
-        return pf, bool(infos[0].get("has_audio", True))
-
-    dims = {(int(inf.get("width") or 0), int(inf.get("height") or 0)) for inf in infos}
-    codecs = {str(inf.get("video_codec") or "h264") for inf in infos}
-    all_have_audio = all(bool(inf.get("has_audio", False)) for inf in infos)
-    needs_norm = len(dims) > 1 or len(codecs) > 1 or (not all_have_audio and any(bool(inf.get("has_audio", False)) for inf in infos))
+    for video, info in zip(valid_videos, infos):
+        if not info.get("has_video") or any(c in str(video) for c in ("\n", "\r")):
+            raise ValueError(f"Tệp không hợp lệ cho danh sách video: {video.name}")
+    # concat interprets every segment using the first segment's streams and clock.
+    fields = ("width", "height", "vcodec", "pix_fmt", "video_time_base", "frame_rate",
+              "has_audio", "acodec", "audio_channels", "audio_sample_rate")
+    needs_norm = len({tuple(info.get(key) for key in fields) for info in infos}) > 1
+    all_have_audio = all(info.get("has_audio", True) for info in infos)
 
     if not needs_norm:
-        lines = []
-        for vp in valid_videos:
-            esc = str(vp).replace("'", "'\\''")
-            lines.append(f"file '{esc}'")
+        lines = [ffconcat_entry(vp) for vp in valid_videos]
         pf = sdir / "playlist.txt"
         pf.write_text("\n".join(lines) + "\n", encoding="utf-8")
         return pf, all_have_audio
@@ -1217,7 +1236,7 @@ def _prepare_seamless_playlist(valid_videos: list[Path], sdir: Path, ref_w: int,
         subprocess.run(cmd, check=True, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
         norm_paths.append(ts_out)
 
-    lines = [f"file '{str(tp).replace(chr(39), chr(39) + chr(92) + chr(39) + chr(39))}'" for tp in norm_paths]
+    lines = [ffconcat_entry(tp) for tp in norm_paths]
     pf = sdir / "playlist.txt"
     pf.write_text("\n".join(lines) + "\n", encoding="utf-8")
     return pf, True
@@ -1312,7 +1331,7 @@ class LiveStreamManager:
             playlist_file, playlist_has_audio = await asyncio.to_thread(
                 _prepare_seamless_playlist, valid_videos, sdir, ref_w, ref_h, req.fps
             )
-            src_label = f"🎞️ Playlist {len(valid_videos)} video lặp 24/7"
+            src_label = f"🎞️ Playlist {len(valid_videos)} video" + (" lặp 24/7" if req.loop_forever else "")
             vid_count = len(valid_videos)
 
         use_hw = req.encoder_mode == "auto_hw" and ffmpeg_has_encoder("h264_videotoolbox")
@@ -1328,7 +1347,7 @@ class LiveStreamManager:
             video_count=vid_count,
             active_platforms=[lbl for _, lbl, _ in resolved_entries],
             destination_statuses=dest_statuses,
-            encoder_used="Apple M1 VideoToolbox (Phần cứng)" if use_hw else "x264 (CPU)",
+            encoder_used="Apple VideoToolbox" if use_hw else "x264 (CPU)",
             aspect_summary=aspect_summary,
             monitor_url=f"/api/live/{stream_id}/monitor.jpg",
             recent_logs=[
@@ -1354,22 +1373,69 @@ class LiveStreamManager:
         return status
 
     def stop_stream(self, stream_id: str) -> Optional[LiveSessionStatus]:
+        s = self.sessions.get(stream_id)
+        if s is None or s.status in ("stopped", "failed"):
+            return s
         self._stop_flags[stream_id] = True
         for p in self._procs.get(stream_id, []):
             try:
                 p.terminate()
+                asyncio.get_running_loop().call_later(4, self._kill_if_running, p)
             except Exception:
                 pass
-        s = self.sessions.get(stream_id)
-        if s:
-            s.status = "stopped"
-            for k in list(s.destination_statuses.keys()):
-                if "Lỗi" not in s.destination_statuses[k]:
-                    s.destination_statuses[k] = "⏹️ Đã dừng"
-            s.recent_logs = (s.recent_logs + ["⏹️ Đã dừng phát trực tiếp theo yêu cầu người dùng."])[-12:]
+        s.status = "stopped"
+        for k, state in s.destination_statuses.items():
+            if "Lỗi" not in state:
+                s.destination_statuses[k] = "⏹️ Đã dừng"
+        s.recent_logs = (s.recent_logs + ["⏹️ Đã dừng phát trực tiếp theo yêu cầu người dùng."])[-12:]
         return s
 
+    @staticmethod
+    def _kill_if_running(proc: subprocess.Popen) -> None:
+        if proc.poll() is None:
+            try:
+                proc.kill()
+            except ProcessLookupError:
+                pass
+
     async def _supervise(
+        self,
+        stream_id: str,
+        sdir: Path,
+        playlist_file: Optional[Path],
+        playlist_has_audio: bool,
+        initial_live_info: Optional[LiveSourceInfo],
+        resolved_entries: list[tuple[LiveDestination, str, str]],
+        req: StartLiveRequest,
+        initial_use_hw: bool,
+    ) -> None:
+        session = self.sessions[stream_id]
+        try:
+            await self._run_cycles(
+                stream_id, sdir, playlist_file, playlist_has_audio, initial_live_info,
+                resolved_entries, req, initial_use_hw,
+            )
+        except asyncio.CancelledError:
+            session.status = "stopped"
+            raise
+        except Exception as exc:
+            session.status = "failed"
+            session.error = str(exc)
+        finally:
+            for proc in self._procs.pop(stream_id, []):
+                self._kill_if_running(proc)
+            self._stop_flags.pop(stream_id, None)
+            if session.status == "stopped":
+                for label, state in session.destination_statuses.items():
+                    if "Lỗi" not in state:
+                        session.destination_statuses[label] = "⏹️ Đã dừng"
+            for part in sdir.glob("seg_norm_*.ts"):
+                try:
+                    part.unlink(missing_ok=True)
+                except OSError:
+                    pass
+
+    async def _run_cycles(
         self,
         stream_id: str,
         sdir: Path,
@@ -1484,7 +1550,8 @@ class LiveStreamManager:
                         tee_branches.append(f"[f={fmt}{onfail_opt}]{esc_url}")
 
                     if req.record_copy and idx_g == 0:
-                        tee_branches.append(f"[f=mpegts:onfail=ignore]{rec_ts}")
+                        # FFmpeg runs in sdir. Drive letters and backslashes are special in tee URLs.
+                        tee_branches.append(f"[f=mpegts:onfail=ignore]{rec_ts.name}")
 
                     output_args += [
                         "-map", v_map,
@@ -1495,6 +1562,8 @@ class LiveStreamManager:
                         "-b:a", "160k",
                         "-ar", "44100",
                         "-ac", "2",
+                        # Synthetic anullsrc never reaches EOF. End each output with the video.
+                        *(["-shortest"] if not has_src_audio or req.audio_vol <= 0.001 else []),
                         "-f", "tee",
                         "|".join(tee_branches),
                     ]
@@ -1516,12 +1585,15 @@ class LiveStreamManager:
                     str(monitor_jpg),
                 ]
 
+                if self._stop_flags.get(stream_id):
+                    break
                 p = subprocess.Popen(
                     cmd,
                     cwd=str(sdir),
                     stdout=subprocess.DEVNULL,
                     stderr=subprocess.PIPE,
-                    text=True,
+                    encoding="utf-8",
+                    errors="replace",
                 )
                 self._procs[stream_id] = [p]
                 session.status = "live"
@@ -1533,28 +1605,26 @@ class LiveStreamManager:
                     assert p.stderr is not None
                     for line in p.stderr:
                         if self._stop_flags.get(stream_id, False):
-                            break
+                            continue  # Drain stderr while FFmpeg flushes the recording.
                         ln = line.strip()
                         if not ln:
                             continue
 
                         # Detect per-destination tee slave failure so dead RTMP keys are caught immediately!
                         if "Slave '" in ln and ("error" in ln.lower() or "failed" in ln.lower()):
-                            for d_obj, lbl, r_url in resolved_entries:
-                                host_part = urllib.parse.urlparse(r_url).hostname or r_url[:24]
-                                key_tail = (d_obj.stream_key or "")[-6:]
-                                if (key_tail and key_tail in ln) or (host_part and host_part in ln):
+                            failed_url = ln.partition("Slave '")[2].partition("'")[0].split("]", 1)[-1]
+                            for _, lbl, r_url in resolved_entries:
+                                if r_url == failed_url:
                                     failed_labels_this_cycle.add(lbl)
                                     session.destination_statuses[lbl] = "❌ Lỗi Stream Key / Mất kết nối"
                             # If ALL live RTMP destinations failed (even if record_copy is still open!), abort zombie process!
                             if len(failed_labels_this_cycle) >= len(resolved_entries):
-                                last_error_line = ln
-                                try:
-                                    p.terminate()
-                                except Exception:
-                                    pass
+                                last_error_line = "Không còn đích phát khả dụng"
+                                self._kill_if_running(p)
                                 break
 
+                        # The tee muxer prints full endpoint URLs, including access keys.
+                        ln = re.sub(r"(?i)(?:rtmps?|https?|srt|udp|tcp)://[^\s'|]+", "[URL]", ln)
                         if "fps=" in ln and "bitrate=" in ln:
                             fps_m = re.search(r"fps=\s*([0-9\.]+)", ln)
                             br_m = re.search(r"bitrate=\s*([^\s]+)", ln)
@@ -1582,17 +1652,23 @@ class LiveStreamManager:
                             session.recent_logs = (session.recent_logs + [ln])[-12:]
                     return p.wait()
 
-                ret_code = await asyncio.to_thread(_read_telemetry)
-                try:
-                    p.terminate()
-                except Exception:
-                    pass
+                def _collect_output() -> int:
+                    try:
+                        return _read_telemetry()
+                    finally:
+                        self._kill_if_running(p)
+                        if p.stderr is not None:
+                            p.stderr.close()
+                        p.wait()
+
+                ret_code = await asyncio.to_thread(_collect_output)
+                self._procs[stream_id] = []
 
                 if self._stop_flags.get(stream_id, False):
                     session.status = "stopped"
                     break
 
-                if req.source_mode == "playlist_files" and not req.loop_forever and ret_code == 0 and not failed_labels_this_cycle:
+                if req.source_mode == "playlist_files" and not req.loop_forever and ret_code == 0 and len(failed_labels_this_cycle) < len(resolved_entries):
                     session.status = "stopped"
                     session.recent_logs = (session.recent_logs + ["✅ Đã phát hết danh sách video."])[-12:]
                     break

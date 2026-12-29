@@ -124,6 +124,6 @@ async def animate_real_human_clip(
 
 
 NO_MOTION_WARNING = (
-    "ℹ️ Đang chạy chế độ Tăng Tốc Trên Máy Mac (MoveNet 17-Khớp Xương & Đa Góc 60fps: tay, bàn tay, eo/hông và chân cử động trực tiếp trên máy Mac mà không cần chờ hàng đợi GPU miễn phí). "
+    "ℹ️ Đang chạy trên máy (MoveNet 17-Khớp Xương & Đa Góc 60fps: tay, bàn tay, eo/hông và chân cử động trực tiếp trên máy mà không cần chờ hàng đợi GPU miễn phí). "
     "Nếu muốn mở thêm Cloud Video 3D (Wan 2.2 14B / Kling / Veo 3), bạn có thể dán mã HuggingFace miễn phí (hf_...) hoặc khóa Fal.ai / Gemini ở thanh Token phía trên."
 )
