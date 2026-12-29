@@ -13,7 +13,7 @@ from fastapi import APIRouter, FastAPI, HTTPException, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import FileResponse
 from fastapi.routing import APIRoute
-from pydantic import BaseModel, ConfigDict, Field, SecretStr, StrictBool
+from pydantic import BaseModel, ConfigDict, Field, SecretStr, StrictBool, model_validator
 
 from ..storage_manager import SUBFOLDER_MAP, get_output_root
 from .auto_film import AutoFilm
@@ -21,7 +21,7 @@ from .config import BASE_DIR, WORKSPACE_DIR
 from .film_api import CreatePlan
 from .muse_assembly import MuseAssembly
 from .muse_gateway import MuseError, MuseGateway, normalize_base_url
-from .muse_pool import API_PREFIX, BatchOptions, MuseQueue, QueueError
+from .muse_pool import API_PREFIX, LOCAL_SOURCE, BatchOptions, MuseQueue, QueueError
 
 DEFAULT_URL = "http://127.0.0.1:1412/v1"
 
@@ -63,17 +63,32 @@ class NewBatch(Connection, BatchOptions):
     pass
 
 
-Voice = Literal["none", "system", "vieneu", "piper", "vi-VN-HoaiMyNeural", "vi-VN-NamMinhNeural"]
+Voice = Literal["none", "system", "vieneu", "piper", "vi-VN-HoaiMyNeural", "vi-VN-NamMinhNeural", "de-dialogue"]
 
 
 class NewFilm(Connection):
     request_id: str = Field(pattern=r"^(?:[a-fA-F0-9]{32}|[a-fA-F0-9]{8}(?:-[a-fA-F0-9]{4}){3}-[a-fA-F0-9]{12})$")
     plan: CreatePlan
+    plan_id: str | None = Field(default=None, pattern=r"^[0-9a-f]{32}$")
+    revision: int | None = Field(default=None, ge=1, strict=True)
+    renderer: Literal["local", "muse"] = "muse"
     model: str = Field(default="muse-video", min_length=1, max_length=256, pattern=r"\S")
     concurrency: int = Field(default=4, ge=1, le=100, strict=True)
     # Legacy clients keep the original soundtrack unless the user selects narration.
     voice: Voice = "none"
     subtitles: StrictBool = False
+
+    @model_validator(mode="after")
+    def film_mode(self):
+        if (self.plan_id is None) != (self.revision is None):
+            raise ValueError("Cần mã và phiên bản kịch bản.")
+        if self.plan.brief.german_level:
+            if "renderer" not in self.model_fields_set:
+                self.renderer = "local"
+            self.voice, self.subtitles = "de-dialogue", True
+        elif self.renderer == "local" or self.voice == "de-dialogue" or self.plan_id:
+            raise ValueError("Cần chọn trình độ tiếng Đức.")
+        return self
 
 
 class ResumeFilm(Connection):
@@ -92,7 +107,7 @@ class MuseRoute(APIRoute):
                 # FastAPI's default validation response may echo the original body, including the key.
                 error = exc.errors()[0]
                 field = "" if error["type"] == "extra_forbidden" else ".".join(map(str, error["loc"][1:]))
-                reason = "Mỗi lô chỉ được tạo tối đa 1.000 video." if error["type"] == "value_error" else (
+                reason = "Mỗi lô chỉ được tạo tối đa 1.000 video." if error["type"] == "value_error" and request.url.path.endswith("/batches") else (
                     f"Thông tin Muse không hợp lệ ({field or 'dữ liệu gửi lên'})."
                 )
                 raise HTTPException(422, reason) from None
@@ -148,6 +163,8 @@ async def film_status(request: Request, run_id: str):
 
 @router.post("/auto")
 async def create_film(request: Request, req: NewFilm):
+    if req.renderer == "local":
+        return request.app.state.auto_film.start(req, LOCAL_SOURCE, None, _output())
     base = normalize_base_url(req.base_url) if req.base_url else _settings()[0]
     return request.app.state.auto_film.start(req, base, _connection(base, req.api_key), _output())
 
@@ -162,7 +179,7 @@ def _continue_film(request: Request, run_id: str, req: Connection, retry: bool):
     state = film.status(run_id)
     factory = None
     # If every clip is saved, joining is local and does not require a working gateway.
-    if state["succeeded"] < state["total"]:
+    if state["renderer"] != "local" and state["succeeded"] < state["total"]:
         base = state["base_url"]
         if req.base_url and normalize_base_url(req.base_url) != base:
             raise QueueError("Hãy chọn đúng Gateway ban đầu của phim này trong Muse Pool.")
@@ -196,7 +213,7 @@ async def create(request: Request, req: NewBatch):
 
 @router.get("/batches")
 async def batches(request: Request):
-    return request.app.state.muse_queue.summaries()
+    return [b for b in request.app.state.muse_queue.summaries() if b["base_url"] != LOCAL_SOURCE]
 
 
 @router.get("/batches/{batch_id}")
@@ -214,7 +231,8 @@ async def pause(request: Request, batch_id: str):
 async def _restart(request: Request, batch_id: str, req: Credentials, retry: bool):
     queue = request.app.state.muse_queue
     request.app.state.auto_film.require_idle()
-    factory = _connection(queue.gateway_url(batch_id), req.api_key)
+    base = queue.gateway_url(batch_id)
+    factory = None if base == LOCAL_SOURCE else _connection(base, req.api_key)
     batch = await queue.start(factory, batch_id=batch_id, retry=retry)
     request.app.state.auto_film.follow_batch(batch_id)
     return request.app.state.muse_assembly.detail(batch)

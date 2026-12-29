@@ -2,7 +2,9 @@
 from __future__ import annotations
 
 import asyncio
+from contextlib import nullcontext
 import hashlib
+import json
 import logging
 import shutil
 import sqlite3
@@ -19,6 +21,7 @@ from .muse_gateway import MAX_VIDEO_BYTES, MuseError, MuseGateway, normalize_bas
 
 logger = logging.getLogger(__name__)
 API_PREFIX = "/api/creator/muse"
+LOCAL_SOURCE = "local:animation"
 MIN_FREE_BYTES = 1024**3
 Prompt = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=20_000)]
 
@@ -45,7 +48,8 @@ class QueueError(Exception):
 
 
 def _target(batch: dict, index: int) -> Path:
-    return Path(batch["output_dir"]) / f"Muse_{batch['id']}_{index:04d}.mp4"
+    prefix = "Deutsch" if batch["base_url"] == LOCAL_SOURCE else "Muse"
+    return Path(batch["output_dir"]) / f"{prefix}_{batch['id']}_{index:04d}.mp4"
 
 
 def _check_space(folder: Path) -> None:
@@ -191,10 +195,16 @@ class MuseQueue:
                     raise QueueError("Không có video lỗi để thử lại.")
             self.db.execute("UPDATE batches SET status='running', message='' WHERE id=?", (batch_id,))
 
-    async def preflight(self, factory: Callable[[], MuseGateway], model: str, folder: Path,
+    async def preflight(self, factory: Callable[[], MuseGateway] | None, model: str, folder: Path,
                         base_url: str | None = None) -> str:
         """Check the output folder and gateway without reserving a batch or rendering."""
         _check_space(folder)
+        if factory is None:
+            if model != "novacut-2d" or base_url not in (None, LOCAL_SOURCE):
+                raise QueueError("Không thể đổi cách dựng của lô đang chạy.")
+            return LOCAL_SOURCE
+        if base_url == LOCAL_SOURCE:
+            raise QueueError("Phim 2D trên máy không sử dụng Muse.")
         async with factory() as gateway:
             if base_url is not None and gateway.base_url != normalize_base_url(base_url):
                 raise QueueError("Địa chỉ Gateway đã thay đổi.")
@@ -206,7 +216,7 @@ class MuseQueue:
                 raise QueueError("Gateway chưa cấp quyền dùng mô hình video này. Hãy kiểm tra lại kết nối.", 400)
             return gateway.base_url
 
-    async def start(self, factory: Callable[[], MuseGateway], *, options: BatchOptions | None = None,
+    async def start(self, factory: Callable[[], MuseGateway] | None, *, options: BatchOptions | None = None,
                     folder: Path | None = None, batch_id: str | None = None, retry: bool = False,
                     include_partial: bool = False, on_create: Callable[[str], None] | None = None) -> dict:
         if self.busy:
@@ -247,7 +257,7 @@ class MuseQueue:
             self.db.execute(f"UPDATE items SET {setters} WHERE batch_id=? AND idx=?",
                             (*fields.values(), batch_id, idx))
 
-    async def _run(self, factory: Callable[[], MuseGateway], batch: dict) -> None:
+    async def _run(self, factory: Callable[[], MuseGateway] | None, batch: dict) -> None:
         bid = batch["id"]
         pending = deque(row[0] for row in self.db.execute("""
             SELECT idx FROM items WHERE batch_id=? AND status='queued' ORDER BY task_id IS NULL, idx
@@ -262,7 +272,19 @@ class MuseQueue:
                 item = self.db.execute("SELECT * FROM items WHERE batch_id=? AND idx=?", (bid, idx)).fetchone()
                 self._update(bid, idx, status="running", error="")
                 try:
-                    await self._process(gateway, batch, item)
+                    if batch["base_url"] == LOCAL_SOURCE:
+                        from .german_animation import render_scene
+                        target = _target(batch, idx)
+                        _check_space(target.parent)
+                        await render_scene(json.loads(item["prompt"]), target, batch["ratio"], batch["duration"])
+                        self._update(bid, idx, status="succeeded")
+                    else:
+                        await self._process(gateway, batch, item)
+                except QueueError as exc:
+                    self._update(bid, idx, status="queued", error=str(exc))
+                    if not self._paused:
+                        self.pause(bid, f"Cảnh {idx} · {exc}")
+                    return
                 except MuseError as exc:
                     if exc.retryable or exc.status in (401, 403, 507):
                         self._update(bid, idx, status="queued", error=str(exc))
@@ -277,13 +299,15 @@ class MuseQueue:
                     logger.error("Muse %s/%s: %s", bid, idx, type(exc).__name__)
                     self._update(bid, idx, status="queued")
                     if not self._paused:
-                        self.pause(bid, "Có lỗi khi xử lý lô. Kiểm tra dung lượng và kết nối Gateway.")
+                        self.pause(bid, "Lỗi dựng hoạt hình 2D. Hãy kiểm tra FFmpeg và dung lượng lưu trữ."
+                                   if batch["base_url"] == LOCAL_SOURCE else
+                                   "Có lỗi khi xử lý lô. Kiểm tra dung lượng và kết nối Gateway.")
                     return
                 else:
                     self._consecutive_failures = 0
 
         try:
-            async with factory() as gateway:
+            async with (factory() if factory else nullcontext()) as gateway:
                 workers = [asyncio.create_task(worker()) for _ in range(min(len(pending), batch["concurrency"]))]
                 try:
                     await asyncio.gather(*workers)

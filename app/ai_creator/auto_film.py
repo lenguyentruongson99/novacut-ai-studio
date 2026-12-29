@@ -15,7 +15,7 @@ from . import film_api
 from .local_voice import available_voices, prepare_piper, prepare_vieneu
 from .muse_assembly import MuseAssembly
 from .muse_gateway import MuseError
-from .muse_pool import BatchOptions, MuseQueue, QueueError
+from .muse_pool import LOCAL_SOURCE, BatchOptions, MuseQueue, QueueError
 
 log = logging.getLogger(__name__)
 ACTIVE = {"checking", "planning", "rendering", "pausing", "assembling"}
@@ -82,6 +82,7 @@ class AutoFilm:
             return {"status": "idle", "local_voices": available_voices()}
         row = self._row(run_id if run_id is not None else recent[0]["id"])
         result = {k: row[k] for k in ("id", "title", "total", "planned", "base_url", "batch_id", "status", "message")}
+        result["renderer"] = "local" if row["base_url"] == LOCAL_SOURCE else "muse"
         result.update(recent=recent, succeeded=0, failed=0, assembly=None,
                       plan_id=row["plan_id"] if row["planned"] else None)
         track = self.db.execute(
@@ -90,7 +91,7 @@ class AutoFilm:
         ).fetchone()
         result.update(voice=track["voice"] if track else "none", subtitles=bool(track and track["subtitles"]),
                       audience="", purpose="", hook="", captions=[], local_voices=available_voices(),
-                      can_change_tracks=bool(track and track["ready"]))
+                      can_change_tracks=bool(track and track["ready"] and track["voice"] != "de-dialogue"))
         if track and track["overview"]:
             result.update(json.loads(track["overview"]))
         retry = False
@@ -124,13 +125,28 @@ class AutoFilm:
             return self.status(run_id)
         self.require_idle()
         brief = req.plan.brief
+        plan_id = uuid.uuid4().hex
+        if req.plan_id:
+            # Snapshot the saved revision before any asynchronous work. Later edits
+            # and deletions of the source must never change a paid render.
+            with film_api.reserve_plan(req.plan_id):
+                draft = film_api.get_plan(req.plan_id)
+                if (draft.revision != req.revision or len(draft.shots) != draft.brief.count
+                        or not draft.brief.german_level or draft.brief.german_level != brief.german_level
+                        or draft.brief.count != brief.count or draft.brief.ratio != brief.ratio
+                        or draft.brief.duration != brief.duration):
+                    raise QueueError("Kịch bản đã thay đổi hoặc chưa viết xong. Hãy mở lại bản đã lưu.")
+                brief = draft.brief
+                film_api._save(draft.model_copy(update={"id": plan_id, "revision": 1}))
+        local = base_url == LOCAL_SOURCE
         # Store only the validated plan, never the whole HTTP request with its keys.
         with self.db:
             self.db.execute("""
                 INSERT INTO auto_films (id,updated,title,total,base_url,model,concurrency,plan_id,plan_data,status)
                 VALUES (?,?,?,?,?,?,?,?,?,'checking')
             """, (run_id, time.time(), " ".join(brief.idea.split())[:80], brief.count, base_url,
-                  req.model, req.concurrency, uuid.uuid4().hex, req.plan.model_dump_json()))
+                  "novacut-2d" if local else req.model, 1 if local else req.concurrency,
+                  plan_id, None if req.plan_id else req.plan.model_dump_json()))
             self.db.execute("INSERT INTO film_tracks(run_id,voice,subtitles) VALUES (?,?,?)",
                             (run_id, req.voice, req.subtitles))
         return self._launch(run_id, factory, folder)
@@ -141,6 +157,11 @@ class AutoFilm:
         if not state["can_retry" if retry else "can_resume"]:
             raise QueueError("Trạng thái phim đã thay đổi. Hãy kiểm tra tiến độ trước khi tiếp tục.")
         if voice is not None or subtitles is not None:
+            if state["voice"] == "de-dialogue":
+                if voice not in (None, "de-dialogue") or subtitles is False:
+                    raise QueueError("Phim tiếng Đức cần giữ hai giọng và phụ đề Đức – Việt.")
+            elif voice == "de-dialogue":
+                raise QueueError("Kịch bản này chưa có hội thoại song ngữ.")
             if state["succeeded"] != state["total"]:
                 raise QueueError("Chỉ đổi cách lồng tiếng khi đã tải đủ cảnh.")
             with self.db:
@@ -210,7 +231,21 @@ class AutoFilm:
                 if len(draft.shots) == row["total"]:
                     break
                 await asyncio.to_thread(film_api.advance_plan, draft)
-            options = BatchOptions(prompts=[s.prompt for s in draft.shots], model=row["model"],
+            lines = [s.narration for s in draft.shots]
+            prompts = [s.prompt for s in draft.shots]
+            if draft.brief.german_level:
+                from .german_local import topic_for
+                try:
+                    for shot in draft.shots:
+                        film_api.validate_german_shot(draft.brief, shot)
+                except ValueError:
+                    raise QueueError("Kiểm tra lời thoại và phụ đề Đức – Việt trước khi dựng phim.") from None
+                lines = [s.model_dump(include={"speaker", "narration", "translation"}) for s in draft.shots]
+                if row["base_url"] == LOCAL_SOURCE:
+                    topic = topic_for(draft.brief.idea) or topic_for(draft.brief.setting) or "meet"
+                    prompts = [json.dumps(dict(line, topic=topic, index=i, level=draft.brief.german_level),
+                                          ensure_ascii=False) for i, line in enumerate(lines, 1)]
+            options = BatchOptions(prompts=prompts, model=row["model"],
                                    duration=draft.brief.duration, ratio=draft.brief.ratio,
                                    concurrency=row["concurrency"])
 
@@ -220,7 +255,7 @@ class AutoFilm:
                 # Freeze the exact narration matching the paid shots. Later edits to
                 # the storyboard must not change a delayed export or a resumed film.
                 self.db.execute("UPDATE film_tracks SET batch_id=?, narrations=? WHERE run_id=?", (
-                    bid, json.dumps([s.narration for s in draft.shots], ensure_ascii=False), rid
+                    bid, json.dumps(lines, ensure_ascii=False), rid
                 ))
                 self.assembly.register({"id": bid, "total": row["total"]}, 1)
 
@@ -264,7 +299,9 @@ class AutoFilm:
                     if self.queue.summaries(bid)[0]["status"] == "running":
                         self.queue.pause(bid)
                 else:
-                    self._save(rid, status="rendering", message="Muse đang tạo và tải từng cảnh…")
+                    self._save(rid, status="rendering", message=(
+                        "Đang tạo giọng Đức và dựng hoạt hình 2D trên máy…" if row["base_url"] == LOCAL_SOURCE
+                        else "Muse đang tạo và tải từng cảnh…"))
                 await asyncio.shield(self.queue.runner)
             if self._paused(rid):
                 return

@@ -15,7 +15,8 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from ..ai_hub import resolve_active_llm_credentials
 from ..config import WORKSPACE_DIR
-from .film_plan import FilmBrief, FilmNotes, Shot, build_prompt, film_notes, plan_chunk
+from .film_plan import FilmBrief, FilmNotes, Shot, build_prompt, film_notes, plan_chunk, validate_german_shot
+from .german_local import LocalLessonError
 
 router = APIRouter(prefix="/api/creator/plans", tags=["Kịch bản"])
 PLAN_DB = WORKSPACE_DIR / "film_plans.sqlite3"
@@ -44,6 +45,7 @@ class ChangeShot(Revision):
     end: str = Field(min_length=1, max_length=500)
     camera: str = Field(min_length=1, max_length=180)
     narration: str = Field(max_length=360)
+    translation: str | None = Field(default=None, max_length=360)
 
 
 class Draft(FilmNotes):
@@ -110,6 +112,8 @@ def _save(draft: Draft):
 
 
 def _advance(draft: Draft, previous: Shot | None):
+    if draft.brief.german_level and (draft.brief.count < 2 or draft.brief.duration < 4):
+        raise HTTPException(422, "Phim hội thoại cần ít nhất 2 cảnh và 4 giây mỗi cảnh.")
     credentials = None
     if draft.provider != "local":
         credentials = resolve_active_llm_credentials(draft.provider)
@@ -158,6 +162,8 @@ def _advance(draft: Draft, previous: Shot | None):
             shot.prompt = build_prompt(draft.brief, shot)
             draft.shots.append(shot)
             previous = shot
+    except LocalLessonError as exc:
+        raise HTTPException(422, str(exc)) from None
     except (httpx.HTTPError, ValueError, KeyError, TypeError, RuntimeError) as exc:
         if not credentials:
             raise HTTPException(
@@ -207,6 +213,8 @@ def begin_plan(req: CreatePlan, plan_id: str) -> Draft:
         src = get_plan(req.continue_from)
         if src.revision != req.source_revision or len(src.shots) != src.brief.count:
             raise HTTPException(409, "Hãy mở bản đã hoàn tất mới nhất trước khi viết tập tiếp theo.")
+        if src.brief.german_level != brief.german_level:
+            raise HTTPException(422, "Tập tiếp theo cần giữ nguyên chế độ và trình độ của phim trước.")
         previous = src.shots[-1]
         brief = src.brief.model_copy(
             update=brief.model_dump(include={"idea", "count", "duration", "audience", "purpose"})
@@ -249,14 +257,21 @@ def edit_shot(plan_id: str, req: ChangeShot):
             raise HTTPException(404, "Chưa có cảnh này.")
         current = draft.shots[i]
         try:
-            draft.shots[i] = Shot.model_validate(
+            edited = Shot.model_validate(
                 {
                     **current.model_dump(),
-                    **req.model_dump(exclude={"revision", "index"}),
+                    **req.model_dump(exclude={"revision", "index"}, exclude_none=True),
                 }
             )
+            if draft.brief.german_level:
+                if edited.narration != current.narration and req.translation is None:
+                    raise HTTPException(422, "Hãy gửi cả lời thoại tiếng Đức và phụ đề tiếng Việt.")
+                validate_german_shot(draft.brief, edited)
+            draft.shots[i] = edited
         except ValidationError:
             raise HTTPException(422, "Hãy kiểm tra lại mô tả, góc máy và lời dẫn của cảnh.") from None
+        except ValueError:
+            raise HTTPException(422, "Kiểm tra lời thoại Đức, bản dịch Việt và độ dài câu theo thời lượng cảnh.") from None
         changed = draft.shots[i : i + 2]
         if len(changed) == 2:
             changed[1].start = changed[0].end
@@ -264,7 +279,8 @@ def edit_shot(plan_id: str, req: ChangeShot):
             shot.prompt = build_prompt(draft.brief, shot)
         if i == 0 and current.narration != changed[0].narration:
             updated = film_notes(draft.brief, edited=changed[0])
-            draft.hook, draft.captions = updated.hook, updated.captions
+            draft.hook = edited.narration if draft.brief.german_level else updated.hook
+            draft.captions = updated.captions
         draft.revision += 1
         _save(draft)
         return {"revision": draft.revision, "shots": changed, **draft.notes()}
