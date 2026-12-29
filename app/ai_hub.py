@@ -1,15 +1,44 @@
 from __future__ import annotations
 
 import json
+import os
+import tempfile
 import time
+from pathlib import Path
 from typing import Literal, Optional
 
 import httpx
+from dotenv import dotenv_values
 from pydantic import BaseModel
 
-from .config import TARGET_LANG_MAP, WORKSPACE_DIR
+from .config import BASE_DIR, TARGET_LANG_MAP, WORKSPACE_DIR
 
 AI_CONNECTIONS_FILE = WORKSPACE_DIR / "ai_connections.json"
+OLLAMA_SELECTION = WORKSPACE_DIR / "ollama_model.txt"
+
+
+def selected_ollama_model() -> str:
+    try:
+        return OLLAMA_SELECTION.read_text(encoding="utf-8").strip()
+    except (OSError, UnicodeError):
+        name = os.getenv("NOVACUT_OLLAMA_MODEL")
+        if name is None:
+            name = dotenv_values(BASE_DIR / ".env", interpolate=False).get("NOVACUT_OLLAMA_MODEL")
+        return (name or "").strip()
+
+
+def select_ollama_model(name: str) -> None:
+    """Save only the local model name. Never rewrite the user's .env or AI keys."""
+    if not name:
+        OLLAMA_SELECTION.unlink(missing_ok=True)
+        return
+    with tempfile.NamedTemporaryFile(dir=OLLAMA_SELECTION.parent, delete=False) as tmp:
+        path = Path(tmp.name)
+    try:
+        path.write_text(name, encoding="utf-8")
+        path.replace(OLLAMA_SELECTION)
+    finally:
+        path.unlink(missing_ok=True)
 
 
 class AIConnectionsConfig(BaseModel):
@@ -62,6 +91,22 @@ def load_ai_connections() -> AIConnectionsConfig:
     return AIConnectionsConfig()
 
 
+def with_project_keys(cfg: AIConnectionsConfig) -> AIConnectionsConfig:
+    """Use .env fallbacks only for the original provider, never for a custom host."""
+    settings = dotenv_values(BASE_DIR / ".env", interpolate=False)
+    defaults = AIConnectionsConfig()
+    updates = {}
+    for provider in ("gemini", "openai", "deepseek", "groq"):
+        field = f"{provider}_api_key"
+        key = (settings.get(field.upper()) or "").strip()
+        if not key or getattr(cfg, field).strip():
+            continue
+        url = f"{provider}_base_url"
+        if getattr(cfg, url, "").strip().rstrip("/") == getattr(defaults, url, ""):
+            updates[field] = key
+    return cfg.model_copy(update=updates)
+
+
 def save_ai_connections(cfg: AIConnectionsConfig) -> AIConnectionsConfig:
     AI_CONNECTIONS_FILE.parent.mkdir(parents=True, exist_ok=True)
     AI_CONNECTIONS_FILE.write_text(cfg.model_dump_json(indent=2), encoding="utf-8")
@@ -76,50 +121,48 @@ def resolve_active_llm_credentials(
 ) -> Optional[dict]:
     """
     Resolves active LLM credentials from inline job options OR persistent Global AI Hub.
-    Returns `{"engine": "gemini"|"openai", "api_key": ..., "model": ..., "base_url": ..., "label": ...}`
+    Returns `{"engine": "gemini"|"openai"|"ollama", "api_key": ..., "model": ..., "base_url": ..., "label": ...}`
     or `None` when using the Free Neural Context Engine.
     """
-    cfg = load_ai_connections()
+    cfg = with_project_keys(load_ai_connections())
     eng = (requested_engine or "auto").strip().lower()
 
     if eng == "free":
         return None
+    if eng == "ollama":
+        # Explicit opt-in. Do not probe other services or copy a provider's key to localhost.
+        model = selected_ollama_model()
+        if not model or "cloud" in model.lower() or len(model) > 180:
+            return None
+        return {"engine": "ollama", "api_key": "", "model": model,
+                "base_url": "http://127.0.0.1:11434", "label": f"Ollama ({model})"}
 
-    # Explicit inline key passed from Room 2
+    # An explicit selection must never send the prompt/key to a different provider.
+    providers = ("gemini", "openai", "deepseek", "groq")
     if inline_api_key and inline_api_key.strip():
-        if eng == "gemini":
-            return {
-                "engine": "gemini",
-                "api_key": inline_api_key.strip(),
-                "model": (inline_model or cfg.gemini_model or "gemini-2.5-flash").strip(),
-                "base_url": "",
-                "label": "Google Gemini",
-            }
-        return {
-            "engine": "openai",
-            "api_key": inline_api_key.strip(),
-            "model": (inline_model or cfg.openai_model or "gpt-4o-mini").strip(),
-            "base_url": (inline_base_url or cfg.openai_base_url or "https://api.openai.com/v1").strip().rstrip("/"),
-            "label": "OpenAI / ChatGPT",
-        }
+        provider = eng if eng in providers else "openai"
+        overrides = {f"{provider}_api_key": inline_api_key.strip()}
+        if inline_model and inline_model.strip():
+            overrides[f"{provider}_model"] = inline_model.strip()
+        if provider in ("openai", "deepseek") and inline_base_url and inline_base_url.strip():
+            overrides[f"{provider}_base_url"] = inline_base_url.strip()
+        cfg = cfg.model_copy(update=overrides)
+        eng = provider
 
-    # Resolve from Global AI Hub
-    order: list[str]
-    if eng == "gemini":
-        order = ["gemini"]
-    elif eng == "openai":
-        order = ["openai", "deepseek", "groq"]
-    elif eng == "deepseek":
-        order = ["deepseek", "openai", "groq"]
-    elif eng == "groq":
-        order = ["groq", "gemini", "openai", "deepseek"]
+    elif eng in ("openai", "deepseek") and inline_base_url and inline_base_url.strip():
+        saved = getattr(cfg, f"{eng}_base_url")
+        if saved.strip().rstrip("/") != inline_base_url.strip().rstrip("/"):
+            raise ValueError("Địa chỉ API khác cấu hình đã lưu. Hãy nhập khóa riêng cho địa chỉ này.")
+
+    if eng in providers:
+        order = [eng]
     else:
         # "auto" or "auto_best": honor preferred_provider first, then any connected key
         pref = cfg.preferred_provider
         if pref == "free":
             return None
-        order = [pref] if pref in ("gemini", "openai", "deepseek", "groq") else []
-        for p in ("gemini", "openai", "deepseek", "groq"):
+        order = [pref] if pref in providers else []
+        for p in providers:
             if p not in order:
                 order.append(p)
 
@@ -167,6 +210,18 @@ def call_llm_text(
     json_mode: bool = False,
     timeout: float = 90.0,
 ) -> str:
+    if creds["engine"] == "ollama":
+        payload = {
+            "model": creds["model"], "stream": False, "options": {"temperature": temperature},
+            "messages": [{"role": "system", "content": system_prompt}, {"role": "user", "content": user_prompt}],
+        }
+        if json_mode:
+            payload["format"] = "json"
+        with httpx.Client(timeout=httpx.Timeout(max(timeout, 180), connect=5), trust_env=False) as local:
+            response = local.post("http://127.0.0.1:11434/api/chat", json=payload)
+            if response.status_code != 200:
+                raise RuntimeError("Không chạy được mô hình Ollama. Kiểm tra Ollama và tên mô hình đã tải.")
+            return str(response.json()["message"]["content"]).strip()
     with httpx.Client(timeout=timeout) as client:
         if creds["engine"] == "gemini":
             model = creds["model"] or "gemini-2.5-flash"
@@ -215,33 +270,11 @@ def call_llm_text(
 
 
 def test_ai_provider_connection(req: AITestRequest) -> dict:
-    cfg = load_ai_connections()
-    if req.provider == "gemini":
-        key = (req.api_key or cfg.gemini_api_key).strip()
-        model = (req.model or cfg.gemini_model or "gemini-2.5-flash").strip()
-        if not key:
-            raise ValueError("Vui lòng dán Gemini API Key trước khi bấm Kiểm tra.")
-        creds = {"engine": "gemini", "api_key": key, "model": model, "base_url": ""}
-    elif req.provider == "openai":
-        key = (req.api_key or cfg.openai_api_key).strip()
-        model = (req.model or cfg.openai_model or "gpt-4o-mini").strip()
-        base = (req.base_url or cfg.openai_base_url or "https://api.openai.com/v1").strip()
-        if not key:
-            raise ValueError("Vui lòng dán ChatGPT / OpenAI API Key trước khi bấm Kiểm tra.")
-        creds = {"engine": "openai", "api_key": key, "model": model, "base_url": base}
-    elif req.provider == "groq":
-        key = (req.api_key or cfg.groq_api_key).strip()
-        model = (req.model or cfg.groq_model or "llama-3.3-70b-versatile").strip()
-        if not key:
-            raise ValueError("Vui lòng dán Groq API Key (gsk_...) miễn phí từ console.groq.com trước khi bấm Kiểm tra.")
-        creds = {"engine": "openai", "api_key": key, "model": model, "base_url": "https://api.groq.com/openai/v1"}
-    else:
-        key = (req.api_key or cfg.deepseek_api_key).strip()
-        model = (req.model or cfg.deepseek_model or "deepseek-chat").strip()
-        base = (req.base_url or cfg.deepseek_base_url or "https://api.deepseek.com/v1").strip()
-        if not key:
-            raise ValueError("Vui lòng dán DeepSeek / Groq API Key trước khi bấm Kiểm tra.")
-        creds = {"engine": "openai", "api_key": key, "model": model, "base_url": base}
+    creds = resolve_active_llm_credentials(req.provider, req.api_key, req.model, req.base_url)
+    if not creds:
+        raise ValueError(f"Hãy nhập khóa API của {req.provider} trước khi kiểm tra.")
+    if req.model.strip():
+        creds["model"] = req.model.strip()
 
     t0 = time.time()
     reply = call_llm_text(

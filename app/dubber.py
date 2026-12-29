@@ -3,11 +3,13 @@ from __future__ import annotations
 import asyncio
 import base64
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import suppress
 import hashlib
 from pathlib import Path
 import re
 import shutil
 from typing import Callable, Literal, Optional
+from uuid import uuid4
 
 import edge_tts
 import httpx
@@ -22,6 +24,23 @@ from .yt_reup_studio import generate_unique_cinema_bgm_wav
 
 TTS_CACHE_DIR = WORKSPACE_DIR / "tts_cache"
 TTS_CACHE_DIR.mkdir(parents=True, exist_ok=True)
+
+
+def _cache_wav(destination: Path, source: Path | bytes) -> None:
+    """Keep concurrent requests from reading a partial WAV or sharing a temporary file."""
+    pending = destination.with_name(f".tmp_{uuid4().hex}.wav")
+    try:
+        if isinstance(source, bytes):
+            pending.write_bytes(source)
+        else:
+            shutil.copyfile(source, pending)
+        pending.replace(destination)
+    except OSError:
+        # Windows can deny replacement while another job is reading the old file.
+        # The completed audio for this request is independent of the optional cache.
+        with suppress(OSError):
+            pending.unlink(missing_ok=True)
+
 
 try:
     from pedalboard import Compressor, Gain, HighShelfFilter, HighpassFilter, Limiter, PeakFilter, Pedalboard, time_stretch as pb_time_stretch
@@ -644,12 +663,7 @@ async def _synthesize_one_tts(
             return seg.id, None
         mastered = await asyncio.to_thread(_master_voice_audio, trimmed, emo_gain)
         await asyncio.to_thread(sf.write, str(wav_path), mastered, SAMPLE_RATE, subtype="PCM_16")
-        try:
-            tmp_cache = TTS_CACHE_DIR / f".tmp_{cache_key}_{seg.id}.wav"
-            await asyncio.to_thread(sf.write, str(tmp_cache), mastered, SAMPLE_RATE, subtype="PCM_16")
-            tmp_cache.replace(cached_wav)
-        except Exception:
-            pass
+        await asyncio.to_thread(_cache_wav, cached_wav, wav_path)
         return seg.id, wav_path
 
 
@@ -756,10 +770,7 @@ async def synthesize_single_line_preview(
         buf = io.BytesIO()
         sf.write(buf, mastered, SAMPLE_RATE, format="WAV", subtype="PCM_16")
         wav_bytes = buf.getvalue()
-        try:
-            cached_wav.write_bytes(wav_bytes)
-        except Exception:
-            pass
+        await asyncio.to_thread(_cache_wav, cached_wav, wav_bytes)
         return wav_bytes
 
 
@@ -788,8 +799,17 @@ async def build_dubbed_audio(
     completed_count = 0
 
     # Resolve optional Cloud Acting TTS credentials from inline options or AI Hub
-    gem_creds = resolve_active_llm_credentials("gemini", inline_api_key=options.api_key if options.translation_engine == "gemini" else None)
-    oa_creds = resolve_active_llm_credentials("openai", inline_api_key=options.api_key if options.translation_engine == "openai" else None, inline_base_url=options.api_base_url)
+    gem_creds = oa_creds = None
+    if options.tts_engine == "gemini_tts":
+        gem_creds = resolve_active_llm_credentials(
+            "gemini", inline_api_key=options.api_key if options.translation_engine == "gemini" else None
+        )
+    elif options.tts_engine == "openai_tts":
+        use_inline = options.translation_engine == "openai"
+        oa_creds = resolve_active_llm_credentials(
+            "openai", inline_api_key=options.api_key if use_inline else None,
+            inline_base_url=options.api_base_url if use_inline else None,
+        )
     gemini_key = gem_creds["api_key"] if gem_creds else ""
     openai_key = oa_creds["api_key"] if oa_creds else ""
     openai_base = oa_creds["base_url"] if oa_creds else "https://api.openai.com/v1"
@@ -897,7 +917,20 @@ async def build_dubbed_audio(
             pct = min(82, int(completed_count * 80 / total))
             progress_cb(pct, f"🎙️ Đang thu âm giọng AI rõ chữ ({options.target_lang.upper()} • {completed_count}/{total} câu)...")
 
-    await asyncio.gather(*(_wrapped(i, s) for i, s in enumerate(segments)))
+    tasks = [asyncio.create_task(_wrapped(i, s)) for i, s in enumerate(segments)]
+    try:
+        await asyncio.gather(*tasks)
+    finally:
+        for task in tasks:
+            task.cancel()
+        await asyncio.gather(*tasks, return_exceptions=True)
+    missing = [
+        str(i + 1) for i, seg in enumerate(segments)
+        if not wav_map.get(seg.id)
+        and _prepare_expressive_tts_text(seg.extra_translations.get(options.target_lang) or seg.vi_text or "", options.target_lang)
+    ]
+    if missing:
+        raise RuntimeError(f"Chưa thu được {len(missing)} câu lồng tiếng (câu {', '.join(missing[:5])}). Kiểm tra kết nối và thử lại.")
 
     if progress_cb:
         msg = (

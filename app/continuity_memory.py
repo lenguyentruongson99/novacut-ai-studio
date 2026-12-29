@@ -3,11 +3,11 @@ from __future__ import annotations
 import json
 from pathlib import Path
 import re
+import threading
 import time
 from typing import Literal, Optional
 import uuid
 
-import httpx
 from pydantic import BaseModel, Field
 
 from .ai_creator.prompt_director import _translate_from_vi, _translate_to_en
@@ -104,6 +104,8 @@ def _extract_keywords(text: str) -> list[str]:
 
 class ContinuityMemoryManager:
     def __init__(self) -> None:
+        self._generation_lock = threading.Lock()
+        self._save_lock = threading.Lock()
         self.profiles: dict[str, ContinuityMemoryProfile] = {}
         self.batches: list[BatchContinuityResponse] = []
         self._load()
@@ -120,19 +122,20 @@ class ContinuityMemoryManager:
         if BATCH_HISTORY_FILE.exists():
             try:
                 raw_b = json.loads(BATCH_HISTORY_FILE.read_text(encoding="utf-8"))
-                self.batches = [BatchContinuityResponse.model_validate(x) for x in raw_b[:40]]
+                self.batches = [BatchContinuityResponse.model_validate(x) for x in raw_b[:35]]
             except Exception:
                 pass
 
     def _save(self) -> None:
-        arr = [
-            p.model_dump()
-            for p in sorted(self.profiles.values(), key=lambda x: x.updated_at, reverse=True)[:50]
-        ]
-        MEMORY_FILE.write_text(json.dumps(arr, ensure_ascii=False, indent=2), encoding="utf-8")
-
-        b_arr = [b.model_dump() for b in self.batches[:35]]
-        BATCH_HISTORY_FILE.write_text(json.dumps(b_arr, ensure_ascii=False, indent=2), encoding="utf-8")
+        with self._save_lock:
+            for path, entries in ((MEMORY_FILE, self.list_profiles()[:50]), (BATCH_HISTORY_FILE, self.batches[:35])):
+                temp = path.with_name(f".{path.name}.{uuid.uuid4().hex}.tmp")
+                try:
+                    rows = [item.model_dump() for item in entries]
+                    temp.write_text(json.dumps(rows, ensure_ascii=False, indent=2), encoding="utf-8")
+                    temp.replace(path)
+                finally:
+                    temp.unlink(missing_ok=True)
 
     def list_profiles(self) -> list[ContinuityMemoryProfile]:
         return sorted(self.profiles.values(), key=lambda x: x.updated_at, reverse=True)
@@ -160,8 +163,22 @@ class ContinuityMemoryManager:
         if ref_image_path and Path(ref_image_path).exists() and not prof.reference_image_path:
             prof.reference_image_path = ref_image_path
         if prof.episodes:
-            prof.episodes[-1].output_video_path = video_path
-            prof.episodes[-1].title = title or prof.episodes[-1].title
+            # A render may complete after the next episode has already been planned.
+            # The creator UI submits the first 50 characters of the idea as its title.
+            episode = next(
+                (ep for ep in reversed(prof.episodes) if title in (ep.title, ep.idea, ep.idea[:50])),
+                prof.episodes[-1],
+            )
+            episode.output_video_path = video_path
+            episode.title = title or episode.title
+            for batch in self.batches:
+                if batch.profile.profile_id == profile_id and batch.profile.episodes:
+                    saved = batch.profile.episodes[-1]
+                    if saved.episode_num == episode.episode_num:
+                        saved.output_video_path = video_path
+                        saved.title = episode.title
+                        batch.profile.reference_image_path = prof.reference_image_path
+                        break
         prof.updated_at = time.time()
         self._save()
 
@@ -200,6 +217,11 @@ class ContinuityMemoryManager:
         return None, ""
 
     def generate_seamless_batch(self, req: BatchContinuityRequest) -> BatchContinuityResponse:
+        # Keep the entry pose and episode number consistent across simultaneous requests.
+        with self._generation_lock:
+            return self._generate_seamless_batch(req)
+
+    def _generate_seamless_batch(self, req: BatchContinuityRequest) -> BatchContinuityResponse:
         idea_vi = req.idea.strip() or "Cô gái trẻ khám phá thành phố tương lai rực rỡ ánh đèn neon"
         idea_en = _translate_to_en(idea_vi)
 
@@ -218,7 +240,7 @@ class ContinuityMemoryManager:
 
         # Create new persistent profile if none matched or user explicitly chose new_profile
         if prof is None or req.memory_mode == "new_profile":
-            seed_val = int(time.time()) % 8000 + 1000
+            seed_val = uuid.uuid4().int % 8000 + 1000
             char_en = (
                 _translate_to_en(req.character_desc.strip())
                 if req.character_desc.strip()
@@ -397,7 +419,7 @@ class ContinuityMemoryManager:
 
         resp = BatchContinuityResponse(
             batch_id=f"batch-{int(time.time() * 1000)}-{uuid.uuid4().hex[:4]}",
-            profile=prof,
+            profile=prof.model_copy(deep=True),
             matched_from_history=matched_history,
             match_reason=match_reason or f"Đã lưu Vũ trụ & Nhân vật mới '{prof.name}' vào Bộ Nhớ Lịch Sử để tái sử dụng cho các video sau!",
             story_title=story_title,
@@ -406,6 +428,7 @@ class ContinuityMemoryManager:
             created_at=time.time(),
         )
         self.batches.insert(0, resp)
+        del self.batches[35:]
         self._save()
         return resp
 

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import math
 from pathlib import Path
 import re
 import shutil
@@ -16,6 +17,7 @@ from .config import WORKSPACE_DIR, ensure_ffmpeg
 from .downloader import _headers_for_url, extract_url
 from .media_utils import (
     fast_copy_file,
+    ffconcat_entry,
     ffmpeg_has_encoder,
     get_media_info,
     run_cmd,
@@ -64,6 +66,8 @@ def probe_splicer_media(media_path: Path) -> dict[str, object]:
     if not media_path.exists():
         raise FileNotFoundError(f"Không tìm thấy tệp: {media_path}")
 
+    # The cache may have been removed by the workspace cleanup command.
+    SPLICER_THUMBS_DIR.mkdir(parents=True, exist_ok=True)
     ext = media_path.suffix.lower()
     thumb_id = f"th_{abs(hash((str(media_path.resolve()), media_path.stat().st_mtime_ns))) % (10**12)}.jpg"
     thumb_path = SPLICER_THUMBS_DIR / thumb_id
@@ -88,6 +92,8 @@ def probe_splicer_media(media_path: Path) -> dict[str, object]:
         }
 
     info = get_media_info(media_path)
+    if not info.get("has_video"):
+        raise ValueError(f"Tệp không có hình ảnh video: {media_path.name}")
     dur = max(0.2, float(info.get("duration") or 0.0))
     if not thumb_path.exists():
         ffmpeg, _ = ensure_ffmpeg()
@@ -124,6 +130,7 @@ def download_url_for_splicer(raw_url: str) -> Path:
 
     url = extract_url(raw_url)
     ffmpeg_path, _ = ensure_ffmpeg()
+    SPLICER_UPLOADS_DIR.mkdir(parents=True, exist_ok=True)
     uid_tag = uuid.uuid4().hex[:7]
     out_tmpl = str(SPLICER_UPLOADS_DIR / f"urlclip_{int(time.time())}_{uid_tag}.%(ext)s")
     ydl_opts = {
@@ -322,6 +329,14 @@ def _can_use_fast_lossless(req: SplicerRenderRequest, metas: list[dict[str, obje
     for c, m in zip(req.clips, metas):
         if m.get("is_image"):
             return False
+        # Concatenating trimmed stream copies can include preroll from the
+        # previous keyframe. Use frame-accurate cuts for a multi-clip edit.
+        if len(metas) > 1:
+            end = parse_timecode_flexible(c.end_time)
+            if (parse_timecode_flexible(c.start_time) or 0) > 0 or (
+                end and end < float(m["duration"])
+            ):
+                return False
         if abs(c.speed - 1.0) > 0.01 or abs(c.volume - 1.0) > 0.01 or c.muted or c.mirror or c.vertical_flip or c.rotate_deg != 0:
             return False
     if len(metas) > 1:
@@ -355,10 +370,7 @@ def _chain_xfade_pair_or_batch(
     # Fallback to zero-loss concat if transition is disabled or clips are ultra-short (<0.35s)
     if transition == "none" or td < 0.12:
         list_txt = out_mp4.parent / f"concat_{uuid.uuid4().hex[:6]}.txt"
-        lines = []
-        for p in seg_paths:
-            safe_p = str(p.resolve()).replace("'", "'\\''")
-            lines.append(f"file '{safe_p}'")
+        lines = [ffconcat_entry(p) for p in seg_paths]
         list_txt.write_text("\n".join(lines) + "\n", encoding="utf-8")
         run_cmd([
             ffmpeg, "-y",
@@ -448,6 +460,8 @@ def execute_splicer_job(
 
     first_w = int(metas[0]["width"])  # type: ignore[arg-type]
     first_h = int(metas[0]["height"])  # type: ignore[arg-type]
+    if req.clips[0].rotate_deg in (90, 270):
+        first_w, first_h = first_h, first_w
     out_w, out_h = _resolve_canvas_dimensions(req.aspect_ratio, req.resolution, first_w, first_h)
 
     total_pixels = out_w * out_h
@@ -487,7 +501,6 @@ def execute_splicer_job(
                     "-to", f"{et:.3f}",
                     "-i", str(src),
                     "-c", "copy",
-                    "-avoid_negative_ts", "make_zero",
                     "-movflags", "+faststart",
                     str(seg_p),
                 ])
@@ -501,7 +514,7 @@ def execute_splicer_job(
         else:
             list_txt = work_dir / "lossless_concat.txt"
             list_txt.write_text(
-                "\n".join(f"file '{str(p.resolve()).replace(chr(39), chr(39)+chr(92)+chr(39)+chr(39))}'" for p in seg_files) + "\n",
+                "\n".join(ffconcat_entry(p) for p in seg_files) + "\n",
                 encoding="utf-8",
             )
             run_cmd([
@@ -513,6 +526,8 @@ def execute_splicer_job(
                 str(merged_raw),
             ])
 
+        if cancel_event.is_set():
+            raise RuntimeError("Đã huỷ tiến trình cắt ghép.")
         final_dur = float(get_media_info(merged_raw).get("duration") or 0.0)
         saved = save_to_output_folder(merged_raw, "edited", req.title or "Video_CatGhep")
         return saved, final_dur
@@ -583,11 +598,14 @@ def execute_splicer_job(
             atempo = _build_atempo_chain(spd)
             if atempo:
                 a_ops.append(atempo)
-            if abs(clip.volume - 1.0) > 0.01:
-                a_ops.append(f"volume={clip.volume:.3f}")
             if req.normalize_audio:
                 a_ops.append("loudnorm=I=-16:TP=-1.5:LRA=11")
+            # Apply user volume after normalization so loudnorm cannot undo it.
+            if abs(clip.volume - 1.0) > 0.01:
+                a_ops.append(f"volume={clip.volume:.3f}")
             a_ops.append("aresample=44100,aformat=sample_fmts=fltp:channel_layouts=stereo")
+            # A short soundtrack must not truncate the picture via -shortest.
+            a_ops.append(f"apad=whole_dur={out_seg_dur:.3f}")
             a_chain = ",".join(a_ops)
             fc = f"[0:v]{v_flt}[vout];[0:a]{a_chain}[aout]"
             cmd = [
@@ -674,10 +692,10 @@ def execute_splicer_job(
 
     # Stage 3: Optional Global Background Music Mix (0 video re-encode!)
     final_mp4 = cur_master
-    if req.bgm_path and Path(req.bgm_path).exists():
+    if req.bgm_path and req.bgm_volume > 0 and Path(req.bgm_path).is_file():
         progress_cb(97, "🎵 Đang hoà trộn nhạc nền xuyên suốt toàn video...")
         bgm_mixed = work_dir / "joined_with_bgm.mp4"
-        bv = max(0.02, min(2.0, float(req.bgm_volume)))
+        bv = float(req.bgm_volume)
         run_cmd([
             ffmpeg, "-y", "-threads", "0",
             "-i", str(cur_master),
@@ -693,6 +711,8 @@ def execute_splicer_job(
         ])
         final_mp4 = bgm_mixed
 
+    if cancel_event.is_set():
+        raise RuntimeError("Đã huỷ tiến trình cắt ghép.")
     progress_cb(99, "💾 Đang đóng gói MP4 H.264 & lưu vào Kho Tệp...")
     final_dur = float(get_media_info(final_mp4).get("duration") or 0.0)
     saved = save_to_output_folder(final_mp4, "edited", req.title or "Video_CatGhep")
@@ -715,25 +735,20 @@ def run_batch_video_splitter(req: BatchSplitRequest) -> dict[str, object]:
     if total_dur < 2.0:
         raise ValueError("Video quá ngắn (< 2 giây), không thể chia thành nhiều phần.")
 
+    if not info.get("has_video"):
+        raise ValueError("Tệp cần chia không có luồng hình ảnh video.")
     if req.split_mode == "by_parts":
-        n_parts = max(2, min(60, int(req.num_parts)))
-        seg_len = total_dur / n_parts
+        count = req.num_parts
+        seg_len = total_dur / count
     else:
-        seg_len = max(3.0, float(req.segment_seconds))
+        seg_len = req.segment_seconds
+        count = math.ceil(total_dur / seg_len)
+        # Merge a tiny tail only for fixed-length splits. Respect explicit N.
+        if count > 1 and total_dur - (count - 1) * seg_len < 1.2:
+            count -= 1
 
-    ranges: list[tuple[float, float]] = []
-    cur = 0.0
-    while cur < total_dur - 0.4:
-        nxt = min(total_dur, cur + seg_len)
-        # Avoid tiny <1.2s tail shard by merging into last part
-        if total_dur - nxt < 1.2:
-            nxt = total_dur
-        ranges.append((cur, nxt))
-        cur = nxt
-        if len(ranges) >= 80:
-            break
-
-    work_dir = SPLICER_DIR / f"split_{int(time.time() * 1000)}"
+    ranges = [(i * seg_len, (i + 1) * seg_len if i < count - 1 else total_dur) for i in range(count)]
+    work_dir = SPLICER_DIR / f"split_{uuid.uuid4().hex}"
     work_dir.mkdir(parents=True, exist_ok=True)
     prefix = re.sub(r'[\\/:*?"<>|]+', "_", (req.title_prefix or src.stem).strip())[:36] or "TapVideo"
 
@@ -755,7 +770,6 @@ def run_batch_video_splitter(req: BatchSplitRequest) -> dict[str, object]:
                     "-to", f"{et:.3f}",
                     "-i", str(src),
                     "-c", "copy",
-                    "-avoid_negative_ts", "make_zero",
                     "-movflags", "+faststart",
                     str(tmp_mp4),
                 ])
@@ -836,11 +850,16 @@ class SplicerManager:
         cancel_ev: threading.Event,
     ) -> None:
         job = self.jobs[job_id]
+        if cancel_ev.is_set():
+            self._cancel_flags.pop(job_id, None)
+            return
         job.status = "running"
         work_dir = SPLICER_DIR / f"job_{job_id}"
         work_dir.mkdir(parents=True, exist_ok=True)
 
         def _on_prog(pct: int, msg: str) -> None:
+            if cancel_ev.is_set():
+                return
             job.progress = max(job.progress, min(99, pct))
             job.message = msg
 
@@ -852,6 +871,8 @@ class SplicerManager:
                 _on_prog,
                 cancel_ev,
             )
+            if cancel_ev.is_set():
+                return
             import urllib.parse
 
             enc_p = urllib.parse.quote(str(saved_path), safe="")
@@ -871,6 +892,7 @@ class SplicerManager:
                 job.error = str(exc)
                 job.message = f"Lỗi cắt ghép: {exc}"
         finally:
+            self._cancel_flags.pop(job_id, None)
             shutil.rmtree(work_dir, ignore_errors=True)
 
 

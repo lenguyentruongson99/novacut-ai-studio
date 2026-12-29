@@ -135,10 +135,15 @@ async def upload_to_youtube(video_file: Path, req: PublishPostRequest, acc: Soci
         if not upload_url:
             raise RuntimeError("YouTube không trả về URL tải lên Resumable.")
 
+        async def chunks():
+            with video_file.open("rb") as source:
+                while chunk := await asyncio.to_thread(source.read, 1024 * 1024):
+                    yield chunk
+
         up_resp = await client.put(
             upload_url,
             headers={"Content-Type": "video/mp4", "Content-Length": str(file_size)},
-            content=video_file.read_bytes(),
+            content=chunks(),
         )
         if up_resp.status_code not in (200, 201):
             raise RuntimeError(f"Lỗi tải tệp lên YouTube ({up_resp.status_code}): {up_resp.text[:250]}")
@@ -275,80 +280,101 @@ async def trigger_webhook(video_file: Path, req: PublishPostRequest, acc: Social
 class AutoPublisherManager:
     def __init__(self) -> None:
         self.jobs: dict[str, PublishJobRecord] = {}
-        self._scheduler_started = False
+        self._scheduler: asyncio.Task | None = None
+        self._uploads: set[asyncio.Task] = set()
         self._load()
 
     def _load(self) -> None:
         if PUB_HISTORY_FILE.exists():
             try:
                 arr = json.loads(PUB_HISTORY_FILE.read_text(encoding="utf-8"))
-                for raw in arr[:40]:
-                    rec = PublishJobRecord.model_validate(raw)
+                for raw in arr:
+                    try:
+                        rec = PublishJobRecord.model_validate(raw)
+                    except ValueError:
+                        continue
+                    if rec.status == "uploading":
+                        rec.status = "failed"
+                        rec.results["status"] = "Đăng bài bị gián đoạn. Kiểm tra kênh trước khi đăng lại."
                     self.jobs[rec.pub_id] = rec
             except Exception:
                 pass
 
     def _save(self) -> None:
-        arr = [j.model_dump() for j in sorted(self.jobs.values(), key=lambda x: x.created_at, reverse=True)[:40]]
-        PUB_HISTORY_FILE.write_text(json.dumps(arr, ensure_ascii=False, indent=2), encoding="utf-8")
+        arr = [j.model_dump() for j in self._history(40)]
+        tmp = PUB_HISTORY_FILE.with_suffix(".tmp")
+        tmp.write_text(json.dumps(arr, ensure_ascii=False, indent=2), encoding="utf-8")
+        tmp.replace(PUB_HISTORY_FILE)
+
+    def _history(self, limit: int):
+        jobs = sorted(self.jobs.values(), key=lambda x: x.created_at, reverse=True)
+        return [j for i, j in enumerate(jobs) if i < limit or j.status in ("scheduled", "uploading")]
 
     def list_jobs(self) -> list[PublishJobRecord]:
-        return sorted(self.jobs.values(), key=lambda x: x.created_at, reverse=True)[:30]
+        return self._history(30)
 
     def delete_job(self, pub_id: str) -> bool:
+        if pub_id in self.jobs and self.jobs[pub_id].status == "uploading":
+            return False
         removed = self.jobs.pop(pub_id, None) is not None
         if removed:
             self._save()
         return removed
 
     def clear_jobs(self) -> int:
-        cnt = len(self.jobs)
-        self.jobs.clear()
+        finished = [j.pub_id for j in self.jobs.values() if j.status not in ("scheduled", "uploading")]
+        for pub_id in finished:
+            del self.jobs[pub_id]
         self._save()
-        return cnt
+        return len(finished)
 
     def ensure_scheduler(self) -> None:
-        if not self._scheduler_started:
-            self._scheduler_started = True
-            asyncio.create_task(self._scheduler_loop())
+        if self._scheduler is None or self._scheduler.done():
+            self._scheduler = asyncio.create_task(self._scheduler_loop())
+
+    def _start_upload(self, job: PublishJobRecord, req: PublishPostRequest):
+        job.status = "uploading"
+        self._save()
+        task = asyncio.create_task(self._execute_publish(job.pub_id, req))
+        self._uploads.add(task)
+        task.add_done_callback(self._uploads.discard)
 
     async def _scheduler_loop(self) -> None:
         while True:
             await asyncio.sleep(15.0)
-            now = datetime.now()
-            for job in list(self.jobs.values()):
-                if job.status == "scheduled" and job.schedule_iso:
-                    try:
-                        due = datetime.fromisoformat(job.schedule_iso)
-                        if now >= due:
-                            req = PublishPostRequest(
-                                video_path=job.video_path,
-                                title=job.title,
-                                description=job.description,
-                                hashtags=job.hashtags,
-                                youtube_privacy=job.youtube_privacy,
-                                tiktok_privacy=job.tiktok_privacy,
-                                platforms=job.platforms,  # type: ignore[arg-type]
-                            )
-                            asyncio.create_task(self._execute_publish(job.pub_id, req))
-                    except Exception:
-                        continue
+            self._run_due(time.time())
+
+    def _run_due(self, now: float) -> None:
+        for job in list(self.jobs.values()):
+            if job.status != "scheduled":
+                continue
+            try:
+                if now < datetime.fromisoformat(job.schedule_iso).timestamp():
+                    continue
+                req = PublishPostRequest.model_validate(job.model_dump())
+            except (ValueError, OverflowError, OSError):
+                job.status = "failed"
+                job.results["status"] = "Lịch đăng không hợp lệ."
+                self._save()
+            else:
+                self._start_upload(job, req)
 
     def submit_post(self, req: PublishPostRequest) -> PublishJobRecord:
-        self.ensure_scheduler()
         vpath = Path(req.video_path).expanduser().resolve()
-        if not vpath.exists():
-            raise ValueError(f"Không tìm thấy tệp video để đăng: {vpath}")
+        if not vpath.is_file() or not vpath.stat().st_size:
+            raise ValueError("Không tìm thấy tệp video hoặc tệp trống.")
         if not req.platforms:
-            raise ValueError("Hãy chọn ít nhất 1 nền tảng cần đăng (YouTube, TikTok, Facebook hoặc Webhook).")
-
-        is_future = False
-        if req.schedule_iso.strip():
+            raise ValueError("Hãy chọn ít nhất 1 nền tảng cần đăng.")
+        req = req.model_copy(update={"video_path": str(vpath), "platforms": list(dict.fromkeys(req.platforms))})
+        is_future = bool(req.schedule_iso.strip())
+        if is_future:
             try:
-                due = datetime.fromisoformat(req.schedule_iso.strip())
-                is_future = due > datetime.now()
-            except Exception:
-                is_future = False
+                due = datetime.fromisoformat(req.schedule_iso.strip()).timestamp()
+            except (ValueError, OverflowError, OSError) as exc:
+                raise ValueError("Thời gian hẹn đăng không hợp lệ.") from exc
+            if due <= time.time():
+                raise ValueError("Chọn thời gian trong tương lai hoặc bỏ trống để đăng ngay.")
+        self.ensure_scheduler()
 
         pub_id = f"pub-{int(time.time() * 1000)}-{uuid.uuid4().hex[:4]}"
         rec = PublishJobRecord(
@@ -365,23 +391,22 @@ class AutoPublisherManager:
             created_at=time.time(),
         )
         self.jobs[pub_id] = rec
-        self._save()
-
-        if not is_future:
-            asyncio.create_task(self._execute_publish(pub_id, req))
+        if is_future:
+            self._save()
+        else:
+            self._start_upload(rec, req)
         return rec
 
     async def _execute_publish(self, pub_id: str, req: PublishPostRequest) -> None:
         rec = self.jobs[pub_id]
-        rec.status = "uploading"
-        self._save()
-
         acc = load_social_accounts()
         vfile = Path(req.video_path)
         ok_count = 0
 
         for plat in req.platforms:
             try:
+                if not vfile.is_file() or not vfile.stat().st_size:
+                    raise ValueError("Không tìm thấy tệp video đã hẹn hoặc tệp trống.")
                 if plat == "youtube":
                     msg = await upload_to_youtube(vfile, req, acc)
                 elif plat == "facebook":

@@ -21,7 +21,7 @@ from .hardsub_ocr import (
 )
 from .media_utils import extract_audio_wav, fast_copy_file, get_media_info, normalize_video_to_mp4
 from .schemas import DubbedVariantInfo, JobOptions, JobStatusResponse, SegmentItem, SocialPostPack
-from .storage_manager import save_to_output_folder
+from .storage_manager import find_finished_copy, save_to_output_folder
 from .subtitles import render_final_video, write_all_subtitle_tracks, write_styled_ass
 from .transcriber import prepare_clean_asr_audio_16k, transcribe_audio
 from .translator import _translate_single_free, translate_segments
@@ -29,11 +29,17 @@ from .video_editor import register_protected_subtitle_bundle
 from .yt_reup_studio import transform_segments_to_fair_use_review
 
 
-def build_social_post_pack(title: str, segments: list[SegmentItem], target_lang: str) -> SocialPostPack:
+def build_social_post_pack(title: str, segments: list[SegmentItem], target_lang: str, translate_title: bool = True) -> SocialPostPack:
     """Generate a ready-to-copy summary, 3 catchy titles, and SEO hashtags in the target language."""
     lines = [s.vi_text.strip() for s in segments if s.vi_text.strip()]
     lead = " ".join(lines[:4])[:280]
-    translated_title = _translate_single_free(title, target_lang, "auto") if title else ""
+    translated_title = title
+    if title and translate_title:
+        try:
+            translated_title = _translate_single_free(title, target_lang, "auto")
+        except Exception:
+            # Optional title suggestions must not fail an already exported video.
+            translated_title = title
     base_t = translated_title or (lines[0][:55] if lines else title)
 
     if target_lang == "vi":
@@ -120,7 +126,12 @@ class JobManager:
 
     def _save_state(self, job: JobStatusResponse) -> None:
         state_path = self._job_dir(job.job_id) / "job.json"
-        state_path.write_text(job.model_dump_json(indent=2), encoding="utf-8")
+        temporary = state_path.with_suffix(f".{uuid.uuid4().hex}.tmp")
+        try:
+            temporary.write_text(job.model_dump_json(indent=2), encoding="utf-8")
+            temporary.replace(state_path)
+        finally:
+            temporary.unlink(missing_ok=True)
 
     def _load_existing_jobs(self) -> None:
         for jfile in sorted(JOBS_DIR.glob("*/job.json"), reverse=True)[:30]:
@@ -132,9 +143,9 @@ class JobManager:
                     if src_mp4.is_file() and src_mp4.stat().st_size > 1024:
                         job.status = "running"
                         job.error = None
-                        job.message = "⚡ Đang kích hoạt GPU Apple Metal để tiếp tục xử lý tốc độ cao..."
+                        job.message = "Đang tiếp tục xử lý video đã lưu..."
                         self._resumable_job_ids.append(job.job_id)
-                    elif job.source_url:
+                    elif job.source_url or self._original_upload(jfile.parent):
                         job.status = "queued"
                         job.error = None
                         job.message = "⚡ Đang tự động chạy tiếp tiến trình..."
@@ -146,6 +157,11 @@ class JobManager:
                 self.jobs[job.job_id] = job
             except Exception:
                 continue
+
+    @staticmethod
+    def _original_upload(job_dir: Path) -> Optional[Path]:
+        return next((p for p in job_dir.iterdir()
+                     if p.stem in ("uploaded_raw", "from_vault", "from_dl") and p.is_file()), None)
 
     def schedule_resumable_jobs(self) -> None:
         ids = list(reversed(self._resumable_job_ids))
@@ -159,7 +175,14 @@ class JobManager:
             return
         job_dir = self._job_dir(job_id)
         source_mp4 = job_dir / "source.mp4"
-        if source_mp4.is_file() and source_mp4.stat().st_size > 1024:
+        ready = source_mp4.is_file() and source_mp4.stat().st_size > 1024
+        if ready:
+            try:
+                info = await asyncio.to_thread(get_media_info, source_mp4)
+                ready = bool(info.get("width") and info.get("height"))
+            except Exception:
+                ready = False
+        if ready:
             async with self._queue_sem:
                 try:
                     job.status = "running"
@@ -167,14 +190,20 @@ class JobManager:
                     job.orig_video_url = f"/api/jobs/{job_id}/media/source.mp4"
                     self._save_state(job)
                     if job.segments and all(bool((s.vi_text or "").strip()) for s in job.segments):
-                        media_info = await asyncio.to_thread(get_media_info, source_mp4)
-                        await self._synthesize_and_render(job_id, source_mp4, media_info)
+                        await self._synthesize_and_render(job_id, source_mp4, info)
                     else:
                         await self._process_downloaded_video(job_id, source_mp4, pre_segments=[], pre_lang="auto")
                 except Exception as exc:
                     self._update(job_id, status="failed", step="error", message=f"Lỗi: {exc}", error=str(exc))
-        elif job.source_url:
-            await self.run_url_job(job_id, job.source_url)
+        else:
+            # A restart during normalization may leave only the original upload.
+            raw = self._original_upload(job_dir)
+            if raw:
+                await self.run_upload_job(job_id, raw, job.title + raw.suffix)
+            elif job.source_url:
+                await self.run_url_job(job_id, job.source_url)
+            else:
+                self._update(job_id, status="failed", step="error", message="Không còn tệp gốc.", error="Hãy tải lại video gốc.")
 
     def _update(
         self,
@@ -255,7 +284,7 @@ class JobManager:
                     job.options.prefer_bilibili_cc and job.options.output_mode != "frame_only",
                     _dl_prog,
                 )
-                source_mp4 = normalize_video_to_mp4(dl_res["video_path"], job_dir / "source.mp4")
+                source_mp4 = await asyncio.to_thread(normalize_video_to_mp4, dl_res["video_path"], job_dir / "source.mp4")
                 job.title = dl_res["title"]
                 job.source_url = dl_res["clean_url"]
                 job.orig_video_url = f"/api/jobs/{job_id}/media/source.mp4"
@@ -341,7 +370,7 @@ class JobManager:
                 job_id,
                 step="render",
                 progress=38,
-                message="🖼️ Chế độ Độc Lập: Không cần Dịch / Lồng tiếng — Đang đóng Khung viền, Ghi chữ 2 màu & Chống bản quyền trên GPU...",
+                message="🖼️ Đang dựng khung và chữ theo cài đặt của chế độ độc lập...",
             )
             self._save_state(job)
             await self._synthesize_and_render(job_id, source_mp4, media_info)
@@ -728,7 +757,7 @@ class JobManager:
                         job_id,
                         step="render",
                         progress=base_p + int(span_p * 0.60),
-                        message=f"[{lg_name}] ⚡ Copy nguyên luồng âm thanh sẵn có (0.01s) — Đang thay Khung & Chữ trên GPU siêu tốc...",
+                        message=f"[{lg_name}] Đang dùng lại âm thanh đã lưu để cập nhật khung và chữ...",
                     )
                     dubbed_wav = existing_wav
                     # If fast_frame_only_no_sub is active and an AAC-encoded output_{lg}.mp4 already exists,
@@ -740,8 +769,8 @@ class JobManager:
                             import subprocess as _sp
                             from .config import ensure_ffmpeg as _ef
                             _ff, _ = _ef()
-                            _sp.run(
-                                [_ff, "-y", "-v", "error", "-i", str(prev_out_mp4), "-vn", "-c:a", "copy", str(cached_m4a)],
+                            await asyncio.to_thread(
+                                _sp.run, [_ff, "-y", "-v", "error", "-i", str(prev_out_mp4), "-vn", "-c:a", "copy", str(cached_m4a)],
                                 check=True,
                                 timeout=20,
                             )
@@ -855,7 +884,7 @@ class JobManager:
                         save_to_output_folder,
                         srt_f,
                         "translated",
-                        f"{job.title}_{lg_saved.upper()}",
+                        Path(job.dubbed_variants[lg_saved].saved_disk_path or "").stem or f"{job.title}_{lg_saved.upper()}",
                     )
                 # Register clean unburned `source.mp4` + `mixed_dub_{lg}.wav` + `.SRT` so Room 5 Rotate/Flip NEVER flips subtitles!
                 prior_tf = []
@@ -870,7 +899,7 @@ class JobManager:
                 var_info = job.dubbed_variants.get(lg_saved)
                 dub_wav_p = job_dir / f"mixed_dub_{lg_saved}.wav"
                 fin_copy_p = (
-                    (Path(var_info.saved_disk_path).parent.parent / "00_Video_Da_Lam_De_Chinh_Sua" / Path(var_info.saved_disk_path).name)
+                    (await asyncio.to_thread(find_finished_copy, Path(var_info.saved_disk_path)))
                     if (var_info and var_info.saved_disk_path)
                     else None
                 )
@@ -914,7 +943,7 @@ class JobManager:
                 step="render",
                 progress=76,
                 message=(
-                    "🖼️ Đang dựng Khung viền, Ghi chữ 2 màu & Khiên chống bản quyền trên GPU..."
+                    "🖼️ Đang dựng khung, chữ và các hiệu ứng đã chọn..."
                     if is_frame_only
                     else "Đang dựng khung hình & xuất trọn bộ Phụ đề đa ngôn ngữ..."
                 ),
@@ -986,7 +1015,7 @@ class JobManager:
                     save_to_output_folder,
                     prim_srt_file,
                     "translated",
-                    f"{job.title}_{out_tag}",
+                    Path(job.saved_disk_path or "").stem or f"{job.title}_{out_tag}",
                 )
             prior_tf_sub = []
             if job.options.rotate_deg or job.options.mirror_flip or job.options.vertical_flip:
@@ -998,8 +1027,10 @@ class JobManager:
                     }
                 )
             if job.segments and prim_srt_file.exists():
+                saved_path = Path(job.saved_disk_path) if job.saved_disk_path else None
                 for target_mp4 in (
-                    Path(job.saved_disk_path) if job.saved_disk_path else None,
+                    saved_path,
+                    await asyncio.to_thread(find_finished_copy, saved_path) if saved_path else None,
                     out_mp4_path if out_mp4_path.exists() else None,
                 ):
                     if target_mp4 is not None:
@@ -1019,6 +1050,7 @@ class JobManager:
             job.title,
             job.segments,
             primary_lg,
+            job.options.output_mode != "frame_only",
         )
 
         job.output_video_url = f"/api/jobs/{job_id}/media/output.mp4?v={cache_bust}"
@@ -1037,6 +1069,9 @@ class JobManager:
         )
 
     def delete_job(self, job_id: str, delete_saved_file: bool = True) -> bool:
+        entry = self.jobs.get(job_id)
+        if not entry or entry.status in ("queued", "running") or Path(job_id).name != job_id or job_id in (".", ".."):
+            return False
         job = self.jobs.pop(job_id, None)
         jdir = JOBS_DIR / job_id
         if jdir.exists():
@@ -1051,10 +1086,7 @@ class JobManager:
         return job is not None
 
     def clear_all_jobs(self, delete_saved_files: bool = False) -> int:
-        ids = list(self.jobs.keys())
-        for jid in ids:
-            self.delete_job(jid, delete_saved_file=delete_saved_files)
-        return len(ids)
+        return sum(self.delete_job(key, delete_saved_file=delete_saved_files) for key in list(self.jobs))
 
     def prune_by_saved_path(self, abs_path: str) -> None:
         target = str(Path(abs_path).expanduser().resolve())

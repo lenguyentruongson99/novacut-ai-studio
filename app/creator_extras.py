@@ -2,8 +2,8 @@ from __future__ import annotations
 
 from pathlib import Path
 import shutil
+import tempfile
 import textwrap
-import time
 from typing import Literal, Optional
 import urllib.parse
 
@@ -11,6 +11,7 @@ from PIL import Image, ImageDraw, ImageEnhance, ImageFilter, ImageFont
 from pydantic import BaseModel, Field
 
 from .config import WORKSPACE_DIR, ensure_ffmpeg
+from .frame_designer import load_system_font
 from .media_utils import ffmpeg_has_encoder, get_media_info, run_cmd
 from .storage_manager import save_to_output_folder
 from .video_splicer import parse_timecode_flexible
@@ -18,21 +19,14 @@ from .video_splicer import parse_timecode_flexible
 EXTRAS_DIR = WORKSPACE_DIR / "creator_extras"
 EXTRAS_DIR.mkdir(parents=True, exist_ok=True)
 
-MAC_BOLD_FONTS = [
-    Path("/System/Library/Fonts/Supplemental/Arial Bold.ttf"),
-    Path("/System/Library/Fonts/Supplemental/Arial Unicode.ttf"),
-    Path("/System/Library/Fonts/Helvetica.ttc"),
-]
+
+def _job_folder(prefix: str) -> Path:
+    EXTRAS_DIR.mkdir(parents=True, exist_ok=True)
+    return Path(tempfile.mkdtemp(prefix=prefix, dir=EXTRAS_DIR))
 
 
 def _load_unicode_font(size_px: int) -> ImageFont.FreeTypeFont | ImageFont.ImageFont:
-    for fp in MAC_BOLD_FONTS:
-        if fp.exists():
-            try:
-                return ImageFont.truetype(str(fp), size_px)
-            except Exception:
-                continue
-    return ImageFont.load_default()
+    return load_system_font(size_px)
 
 
 # ==============================================================================
@@ -58,9 +52,9 @@ class SplitScreenRequest(BaseModel):
 def render_split_screen_video(req: SplitScreenRequest) -> dict[str, object]:
     v1 = Path(req.video1_path).expanduser().resolve()
     v2 = Path(req.video2_path).expanduser().resolve()
-    if not v1.exists():
+    if not v1.is_file():
         raise FileNotFoundError("Không tìm thấy Video 1 (Video chính).")
-    if not v2.exists():
+    if not v2.is_file():
         raise FileNotFoundError("Không tìm thấy Video 2 (Video phụ / nền giải trí / cam góc).")
 
     ffmpeg, _ = ensure_ffmpeg()
@@ -68,14 +62,15 @@ def render_split_screen_video(req: SplitScreenRequest) -> dict[str, object]:
     info1 = get_media_info(v1)
     info2 = get_media_info(v2)
 
-    dur1 = max(0.5, float(info1.get("duration") or 10.0))
-    dur2 = max(0.5, float(info2.get("duration") or 10.0))
+    dur1 = float(info1.get("duration") or 0.0)
+    dur2 = float(info2.get("duration") or 0.0)
+    if min(dur1, dur2) <= 0:
+        raise ValueError("Không đọc được thời lượng của một trong hai video.")
     target_dur = dur1 if req.duration_mode == "match_video1" else min(dur1, dur2)
-    if req.max_duration_sec and req.max_duration_sec > 0.5:
+    if req.max_duration_sec and req.max_duration_sec > 0:
         target_dur = min(target_dur, float(req.max_duration_sec))
 
-    wdir = EXTRAS_DIR / f"split_{int(time.time() * 1000)}"
-    wdir.mkdir(parents=True, exist_ok=True)
+    wdir = _job_folder("split_")
     out_mp4 = wdir / "split_out.mp4"
 
     v_enc = (
@@ -136,25 +131,17 @@ def render_split_screen_video(req: SplitScreenRequest) -> dict[str, object]:
         else:
             inputs.extend(["-t", f"{target_dur:.3f}", "-i", str(v2)])
 
-        if req.audio_source == "video1_only" and has_a1:
-            fc = f"{v_fc};[0:a]aresample=44100[aout]"
-            a_map = ["-map", "[aout]"]
-        elif req.audio_source == "video2_only" and has_a2:
-            fc = f"{v_fc};[1:a]aresample=44100[aout]"
-            a_map = ["-map", "[aout]"]
-        elif req.audio_source == "mix_both" and has_a1 and has_a2:
+        if req.audio_source == "mix_both" and has_a1 and has_a2:
             fc = (
                 f"{v_fc};"
                 f"[0:a]aresample=44100,volume=1.0[a1];"
                 f"[1:a]aresample=44100,volume=0.85[a2];"
-                f"[a1][a2]amix=inputs=2:duration=first:dropout_transition=0,alimiter=limit=0.96[aout]"
+                f"[a1][a2]amix=inputs=2:duration=longest:dropout_transition=0,alimiter=limit=0.96,apad[aout]"
             )
             a_map = ["-map", "[aout]"]
-        elif has_a1:
-            fc = f"{v_fc};[0:a]aresample=44100[aout]"
-            a_map = ["-map", "[aout]"]
-        elif has_a2:
-            fc = f"{v_fc};[1:a]aresample=44100[aout]"
+        elif has_a1 or has_a2:
+            source = 1 if has_a2 and (not has_a1 or req.audio_source == "video2_only") else 0
+            fc = f"{v_fc};[{source}:a]aresample=44100,apad[aout]"
             a_map = ["-map", "[aout]"]
         else:
             inputs.extend(["-f", "lavfi", "-t", f"{target_dur:.3f}", "-i", "anullsrc=channel_layout=stereo:sample_rate=44100"])
@@ -169,7 +156,7 @@ def render_split_screen_video(req: SplitScreenRequest) -> dict[str, object]:
             *a_map,
             *v_enc,
             "-c:a", "aac", "-b:a", "192k",
-            "-shortest", "-movflags", "+faststart",
+            "-t", f"{target_dur:.3f}", "-movflags", "+faststart",
             str(out_mp4),
         ]
         run_cmd(cmd)
@@ -229,7 +216,7 @@ THUMB_THEMES = {
 
 def generate_custom_thumbnail(req: CustomThumbnailRequest) -> dict[str, object]:
     src = Path(req.media_path).expanduser().resolve()
-    if not src.exists():
+    if not src.is_file():
         raise FileNotFoundError("Không tìm thấy tệp Video / Ảnh để tạo Thumbnail.")
 
     dims = {
@@ -239,8 +226,7 @@ def generate_custom_thumbnail(req: CustomThumbnailRequest) -> dict[str, object]:
         "1:1": (1080, 1080),
     }
     tw, th = dims.get(req.aspect_ratio, (1920, 1080))
-    wdir = EXTRAS_DIR / f"thumb_{int(time.time() * 1000)}"
-    wdir.mkdir(parents=True, exist_ok=True)
+    wdir = _job_folder("thumb_")
     raw_frame = wdir / "frame.jpg"
     out_jpg = wdir / "thumbnail_viral.jpg"
 
@@ -252,14 +238,16 @@ def generate_custom_thumbnail(req: CustomThumbnailRequest) -> dict[str, object]:
             info = get_media_info(src)
             dur = float(info.get("duration") or 5.0)
             seek = min(max(0.0, float(req.timestamp_sec)), max(0.0, dur - 0.1))
-            run_cmd([
-                ffmpeg, "-y",
-                "-ss", f"{seek:.2f}",
-                "-i", str(src),
-                "-frames:v", "1",
-                "-q:v", "2",
-                str(raw_frame),
-            ])
+            # Sparse videos can end before the seek timestamp despite a longer audio track.
+            for timestamp in (seek, 0):
+                run_cmd([
+                    ffmpeg, "-y", "-ss", f"{timestamp:.2f}", "-i", str(src),
+                    "-frames:v", "1", "-q:v", "2", str(raw_frame),
+                ])
+                if raw_frame.is_file() and raw_frame.stat().st_size:
+                    break
+            else:
+                raise ValueError("Không đọc được khung hình từ video này.")
             base_im = Image.open(raw_frame).convert("RGB")
 
         # Smart center-crop / blurred pad to target aspect
@@ -370,21 +358,22 @@ class QuickVideoUtilityRequest(BaseModel):
 
 def run_quick_video_utility(req: QuickVideoUtilityRequest) -> dict[str, object]:
     src = Path(req.video_path).expanduser().resolve()
-    if not src.exists():
+    if not src.is_file():
         raise FileNotFoundError("Không tìm thấy tệp video nguồn.")
 
     ffmpeg, _ = ensure_ffmpeg()
     has_vt = ffmpeg_has_encoder("h264_videotoolbox")
     info = get_media_info(src)
-    full_dur = max(0.3, float(info.get("duration") or 0.0))
+    full_dur = float(info.get("duration") or 0.0)
 
     st = parse_timecode_flexible(req.start_time) or 0.0
     et = parse_timecode_flexible(req.end_time)
-    if et is None or et <= st + 0.1 or et > full_dur:
+    if et is None or et > full_dur:
         et = full_dur
+    if et <= st:
+        raise ValueError("Thời điểm bắt đầu phải nằm trong video và trước thời điểm kết thúc.")
 
-    wdir = EXTRAS_DIR / f"util_{int(time.time() * 1000)}"
-    wdir.mkdir(parents=True, exist_ok=True)
+    wdir = _job_folder("util_")
 
     try:
         if req.utility == "gif":

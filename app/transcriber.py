@@ -300,15 +300,10 @@ def prepare_clean_asr_audio_16k(
     vocal_16k = resample_poly(vocal_44k, 160, 441).astype(np.float32)
 
     try:
-        import noisereduce as nr
+        from .media_utils import reduce_stationary_noise
 
         if vocal_16k.size <= 15 * 60 * 16000:
-            vocal_16k = nr.reduce_noise(
-                y=vocal_16k,
-                sr=16000,
-                prop_decrease=0.22,
-                stationary=True,
-            ).astype(np.float32)
+            vocal_16k = reduce_stationary_noise(vocal_16k, 16000, 0.22).astype(np.float32)
     except Exception:
         pass
 
@@ -1053,17 +1048,18 @@ def _transcribe_via_groq_cloud(
                 ffmpeg, "-y", "-ss", f"{off_s:.2f}", "-t", f"{dur_s:.2f}",
                 "-i", str(wav_16k_path), "-ac", "1", "-ar", "16000", "-b:a", "32k", str(mp3_chunk),
             ])
-            form_data: list[tuple[str, str]] = [
-                ("model", "whisper-large-v3-turbo"),
-                ("response_format", "verbose_json"),
-                ("temperature", "0"),
-                ("timestamp_granularities[]", "word"),
-                ("timestamp_granularities[]", "segment"),
-            ]
+            # HTTPX encodes repeated multipart fields from a list inside a mapping.
+            # A bare list of tuples is treated as a raw byte stream and drops the file.
+            form_data: dict[str, str | list[str]] = {
+                "model": "whisper-large-v3-turbo",
+                "response_format": "verbose_json",
+                "temperature": "0",
+                "timestamp_granularities[]": ["word", "segment"],
+            }
             if lang_arg:
-                form_data.append(("language", lang_arg))
+                form_data["language"] = lang_arg
             if init_prompt:
-                form_data.append(("prompt", init_prompt[:220]))
+                form_data["prompt"] = init_prompt[:220]
 
             with mp3_chunk.open("rb") as f_in:
                 resp = client.post(
@@ -1130,9 +1126,9 @@ def transcribe_audio(
 
     # 0. ULTRA-FAST FREE GROQ CLOUD WHISPER TURBO (if user saved a free gsk_... Groq key in AI Hub!)
     try:
-        from .ai_hub import load_ai_connections
+        from .ai_hub import load_ai_connections, with_project_keys
 
-        groq_key = load_ai_connections().groq_api_key.strip()
+        groq_key = with_project_keys(load_ai_connections()).groq_api_key.strip()
         if groq_key:
             g_chunks, g_lang = _transcribe_via_groq_cloud(
                 wav_16k_path=wav_16k_path,

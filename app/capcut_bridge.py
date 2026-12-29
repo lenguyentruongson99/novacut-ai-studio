@@ -1,20 +1,22 @@
 from __future__ import annotations
 
 import json
+import os
 from pathlib import Path
 import plistlib
 import re
-import shutil
 import subprocess
+import sys
+import threading
 import time
 from typing import Optional
 import uuid
 import zipfile
 
 from pydantic import BaseModel
-import pycapcut as cc
 
 from .config import JOBS_DIR, WORKSPACE_DIR, ensure_ffmpeg
+from .desktop import open_browser
 from .media_utils import fast_copy_file, get_media_info
 from .pipeline import job_manager
 from .storage_manager import save_to_output_folder
@@ -22,6 +24,7 @@ from .subtitles import _balance_subtitle_lines, _compute_clean_timings, _fmt_srt
 
 CAPCUT_EXPORTS_DIR = WORKSPACE_DIR / "capcut_exports"
 CAPCUT_EXPORTS_DIR.mkdir(parents=True, exist_ok=True)
+_index_lock = threading.Lock()
 
 
 class CapCutExportRequest(BaseModel):
@@ -39,19 +42,33 @@ class CapCutImportRequest(BaseModel):
     draft_name: str
 
 
-def get_macos_capcut_draft_root() -> Path:
-    """
-    Returns standard macOS CapCut Desktop draft directory:
-    `~/Movies/CapCut/User Data/Projects/com.lveditor.draft`
-    (Shared directly with `com.lemon.lvoverseas` container symlink on macOS).
-    """
-    home = Path.home()
-    std_root = home / "Movies" / "CapCut" / "User Data" / "Projects" / "com.lveditor.draft"
-    std_root.mkdir(parents=True, exist_ok=True)
-    return std_root
+def _local_app_data() -> Path:
+    return Path(os.environ.get("LOCALAPPDATA") or Path.home() / "AppData/Local")
+
+
+def _draft_root() -> Path:
+    """Read native drafts where available. Never create a desktop profile on a status check."""
+    if sys.platform == "darwin":
+        base = Path.home() / "Movies"
+    elif sys.platform == "win32":
+        base = _local_app_data()
+    else:
+        return CAPCUT_EXPORTS_DIR
+    native = base / "CapCut/User Data/Projects/com.lveditor.draft"
+    return native if native.is_dir() else CAPCUT_EXPORTS_DIR
 
 
 def detect_capcut_app() -> tuple[bool, str, str]:
+    if sys.platform == "win32":
+        candidates = [_local_app_data() / "CapCut/Apps/CapCut.exe"]
+        if program_files := os.environ.get("ProgramFiles"):
+            candidates.append(Path(program_files) / "CapCut/Apps/CapCut.exe")
+        for exe in candidates:
+            if exe.is_absolute() and exe.is_file():
+                return True, str(exe), ""
+        return False, "", ""
+    if sys.platform != "darwin":
+        return False, "", ""
     candidates = [
         Path("/Applications/CapCut.app"),
         Path.home() / "Applications" / "CapCut.app",
@@ -71,53 +88,31 @@ def detect_capcut_app() -> tuple[bool, str, str]:
     return False, "", ""
 
 
-def _is_capcut_running() -> bool:
-    try:
-        res = subprocess.run(["pgrep", "-x", "CapCut"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=3)
-        return res.returncode == 0
-    except Exception:
-        return False
-
-
-def _gracefully_quit_capcut_for_reload() -> bool:
-    """
-    CapCut Desktop 9.x caches `root_meta_info.json` in RAM while running and overwrites disk on exit.
-    Quitting CapCut cleanly BEFORE writing `root_meta_info.json` (and relaunching right after) guarantees
-    CapCut indexes the new project at #1 on its Home Screen immediately without losing open draft data!
-    """
-    if not _is_capcut_running():
+def _can_index(draft_root: Path) -> bool:
+    # Only the macOS desktop index format is supported. Never force-quit an
+    # editor or modify its index while it may have unsaved changes in memory.
+    if sys.platform != "darwin" or draft_root == CAPCUT_EXPORTS_DIR:
         return False
     try:
-        subprocess.run(
-            ["osascript", "-e", 'tell application "CapCut" to quit'],
-            stdout=subprocess.DEVNULL,
-            stderr=subprocess.DEVNULL,
-            timeout=4,
-        )
-    except Exception:
-        pass
-
-    for _ in range(14):
-        if not _is_capcut_running():
-            return True
-        time.sleep(0.22)
-
-    try:
-        subprocess.run(["pkill", "-TERM", "-x", "CapCut"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=3)
-        time.sleep(0.5)
-    except Exception:
-        pass
-    return True
+        res = subprocess.run(["pgrep", "-x", "CapCut"], stdout=subprocess.DEVNULL,
+                             stderr=subprocess.DEVNULL, timeout=3)
+        return res.returncode == 1 and os.access(draft_root, os.W_OK)
+    except (OSError, subprocess.TimeoutExpired):
+        return False
 
 
 def list_local_capcut_drafts() -> dict:
     installed, app_path, app_ver = detect_capcut_app()
-    draft_root = get_macos_capcut_draft_root()
+    draft_root = _draft_root()
     drafts: list[dict] = []
 
-    if draft_root.exists():
-        for d in sorted(draft_root.iterdir(), key=lambda p: p.stat().st_mtime, reverse=True):
-            if not d.is_dir() or d.name.startswith("."):
+    for root in dict.fromkeys((draft_root, CAPCUT_EXPORTS_DIR)):
+        try:
+            folders = sorted(root.iterdir(), key=lambda p: p.stat().st_mtime, reverse=True)
+        except OSError:
+            continue
+        for d in folders:
+            if not d.is_dir() or d.is_symlink() or d.name.startswith("."):
                 continue
             info_f = d / "draft_info.json"
             if not info_f.exists():
@@ -125,7 +120,7 @@ def list_local_capcut_drafts() -> dict:
             if not info_f.exists():
                 continue
             try:
-                raw = json.loads(info_f.read_text(encoding="utf-8"))
+                raw = json.loads(info_f.read_text(encoding="utf-8-sig"))
                 mats = raw.get("materials") or {}
                 texts = mats.get("texts") or []
                 vids = mats.get("videos") or []
@@ -147,19 +142,20 @@ def list_local_capcut_drafts() -> dict:
 
     return {
         "capcut_installed": installed,
+        "platform": {"win32": "Windows", "darwin": "macOS"}.get(sys.platform, "Linux"),
         "capcut_app_path": app_path,
         "capcut_version": app_ver,
         "draft_root": str(draft_root),
-        "drafts": drafts[:40],
+        "drafts": sorted(drafts, key=lambda item: item["modified_ts"], reverse=True)[:40],
     }
 
 
 def open_capcut_app() -> dict:
     installed, app_path, app_ver = detect_capcut_app()
     if installed and app_path:
-        subprocess.Popen(["open", "-a", app_path])
+        subprocess.Popen([app_path] if sys.platform == "win32" else ["open", "-a", app_path])
         return {"opened": True, "mode": "desktop_app", "app_path": app_path, "version": app_ver}
-    subprocess.Popen(["open", "https://www.capcut.com/editor"])
+    open_browser("https://www.capcut.com/editor")
     return {"opened": True, "mode": "web_editor", "url": "https://www.capcut.com/editor"}
 
 
@@ -214,12 +210,8 @@ def _write_native_capcut_v9_sidecars(
     bundled_audio: Optional[Path],
     aud_dur_us: int,
     has_cover: bool,
-) -> None:
-    """
-    Writes 100% native CapCut Desktop v9.x sidecar files (`draft_meta_info.json`,
-    `draft_virtual_store.json`, `draft_agency_config.json`, `draft_biz_config.json`, `draft_settings`)
-    and updates `root_meta_info.json` so CapCut Home Screen & Media Bin display the draft immediately.
-    """
+) -> bool:
+    """Write project metadata and register the new draft only with a compatible, closed editor."""
     now_sec = int(time.time())
     now_us = int(time.time() * 1_000_000)
 
@@ -393,30 +385,37 @@ def _write_native_capcut_v9_sidecars(
         encoding="utf-8",
     )
 
-    # Clean up any legacy trailing-space NovaCut folders on disk so CapCut never trips over invalid folder names
-    for sub in list(draft_root.iterdir()):
-        if sub.is_dir() and sub.name.startswith("NovaCut_") and sub.name.endswith(" "):
-            shutil.rmtree(sub, ignore_errors=True)
-
-    # Prepend full CapCut 9.x entry to `root_meta_info.json`
-    root_meta_path = draft_root / "root_meta_info.json"
-    root_data: dict = {"all_draft_store": [], "draft_ids": 1, "root_path": str(draft_root)}
-    if root_meta_path.exists():
+    if not _can_index(draft_root):
+        return False
+    with _index_lock:
+        root_meta_path = draft_root / "root_meta_info.json"
+        if root_meta_path.is_symlink():
+            return False
+        temporary = draft_root / f".novacut-{draft_id}.tmp"
         try:
-            loaded = json.loads(root_meta_path.read_text(encoding="utf-8"))
-            if isinstance(loaded, dict) and isinstance(loaded.get("all_draft_store"), list):
-                root_data = loaded
-        except Exception:
-            pass
+            raw = root_meta_path.read_bytes() if root_meta_path.exists() else None
+            data = json.loads(raw) if raw is not None else {
+                "all_draft_store": [], "draft_ids": 1, "root_path": str(draft_root),
+            }
+            if not isinstance(data, dict) or not isinstance(data.get("all_draft_store"), list):
+                return False
+            # Keep every existing record, including offline volumes and cloud-only projects.
+            _add_draft_record(data, draft_root, draft_dir, draft_id, duration_us, now_us, cover_abs, total_bytes)
+            temporary.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
+            if (root_meta_path.read_bytes() if root_meta_path.exists() else None) != raw:
+                return False
+            temporary.replace(root_meta_path)
+            return True
+        except (OSError, ValueError, TypeError):
+            # An unknown or unreadable index must never prevent ZIP export.
+            return False
+        finally:
+            temporary.unlink(missing_ok=True)
 
-    store: list[dict] = [
-        item
-        for item in root_data.get("all_draft_store", [])
-        if isinstance(item, dict)
-        and item.get("draft_fold_path") != str(draft_dir)
-        and item.get("draft_name") != draft_dir.name
-        and Path(str(item.get("draft_fold_path") or "")).exists()
-    ]
+
+def _add_draft_record(root_data: dict, draft_root: Path, draft_dir: Path, draft_id: str,
+                      duration_us: int, now_us: int, cover_abs: str, total_bytes: int) -> None:
+    store = root_data["all_draft_store"]
     store.insert(
         0,
         {
@@ -462,16 +461,18 @@ def _write_native_capcut_v9_sidecars(
     )
     root_data["all_draft_store"] = store
     root_data["draft_ids"] = max(int(root_data.get("draft_ids") or 1), len(store) + 1)
-    root_meta_path.write_text(json.dumps(root_data, ensure_ascii=False), encoding="utf-8")
 
 
 def export_project_to_capcut(req: CapCutExportRequest) -> dict:
-    """
-    Exports a NovaCut translation job (in the exact selected language version!) OR any local video + audio + SRT
-    directly into macOS CapCut Desktop v9.x (`com.lveditor.draft`) AND refreshes running CapCut so the new project
-    appears at #1 Top-Left on CapCut's Home Screen immediately!
-    """
-    draft_root = get_macos_capcut_draft_root()
+    """Package a new project. Unsupported desktop versions can still use the ZIP and its resources."""
+    try:
+        import pycapcut as cc
+    except (ImportError, OSError):
+        raise RuntimeError("Thiếu thư viện xuất dự án CapCut. Chạy lại trình cài đặt NovaCut.") from None
+
+    draft_root = _draft_root()
+    if not _can_index(draft_root):
+        draft_root = CAPCUT_EXPORTS_DIR
     src_video: Optional[Path] = None
     src_audio: Optional[Path] = None
     temp_srt: Optional[Path] = None
@@ -554,17 +555,14 @@ def export_project_to_capcut(req: CapCutExportRequest) -> dict:
     height = max(360, int(minfo.get("height") or 1920))
     fps = 30
 
-    stamp = time.strftime("%H%M%S")
-    clean_stem = _sanitize_draft_name(base_title)[:44].strip(" ._")
+    stamp = time.strftime("%H%M%S") + "_" + uuid.uuid4().hex[:6]
+    clean_stem = _sanitize_draft_name(base_title)[:38].strip(" ._")
     draft_name = _sanitize_draft_name(f"{clean_stem}_{stamp}")
     draft_dir = draft_root / draft_name
     res_dir = draft_dir / "Resources"
 
-    # If CapCut is currently open on the Mac, quit it cleanly FIRST so it flushes its RAM index before we register our draft!
-    was_capcut_running = _gracefully_quit_capcut_for_reload()
-
     df = cc.DraftFolder(str(draft_root))
-    sf = df.create_draft(draft_name, width, height, fps, allow_replace=True)
+    sf = df.create_draft(draft_name, width, height, fps, allow_replace=False)
     res_dir.mkdir(parents=True, exist_ok=True)
 
     bundled_video = res_dir / f"video{src_video.suffix.lower() or '.mp4'}"
@@ -634,7 +632,7 @@ def export_project_to_capcut(req: CapCutExportRequest) -> dict:
         "app_id": 359289,
         "app_source": "cc",
         "app_version": app_ver or "9.9.0",
-        "os": "mac",
+        "os": "windows" if sys.platform == "win32" else "mac",
     }
     content_data["id"] = draft_uuid
     content_data["name"] = draft_name
@@ -647,7 +645,7 @@ def export_project_to_capcut(req: CapCutExportRequest) -> dict:
     (draft_dir / "draft_info.json").write_text(serialized, encoding="utf-8")
     (draft_dir / "draft_info.json.bak").write_text(serialized, encoding="utf-8")
 
-    _write_native_capcut_v9_sidecars(
+    indexed = _write_native_capcut_v9_sidecars(
         draft_root=draft_root,
         draft_dir=draft_dir,
         draft_id=draft_uuid,
@@ -671,14 +669,21 @@ def export_project_to_capcut(req: CapCutExportRequest) -> dict:
     zip_tmp.unlink(missing_ok=True)
 
     opened_info = None
-    if req.open_capcut_after or was_capcut_running:
-        opened_info = open_capcut_app()
+    notice = "" if indexed else "Đã lưu gói ZIP. Khi chuyển máy, có thể cần liên kết lại tệp trong thư mục Resources."
+    if req.open_capcut_after:
+        try:
+            opened_info = open_capcut_app()
+        except (OSError, RuntimeError):
+            opened_info = {"opened": False}
+            notice = (notice + " Không mở được CapCut tự động. Bạn có thể mở thủ công.").strip()
 
     return {
         "ok": True,
         "draft_name": draft_name,
         "draft_dir": str(draft_dir),
         "saved_zip_path": str(saved_zip),
+        "indexed": indexed,
+        "notice": notice,
         "width": width,
         "height": height,
         "has_dub_track": has_dub_track,
@@ -690,13 +695,12 @@ def export_project_to_capcut(req: CapCutExportRequest) -> dict:
 
 
 def extract_from_capcut_draft(draft_name: str) -> dict:
-    """
-    Reads an existing CapCut Desktop project on the Mac, extracts all subtitle blocks to a free `.SRT`
-    file in Output_Files, and returns the primary video path so the user can send it directly to Room 2!
-    """
-    draft_root = get_macos_capcut_draft_root()
-    draft_dir = (draft_root / draft_name).resolve()
-    if not str(draft_dir).startswith(str(draft_root.resolve())) or not draft_dir.exists():
+    """Read a local desktop or NovaCut draft, then extract its subtitles."""
+    for root in dict.fromkeys((_draft_root(), CAPCUT_EXPORTS_DIR)):
+        draft_dir = (root / draft_name).resolve()
+        if draft_dir.parent == root.resolve() and draft_dir.is_dir():
+            break
+    else:
         raise ValueError("Không tìm thấy dự án CapCut đã chọn.")
 
     info_f = draft_dir / "draft_info.json"
@@ -705,7 +709,12 @@ def extract_from_capcut_draft(draft_name: str) -> dict:
     if not info_f.exists():
         raise ValueError("Dự án CapCut này chưa có tệp cấu trúc timeline.")
 
-    raw = json.loads(info_f.read_text(encoding="utf-8"))
+    try:
+        raw = json.loads(info_f.read_text(encoding="utf-8-sig"))
+        if not isinstance(raw, dict):
+            raise ValueError
+    except (ValueError, OSError):
+        raise ValueError("Không đọc được dự án CapCut. Hãy chọn bản nháp có dữ liệu JSON chưa mã hóa.") from None
     mats = raw.get("materials") or {}
     vids = mats.get("videos") or []
     texts_map: dict[str, str] = {}

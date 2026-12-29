@@ -1,65 +1,65 @@
 from __future__ import annotations
 
 import json
-from pathlib import Path
 import subprocess
 import sys
+import tempfile
 import time
 import uuid
+from pathlib import Path
 
 import numpy as np
 import soundfile as sf
 
-from .config import BASE_DIR, WORKSPACE_DIR, ensure_ffmpeg
-from .media_utils import ensure_universal_h264_mp4, ffmpeg_has_encoder, get_media_info, run_cmd
+from .config import BASE_DIR, WORKSPACE_DIR, ensure_ffmpeg, venv_executable
+from .media_utils import ensure_universal_h264_mp4, ffmpeg_has_encoder, get_media_info, reduce_stationary_noise, run_cmd
 from .storage_manager import save_to_output_folder
 
 POWERTOOLS_DIR = WORKSPACE_DIR / "oss_powertools"
 POWERTOOLS_DIR.mkdir(parents=True, exist_ok=True)
-VENV_PYTHON = str(BASE_DIR / ".venv" / "bin" / "python")
-AUTO_EDITOR_BIN = str(BASE_DIR / ".venv" / "bin" / "auto-editor")
+VENV_PYTHON = sys.executable
+AUTO_EDITOR_BIN = str(venv_executable(BASE_DIR / ".venv", "auto-editor"))
 
 
 # ==============================================================================
 # 1. WyattBlue/auto-editor — Jump-Cut Silence & Dead-Air Remover
 # ==============================================================================
 def run_auto_editor_jumpcut(video_path: Path) -> dict[str, object]:
-    """
-    Uses WyattBlue/auto-editor to automatically detect and cut out silent pauses
-    and dead air, boosting TikTok/Reels/Shorts retention rate dramatically.
-    """
+    """Remove quiet intervals and export a validated H.264 copy."""
     orig_info = get_media_info(video_path)
+    if not orig_info["has_video"]:
+        raise ValueError("Hãy chọn tệp có hình ảnh video để cắt khoảng lặng.")
+    if not orig_info["has_audio"]:
+        raise ValueError("Video không có âm thanh để xác định khoảng lặng.")
     orig_dur = float(orig_info["duration"] or 0.0)
 
-    wdir = POWERTOOLS_DIR / f"jumpcut_{int(time.time() * 1000)}"
-    wdir.mkdir(parents=True, exist_ok=True)
-    raw_out = wdir / "ae_raw.mp4"
-    final_out = wdir / "ae_h264.mp4"
+    POWERTOOLS_DIR.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(dir=POWERTOOLS_DIR, prefix="jumpcut_") as scratch:
+        raw_out = Path(scratch) / "ae_raw.mp4"
+        final_out = Path(scratch) / "ae_h264.mp4"
+        cmd = [
+            AUTO_EDITOR_BIN, str(video_path.resolve()), "--edit", "audio:threshold=0.035",
+            "--margin", "0.18s", "--no-cache", "--no-open", "--progress", "none", "-o", str(raw_out),
+        ]
+        try:
+            res = subprocess.run(
+                cmd, capture_output=True, text=True, errors="replace", check=False, timeout=max(300, orig_dur * 4),
+            )
+        except subprocess.TimeoutExpired:
+            raise RuntimeError("Auto-Editor mất quá lâu khi cắt khoảng lặng. Thử lại với video ngắn hơn.") from None
+        except OSError:
+            raise RuntimeError("Không mở được Auto-Editor. Hãy kiểm tra cài đặt.") from None
+        if res.returncode != 0 or not raw_out.is_file():
+            if "timeline is empty" in (res.stderr + res.stdout).lower():
+                raise ValueError("Không tìm thấy đoạn âm thanh đủ lớn để giữ lại. Hãy kiểm tra âm lượng video.")
+            raise RuntimeError("Auto-Editor không cắt được khoảng lặng. Kiểm tra tệp video và dung lượng trống.")
 
-    cmd = [
-        AUTO_EDITOR_BIN,
-        str(video_path),
-        "--edit",
-        "audio:threshold=0.035",
-        "--margin",
-        "0.18s",
-        "--no-open",
-        "--progress",
-        "none",
-        "-o",
-        str(raw_out),
-    ]
-    res = subprocess.run(cmd, capture_output=True, text=True)
-    if res.returncode != 0 or not raw_out.exists():
-        raise RuntimeError(f"Auto-Editor không cắt được khoảng lặng: {(res.stderr or res.stdout)[-400:]}")
-
-    ensure_universal_h264_mp4(raw_out, final_out)
-    new_info = get_media_info(final_out)
-    new_dur = float(new_info["duration"] or orig_dur)
-    saved = save_to_output_folder(final_out, "edited", f"CatKhoangLang_{video_path.stem[:42]}")
-
-    raw_out.unlink(missing_ok=True)
-    final_out.unlink(missing_ok=True)
+        ensure_universal_h264_mp4(raw_out, final_out)
+        new_info = get_media_info(final_out)
+        new_dur = float(new_info["duration"] or 0)
+        if not new_info["has_video"] or not new_info["has_audio"] or new_dur <= 0:
+            raise RuntimeError("Kết quả cắt thiếu hình ảnh hoặc âm thanh. Chưa lưu video.")
+        saved = save_to_output_folder(final_out, "edited", f"CatKhoangLang_{video_path.stem[:42]}")
 
     cut_sec = max(0.0, orig_dur - new_dur)
     return {
@@ -91,7 +91,7 @@ scenes = detect(video_p, ContentDetector(threshold=25.0, min_scene_len=35))
 out = [(round(s[0].get_seconds(), 3), round(s[1].get_seconds(), 3)) for s in scenes]
 print(json.dumps(out))
 """
-    proc = subprocess.run([VENV_PYTHON, "-c", worker_code, str(video_path)], capture_output=True, text=True)
+    proc = subprocess.run([VENV_PYTHON, "-c", worker_code, str(video_path)], capture_output=True, text=True, errors="replace")
     if proc.returncode != 0:
         raise RuntimeError(f"PySceneDetect lỗi: {proc.stderr[-400:]}")
 
@@ -164,7 +164,7 @@ cap.release()
 center_x = sum(xs) / len(xs) if xs else 0.5
 print(json.dumps({"faces_found": len(xs), "focus_x": round(center_x, 4)}))
 """
-    proc = subprocess.run([VENV_PYTHON, "-c", worker_code, str(video_path)], capture_output=True, text=True)
+    proc = subprocess.run([VENV_PYTHON, "-c", worker_code, str(video_path)], capture_output=True, text=True, errors="replace")
     focus_x = 0.5
     faces_found = 0
     if proc.returncode == 0:
@@ -221,7 +221,6 @@ def run_spotify_pedalboard_mastering(video_path: Path, anti_copyright_pitch: boo
     podcast/broadcast mastering chain (Highpass + NoiseGate + Compressor + Gain + Limiter),
     then remuxes with -c:v copy (zero video quality loss, 500x speed!).
     """
-    import noisereduce as nr
     from pedalboard import Compressor, Gain, HighpassFilter, Limiter, NoiseGate, Pedalboard, PitchShift
 
     info = get_media_info(video_path)
@@ -229,7 +228,7 @@ def run_spotify_pedalboard_mastering(video_path: Path, anti_copyright_pitch: boo
         raise ValueError("Video này không có âm thanh để lọc ồn & nâng cấp giọng.")
 
     ffmpeg, _ = ensure_ffmpeg()
-    wdir = POWERTOOLS_DIR / f"pedal_{int(time.time() * 1000)}"
+    wdir = POWERTOOLS_DIR / f"pedal_{uuid.uuid4().hex}"
     wdir.mkdir(parents=True, exist_ok=True)
     in_wav = wdir / "in_44k.wav"
     out_wav = wdir / "mastered_44k.wav"
@@ -237,12 +236,15 @@ def run_spotify_pedalboard_mastering(video_path: Path, anti_copyright_pitch: boo
 
     run_cmd([ffmpeg, "-y", "-i", str(video_path), "-vn", "-ar", "44100", "-ac", "2", "-acodec", "pcm_s16le", str(in_wav)])
     audio, sr = sf.read(str(in_wav), dtype="float32", always_2d=True)
-    in_wav.unlink(missing_ok=True)
-
-    # Transpose to (channels, samples) for noisereduce & Pedalboard
-    ch_first = audio.T.copy()
-    # Stationary spectral denoise (fast & clean for fan/room/mic hiss)
-    denoised = nr.reduce_noise(y=ch_first, sr=sr, stationary=True, prop_decrease=0.78)
+    try:
+        denoised = reduce_stationary_noise(audio.T, sr, 0.78)
+    except RuntimeError:
+        # A native dependency may be unavailable in the worker. Keep the
+        # mastering chain available using FFmpeg's noise filter instead.
+        run_cmd([ffmpeg, "-y", "-i", str(in_wav), "-af", "afftdn=nf=-40", str(out_wav)])
+        denoised = sf.read(str(out_wav), dtype="float32", always_2d=True)[0].T
+    finally:
+        in_wav.unlink(missing_ok=True)
 
     plugins = [
         HighpassFilter(cutoff_frequency_hz=82.0),
@@ -264,7 +266,7 @@ def run_spotify_pedalboard_mastering(video_path: Path, anti_copyright_pitch: boo
         "-i", str(video_path), "-i", str(out_wav),
         "-map", "0:v:0", "-map", "1:a:0",
         "-map_metadata", "-1",
-        *v_copy, "-c:a", "aac", "-b:a", "256k", "-shortest", "-movflags", "+faststart",
+        *v_copy, "-af", f"apad=whole_dur={info['duration']:.3f}", "-c:a", "aac", "-b:a", "256k", "-shortest", "-movflags", "+faststart",
         str(out_mp4),
     ])
     out_wav.unlink(missing_ok=True)

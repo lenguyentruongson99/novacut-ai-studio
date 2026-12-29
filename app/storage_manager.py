@@ -1,16 +1,17 @@
 from __future__ import annotations
 
 import json
-import os
+import threading
+import uuid
 from pathlib import Path
 import re
 import shutil
-import subprocess
 import time
 from typing import Literal, Optional
 import urllib.parse
 
 from .config import BASE_DIR, SETTINGS_FILE
+from .desktop import choose_path, downloads_directory, reveal_path
 from .media_utils import fast_copy_file
 
 SUBFOLDER_MAP = {
@@ -31,6 +32,10 @@ FINISHED_SOURCE_LABELS = {
 }
 
 MEDIA_EXT_TYPES = {
+    **dict.fromkeys((".avi", ".m4v", ".mts", ".m2ts", ".ts", ".flv", ".3gp", ".wmv",
+                     ".mpg", ".mpeg", ".vob", ".ogv", ".mxf", ".asf", ".3g2"), "video"),
+    **dict.fromkeys((".flac", ".aac", ".ogg", ".opus", ".aiff", ".wma"), "audio"),
+    **dict.fromkeys((".heic", ".bmp", ".avif", ".tiff"), "image"),
     ".mp4": "video",
     ".mov": "video",
     ".mkv": "video",
@@ -50,20 +55,30 @@ MEDIA_EXT_TYPES = {
 def _load_settings() -> dict:
     if SETTINGS_FILE.exists():
         try:
-            return json.loads(SETTINGS_FILE.read_text(encoding="utf-8"))
-        except Exception:
+            data = json.loads(SETTINGS_FILE.read_text(encoding="utf-8"))
+            return data if isinstance(data, dict) else {}
+        except (OSError, ValueError):
             return {}
     return {}
 
 
 def _save_settings(data: dict) -> None:
-    SETTINGS_FILE.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
+    temporary = SETTINGS_FILE.with_name(f".{uuid.uuid4().hex}.part")
+    try:
+        temporary.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
+        temporary.replace(SETTINGS_FILE)
+    finally:
+        temporary.unlink(missing_ok=True)
 
 
 def get_output_root() -> Path:
     cfg = _load_settings()
-    custom = (cfg.get("output_root") or "").strip()
-    root = Path(custom).expanduser() if custom else (BASE_DIR / "Output_Files")
+    custom = cfg.get("output_root")
+    # Saved choices are absolute. Do not recreate a foreign drive path inside
+    # the current working directory when a workspace moves between systems.
+    root = BASE_DIR / "Output_Files"
+    if isinstance(custom, str) and "\0" not in custom and Path(custom).is_absolute():
+        root = Path(custom)
     root.mkdir(parents=True, exist_ok=True)
     for sub in SUBFOLDER_MAP.values():
         (root / sub).mkdir(parents=True, exist_ok=True)
@@ -82,82 +97,91 @@ def set_output_root(new_path: str) -> Path:
 
 
 def choose_folder_via_finder() -> Optional[Path]:
-    """Open native macOS Finder folder picker dialog and set chosen folder as output root."""
-    script = 'POSIX path of (choose folder with prompt "Chọn thư mục lưu tệp Video, Hình ảnh & Âm thanh:")'
-    proc = subprocess.run(
-        ["osascript", "-e", script],
-        stdout=subprocess.PIPE,
-        stderr=subprocess.PIPE,
-        text=True,
-    )
-    if proc.returncode != 0 or not proc.stdout.strip():
-        return None
-    return set_output_root(proc.stdout.strip())
+    chosen = choose_path(folder=True)
+    return set_output_root(str(chosen)) if chosen else None
 
 
 def pick_local_file_via_finder(kind: str = "video") -> Optional[dict]:
-    """
-    Open native macOS Finder file dialog and return the exact local path IMMEDIATELY (0 seconds, 0 GB copied!),
-    enabling instant processing of 10GB–50GB+ 4K/long videos without browser HTTP upload bottlenecks.
-    """
-    prompt_txt = (
-        "Chọn tệp Video trên máy Mac (hỗ trợ tệp nặng 10GB+):"
-        if kind == "video"
-        else "Chọn tệp Đa phương tiện trên máy Mac:"
-    )
-    script = f'POSIX path of (choose file with prompt "{prompt_txt}")'
-    proc = subprocess.run(
-        ["osascript", "-e", script],
-        stdout=subprocess.PIPE,
-        stderr=subprocess.PIPE,
-        text=True,
-    )
-    if proc.returncode != 0 or not proc.stdout.strip():
+    """Reference local media without uploading a second copy through HTTP."""
+    p = choose_path()
+    if p is None:
         return None
-    p = Path(proc.stdout.strip()).expanduser().resolve()
-    if not p.exists() or not p.is_file():
-        return None
-    st = p.stat()
+    media_type = MEDIA_EXT_TYPES.get(p.suffix.lower())
+    if not p.is_file() or not media_type or (kind == "video" and media_type != "video"):
+        raise ValueError("Hãy chọn tệp video được hỗ trợ." if kind == "video" else "Định dạng tệp chưa được hỗ trợ.")
     return {
         "name": p.name,
         "abs_path": str(p),
-        "size_mb": round(st.st_size / (1024 * 1024), 2),
+        "size_mb": round(p.stat().st_size / (1024 * 1024), 2),
     }
 
 
 def reveal_in_finder(target_path: Optional[str] = None) -> str:
-    root = get_output_root()
-    if target_path:
-        p = Path(target_path).expanduser().resolve()
-        if p.exists():
-            subprocess.Popen(["open", str(p)] if p.is_dir() else ["open", "-R", str(p)])
-            return str(p)
-    subprocess.Popen(["open", str(root)])
-    return str(root)
+    path = Path(target_path).expanduser().resolve() if target_path else None
+    if not path or not path.exists():
+        path = get_output_root()
+    reveal_path(path)
+    return str(path)
+
+
+_save_lock = threading.RLock()
+
+
+def _unique_path(path: Path, source: Path) -> Path:
+    """Avoid overwriting same-second exports, even on a case-insensitive volume."""
+    if path == source.resolve():
+        return path
+    candidate = path
+    i = 1
+    while candidate.exists() or candidate.is_symlink():
+        i += 1
+        candidate = path.with_name(f"{path.stem}_{i}{path.suffix}")
+    return candidate
+
+
+def _copy_export(source: Path, destination: Path, *, replace: bool = False) -> Path:
+    # Publish only complete copies. Never truncate a previous export on copy failure.
+    if source.resolve() == destination and not destination.is_symlink():
+        return destination
+    temporary = destination.parent / f".{uuid.uuid4().hex}.part"
+    try:
+        fast_copy_file(source, temporary)
+        with _save_lock:
+            if not replace:
+                destination = _unique_path(destination, source)
+            temporary.replace(destination)
+            return destination
+    finally:
+        temporary.unlink(missing_ok=True)
 
 
 def copy_to_mac_downloads(target_path: str, reveal: bool = True) -> str:
-    """Copy a saved/generated file directly into ~/Downloads on macOS and optionally highlight it in Finder."""
+    """Copy an export into the configured Downloads directory."""
     src = Path(target_path).expanduser().resolve()
     if not src.exists() or not src.is_file():
         raise FileNotFoundError(f"Không tìm thấy tệp để lưu: {target_path}")
 
-    dl_dir = Path.home() / "Downloads"
+    dl_dir = downloads_directory()
     dl_dir.mkdir(parents=True, exist_ok=True)
-    dest = dl_dir / src.name
-    if dest.exists() and dest.resolve() != src.resolve():
-        dest = dl_dir / f"{src.stem}_{time.strftime('%H%M%S')}{src.suffix}"
-    if dest.resolve() != src.resolve():
-        fast_copy_file(src, dest)
+    dest = _copy_export(src, dl_dir / src.name)
     if reveal:
-        subprocess.Popen(["open", "-R", str(dest)])
+        try:
+            reveal_path(dest)
+        except RuntimeError:
+            # A missing file manager should not cause a user to retry a completed copy.
+            pass
     return str(dest)
 
 
 def sanitize_filename(name: str, max_len: int = 80) -> str:
     cleaned = re.sub(r'[<>:"/\\|?*\x00-\x1f]+', "_", (name or "file").strip())
     cleaned = re.sub(r"\s+", " ", cleaned).strip(" ._")
-    return (cleaned[:max_len] or "media_file").strip()
+    # Leave room for the extension, companion metadata and a collision suffix.
+    stem = cleaned[:max_len].encode("utf-8")[:212].decode("utf-8", "ignore").rstrip(" .") or "media_file"
+    # Device names remain reserved on Windows even when an extension follows.
+    if re.fullmatch(r"(?i)CON|PRN|AUX|NUL|CONIN\$|CONOUT\$|(?:COM|LPT)[1-9¹²³]", stem.split(".")[0].rstrip()):
+        stem = "_" + stem
+    return stem
 
 
 def _meta_sidecar_path(media_file: Path) -> Path:
@@ -219,15 +243,10 @@ def save_to_finished_collection(
     ext = src.suffix.lower() or ".mp4"
     dest = fin_dir / f"{stem}{ext}"
 
-    if dest.exists() and dest.resolve() != src.resolve():
-        # Reuse existing finished slot if it came from the same original_saved_path or same size+mtime
-        ex_meta = _read_media_meta(dest)
-        if ex_meta.get("original_saved_path") != str(src):
-            stamp = time.strftime("%H%M%S")
-            dest = fin_dir / f"{stem}_{stamp}{ext}"
-
-    if dest.resolve() != src.resolve():
-        fast_copy_file(src, dest)
+    with _save_lock:
+        if _read_media_meta(dest).get("original_saved_path") != str(src):
+            dest = _unique_path(dest, src)
+        dest = _copy_export(src, dest, replace=True)
 
     # Mirror matching .srt subtitle beside the finished video so Room 5 auto-locks subtitles on Rotate/Flip!
     srt_src = srt_path if (srt_path and Path(srt_path).is_file()) else src.with_suffix(".srt")
@@ -254,7 +273,7 @@ def save_to_finished_collection(
 
 def sync_existing_finished_videos() -> dict[str, int]:
     """
-    One-click (and auto-bootstrap) sync that collects already-finished videos from
+    One-click sync that collects already-finished videos from
     02_Video_Da_Dich_Long_Tieng, 04_Video_Da_Edit_Xoa_Logo, and 03_Video_AI_Veo3_Muse_Dance
     into `00_Video_Da_Lam_De_Chinh_Sua` using APFS clonefile (0 extra SSD space).
     """
@@ -266,7 +285,7 @@ def sync_existing_finished_videos() -> dict[str, int]:
     # Build lookup map: saved_disk_path -> (job_id, output_mode)
     path_to_job: dict[str, tuple[str, str]] = {}
     if JOBS_DIR.exists():
-        for st_file in JOBS_DIR.glob("*/state.json"):
+        for st_file in JOBS_DIR.glob("*/job.json"):
             try:
                 jd = json.loads(st_file.read_text(encoding="utf-8"))
                 jid = jd.get("job_id") or st_file.parent.name
@@ -282,10 +301,8 @@ def sync_existing_finished_videos() -> dict[str, int]:
                 continue
 
     already_origs: set[str] = set()
-    existing_names: set[str] = set()
     for f in fin_dir.iterdir():
         if f.is_file() and not f.name.startswith("."):
-            existing_names.add(f.name)
             m = _read_media_meta(f)
             if m.get("original_saved_path"):
                 already_origs.add(str(m["original_saved_path"]))
@@ -296,12 +313,12 @@ def sync_existing_finished_videos() -> dict[str, int]:
         if not folder.exists():
             continue
         for f in sorted(folder.iterdir(), key=lambda p: p.stat().st_mtime if p.is_file() else 0, reverse=True):
-            if not f.is_file() or f.name.startswith("."):
+            if f.is_symlink() or not f.is_file() or f.name.startswith("."):
                 continue
             if MEDIA_EXT_TYPES.get(f.suffix.lower()) != "video":
                 continue
             f_res = str(f.resolve())
-            if f_res in already_origs or f.name in existing_names:
+            if f_res in already_origs:
                 continue
             jid, omode = path_to_job.get(f_res, ("", ""))
             origin_lbl = FINISHED_SOURCE_LABELS.get(cat, "⭐ Video Đã Làm")
@@ -318,7 +335,6 @@ def sync_existing_finished_videos() -> dict[str, int]:
                     job_id=jid,
                 )
                 already_origs.add(f_res)
-                existing_names.add(f.name)
                 synced += 1
             except Exception:
                 continue
@@ -328,6 +344,20 @@ def sync_existing_finished_videos() -> dict[str, int]:
         if f.is_file() and not f.name.startswith(".") and MEDIA_EXT_TYPES.get(f.suffix.lower()) == "video"
     )
     return {"synced": synced, "total_finished": total}
+
+
+def find_finished_copy(source: Path) -> Optional[Path]:
+    """Look up a mirror by its source, including renamed or suffixed copies."""
+    folder = get_finished_folder()
+    original = str(source.resolve())
+    first = folder / source.name
+    if first.is_file() and _read_media_meta(first).get("original_saved_path") == original:
+        return first
+    for path in folder.iterdir():
+        if (path.suffix.lower() == source.suffix.lower() and path.is_file() and not path.is_symlink()
+                and _read_media_meta(path).get("original_saved_path") == original):
+            return path
+    return None
 
 
 def save_to_output_folder(
@@ -347,16 +377,15 @@ def save_to_output_folder(
     sub_dir = root / SUBFOLDER_MAP.get(category, "01_Video_Tai_Ve")
     sub_dir.mkdir(parents=True, exist_ok=True)
 
-    stem = sanitize_filename(desired_stem)
     ext = source_file.suffix.lower() or ".mp4"
-    dest = sub_dir / f"{stem}{ext}"
-
-    if dest.exists() and dest.resolve() != source_file.resolve():
-        stamp = time.strftime("%H%M%S")
-        dest = sub_dir / f"{stem}_{stamp}{ext}"
-
-    if dest.resolve() != source_file.resolve():
-        fast_copy_file(source_file, dest)
+    stem = sanitize_filename(desired_stem)
+    # Retain the unique suffix of a long name when saving its matching subtitle.
+    if ext == ".srt" and Path(desired_stem).name == desired_stem and len(desired_stem.encode("utf-8")) <= 225:
+        if any((sub_dir / f"{desired_stem}{suffix}").is_file()
+               for suffix, kind in MEDIA_EXT_TYPES.items() if kind in ("video", "audio")):
+            stem = desired_stem
+    dest = _copy_export(source_file, sub_dir / f"{stem}{ext}")
+    stem = dest.stem
 
     # Automatically mirror every finished video (and matching .srt) into `00_Video_Da_Lam_De_Chinh_Sua`!
     if mirror_to_finished and category in ("translated", "edited", "ai_created"):
@@ -376,12 +405,11 @@ def save_to_output_folder(
         elif mtype == "subtitle":
             # Also mirror matching .srt beside any matching video in `00_Video_Da_Lam_De_Chinh_Sua`
             try:
-                fin_dir = get_finished_folder()
                 for cand_ext in (".mp4", ".mov", ".mkv", ".webm"):
-                    if (fin_dir / f"{dest.stem}{cand_ext}").exists():
-                        srt_fin = fin_dir / f"{dest.stem}.srt"
-                        fast_copy_file(dest, srt_fin)
-                        _write_media_meta(fin_dir / f"{dest.stem}{cand_ext}", {"has_srt": True})
+                    video = dest.with_suffix(cand_ext)
+                    if video.is_file() and (mirror := find_finished_copy(video)):
+                        _copy_export(dest, mirror.with_suffix(".srt"), replace=True)
+                        _write_media_meta(mirror, {"has_srt": True})
                         break
             except Exception:
                 pass
@@ -395,14 +423,13 @@ def list_vault_files(category: Optional[str] = None, media_type: Optional[str] =
 
     categories = [category] if (category and category in SUBFOLDER_MAP) else list(SUBFOLDER_MAP.keys())
     finished_orig_paths: set[str] = set()
-    finished_names: set[str] = set()
 
     for cat in categories:
         folder = root / SUBFOLDER_MAP[cat]
         if not folder.exists():
             continue
         for f in folder.iterdir():
-            if not f.is_file() or f.name.startswith("."):
+            if f.is_symlink() or not f.is_file() or f.name.startswith("."):
                 continue
             ext = f.suffix.lower()
             mtype = MEDIA_EXT_TYPES.get(ext)
@@ -415,7 +442,7 @@ def list_vault_files(category: Optional[str] = None, media_type: Optional[str] =
             abs_res = str(f.resolve())
             # When listing 'All files' (category is None), avoid duplicating finished videos already shown in 00_Video_Da_Lam_De_Chinh_Sua
             if category is None and cat in ("translated", "edited", "ai_created") and mtype == "video":
-                if abs_res in finished_orig_paths or f.name in finished_names:
+                if abs_res in finished_orig_paths:
                     continue
             st = f.stat()
             rel_from_root = f.relative_to(root).as_posix()
@@ -424,7 +451,6 @@ def list_vault_files(category: Optional[str] = None, media_type: Optional[str] =
             if mtype == "video" and not meta.get("has_srt") and f.with_suffix(".srt").is_file():
                 meta["has_srt"] = True
             if cat == "finished" and mtype == "video":
-                finished_names.add(f.name)
                 if meta.get("original_saved_path"):
                     finished_orig_paths.add(str(meta["original_saved_path"]))
             items.append(
@@ -444,18 +470,29 @@ def list_vault_files(category: Optional[str] = None, media_type: Optional[str] =
             )
 
     items.sort(key=lambda x: x["mtime"], reverse=True)
-    return items[:200]
+    return items
 
 
 def rename_vault_file(target_path: str, new_name: str) -> dict[str, str]:
     root = get_output_root().resolve()
     src = Path(target_path).expanduser().resolve()
-    if not str(src).startswith(str(root)) or not src.is_file():
+    if not src.is_relative_to(root) or not src.is_file() or src.suffix.lower() not in MEDIA_EXT_TYPES:
         raise ValueError("Chỉ cho phép đổi tên tệp nằm trong Kho Tệp lưu trữ.")
-    stem = sanitize_filename(Path(new_name).stem or "media_file", max_len=90)
+    name = Path(new_name.strip()).name
+    # The rename dialog submits a stem. Preserve dots in titles such as "Tập 1.2".
+    if name.lower().endswith(src.suffix.lower()):
+        name = name[:-len(src.suffix)]
+    if not name.strip(" ."):
+        raise ValueError("Tên mới không được để trống.")
+    stem = sanitize_filename(name, max_len=90)
     dest = src.parent / f"{stem}{src.suffix.lower()}"
     if dest.exists() and dest.resolve() != src.resolve():
         raise ValueError(f"Đã có tệp trùng tên '{dest.name}' trong thư mục này.")
+    if MEDIA_EXT_TYPES.get(src.suffix.lower()) in ("audio", "video"):
+        subtitle = src.with_suffix(".srt")
+        new_subtitle = dest.with_suffix(".srt")
+        if new_subtitle.exists() and (not subtitle.exists() or not new_subtitle.samefile(subtitle)):
+            raise ValueError("Tên mới trùng với tệp phụ đề có sẵn.")
     src.rename(dest)
     old_meta = _meta_sidecar_path(src)
     if old_meta.exists():
@@ -464,7 +501,7 @@ def rename_vault_file(target_path: str, new_name: str) -> dict[str, str]:
         except Exception:
             pass
     old_srt = src.with_suffix(".srt")
-    if src.suffix.lower() != ".srt" and old_srt.exists():
+    if MEDIA_EXT_TYPES.get(src.suffix.lower()) in ("audio", "video") and old_srt.is_file():
         try:
             old_srt.rename(dest.with_suffix(".srt"))
         except Exception:
@@ -478,7 +515,8 @@ def delete_vault_file(target_path: str) -> bool:
     root = get_output_root().resolve()
     wroot = WORKSPACE_DIR.resolve()
     src = Path(target_path).expanduser().resolve()
-    if not (str(src).startswith(str(root)) or str(src).startswith(str(wroot))) or not src.exists():
+    if (not (src.is_relative_to(root) or src.is_relative_to(wroot))
+            or not src.is_file() or src.suffix.lower() not in MEDIA_EXT_TYPES):
         raise ValueError("Chỉ cho phép xoá tệp nằm trong Kho Tệp lưu trữ hoặc Workspace.")
     if src.is_file():
         src.unlink(missing_ok=True)
@@ -489,19 +527,19 @@ def delete_vault_file(target_path: str) -> bool:
 
 def clear_vault_category(category: Optional[str] = None) -> int:
     root = get_output_root().resolve()
-    cats = [category] if (category and category in SUBFOLDER_MAP) else list(SUBFOLDER_MAP.keys())
+    if category is not None and category not in SUBFOLDER_MAP:
+        raise ValueError("Ngăn lưu trữ không hợp lệ.")
+    cats = [category] if category else list(SUBFOLDER_MAP)
     removed = 0
     for cat in cats:
         folder = root / SUBFOLDER_MAP[cat]
-        if not folder.exists():
+        if not folder.is_dir() or not folder.resolve().is_relative_to(root):
             continue
         for f in folder.iterdir():
-            if f.is_file() and not f.name.startswith("."):
-                try:
-                    f.unlink(missing_ok=True)
-                    removed += 1
-                except OSError:
-                    pass
+            if f.is_file() and not f.is_symlink() and not f.name.startswith(".") and f.suffix.lower() in MEDIA_EXT_TYPES:
+                f.unlink(missing_ok=True)
+                _meta_sidecar_path(f).unlink(missing_ok=True)
+                removed += 1
     return removed
 
 
@@ -549,10 +587,28 @@ def clean_workspace_temp_cache() -> dict[str, float]:
         WORKSPACE_DIR / "creator_extras",
         WORKSPACE_DIR / "_tmp_vault",
     ]
+    output = get_output_root().resolve()
     for td in temp_dirs:
-        if td.exists():
-            shutil.rmtree(td, ignore_errors=True)
-            td.mkdir(parents=True, exist_ok=True)
+        if not td.is_dir() or td.is_symlink() or output.is_relative_to(td.resolve()):
+            continue
+        for item in td.iterdir():
+            # Keep the edit history and clips still referenced by the open timeline.
+            if td.name == "splicer" and item.name in ("uploads", "thumbs"):
+                continue
+            if item.is_symlink():
+                continue
+            if item.is_file():
+                item.unlink(missing_ok=True)
+            elif td.name == "edits" and (item / "edit.json").is_file():
+                for asset in item.iterdir():
+                    if asset.name == "edit.json" or asset.is_symlink():
+                        continue
+                    if asset.is_file():
+                        asset.unlink(missing_ok=True)
+                    else:
+                        shutil.rmtree(asset, ignore_errors=True)
+            else:
+                shutil.rmtree(item, ignore_errors=True)
     after = get_storage_disk_stats()["temp_cache_mb"]
     return {
         "freed_mb": round(max(0.0, float(before) - float(after)), 1),

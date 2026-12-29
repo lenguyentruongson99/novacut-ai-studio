@@ -2,20 +2,93 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 import math
+import os
 from pathlib import Path
 import re
+import sys
 import threading
-from typing import Optional
+from typing import Iterator, Optional
 
 import numpy as np
 from PIL import Image, ImageDraw, ImageFilter, ImageFont
 
-MAC_UNICODE_FONTS = [
-    "/System/Library/Fonts/Supplemental/Arial Bold.ttf",
-    "/System/Library/Fonts/Supplemental/Impact.ttf",
-    "/System/Library/Fonts/Supplemental/Arial Unicode.ttf",
-    "/System/Library/Fonts/Helvetica.ttc",
-]
+
+def _system_font_paths(bold: bool, italic: bool, family: str) -> Iterator[Path]:
+    if sys.platform == "win32":
+        root = Path(os.environ.get("WINDIR") or os.environ.get("SystemRoot") or r"C:\Windows") / "Fonts"
+        style = {
+            "heavy_meme": "ariblk.ttf", "rounded_edtech": "trebucbd.ttf",
+            "impact_news": "arialnb.ttf", "cinema_serif": "georgiab.ttf",
+            "luxury_roman": "timesbd.ttf", "comic_hand": "comicbd.ttf",
+            "tech_futura": "verdanab.ttf", "typewriter_retro": "courbd.ttf",
+        }.get(family)
+        if style:
+            yield root / style
+        if italic:
+            yield root / ("arialbi.ttf" if bold else "ariali.ttf")
+        if bold:
+            yield root / "arialbd.ttf"
+            yield root / "segoeuib.ttf"
+        yield root / "arial.ttf"
+        yield root / "segoeui.ttf"
+    elif sys.platform == "darwin":
+        root = Path("/System/Library/Fonts/Supplemental")
+        if italic:
+            yield root / ("Arial Bold Italic.ttf" if bold else "Arial Italic.ttf")
+        if bold:
+            yield root / "Arial Bold.ttf"
+            yield Path("/Library/Fonts/Arial Bold.ttf")
+        yield root / "Arial.ttf"
+        yield root / "Arial Unicode.ttf"
+        yield Path("/System/Library/Fonts/Helvetica.ttc")
+    else:
+        root = Path("/usr/share/fonts")
+        style = {
+            "impact_news": "DejaVuSansCondensed-Bold.ttf",
+            "cinema_serif": "DejaVuSerif-Bold.ttf",
+            "luxury_roman": "DejaVuSerif-Bold.ttf",
+            "typewriter_retro": "DejaVuSansMono-Bold.ttf",
+        }.get(family)
+        if style:
+            yield root / "truetype/dejavu" / style
+        if italic:
+            yield root / "truetype/dejavu" / ("DejaVuSans-BoldOblique.ttf" if bold else "DejaVuSans-Oblique.ttf")
+        for weight in (["Bold", "Regular"] if bold else ["Regular"]):
+            dejavu = "DejaVuSans-Bold.ttf" if weight == "Bold" else "DejaVuSans.ttf"
+            for folder in ("truetype/dejavu", "dejavu", "dejavu-sans-fonts", "TTF"):
+                yield root / folder / dejavu
+            for folder in ("truetype/noto", "noto", "google-noto"):
+                yield root / folder / f"NotoSans-{weight}.ttf"
+            for folder in ("truetype/liberation2", "truetype/liberation", "liberation-sans"):
+                yield root / folder / f"LiberationSans-{weight}.ttf"
+
+
+def load_system_font(
+    size_px: int, *, bold: bool = True, italic: bool = False, family: str = "modern_bold",
+) -> ImageFont.FreeTypeFont | ImageFont.ImageFont:
+    """Use an installed Unicode font while preserving the requested pixel size."""
+    size = max(1, int(size_px))
+    for path in _system_font_paths(bold, italic, family):
+        if path.is_file():
+            try:
+                return ImageFont.truetype(str(path), size)
+            except OSError:
+                continue
+    return ImageFont.load_default(size=size)
+
+
+def ass_font_name() -> str:
+    """Return a local font family name that libass can resolve."""
+    if sys.platform == "darwin" and Path("/System/Library/Fonts/Supplemental/Arial Unicode.ttf").is_file():
+        return "Arial Unicode MS"
+    for path in _system_font_paths(True, False, "modern_bold"):
+        if path.is_file():
+            try:
+                return ImageFont.truetype(str(path), 16).getname()[0]
+            except OSError:
+                continue
+    return "Arial"
+
 
 # Each entry is (font_path, ttc_face_index, optional_variation_axes)
 # Every primary font below is verified against `.notdef` for 100% Vietnamese (Đ, ắ, ệ, ữ...) & German (Ä, Ö, Ü, ß)!
@@ -77,6 +150,10 @@ def _get_active_font_cfg() -> tuple[str, float, int]:
 def _load_font(size_px: int, prefer_condensed: bool = False, apply_user_scale: bool = True) -> ImageFont.FreeTypeFont | ImageFont.ImageFont:
     fam, sc, _ = _get_active_font_cfg()
     eff_px = max(12, int(round(size_px * (sc if apply_user_scale else 1.0))))
+    if sys.platform != "darwin":
+        if prefer_condensed and fam == "modern_bold":
+            fam = "impact_news"
+        return load_system_font(eff_px, family=fam, italic=fam == "italic_drama")
     fam_cands = FRAME_FONT_MAP.get(fam, FRAME_FONT_MAP["modern_bold"])
     fallback_cands: list[tuple[str, int, Optional[list[int]]]] = [
         ("/System/Library/Fonts/Supplemental/Arial Bold.ttf", 0, None),
@@ -100,7 +177,7 @@ def _load_font(size_px: int, prefer_condensed: bool = False, apply_user_scale: b
                 return fnt
             except Exception:
                 continue
-    return ImageFont.load_default()
+    return load_system_font(eff_px, italic=fam == "italic_drama")
 
 
 def _hex_to_rgb(hex_color: str, fallback: tuple[int, int, int] = (245, 208, 51)) -> tuple[int, int, int]:
@@ -553,9 +630,11 @@ def compute_canvas_dimensions(
             return in_w, in_h
         target_short = RES_SHORT_SIDE[output_res]
         cur_short = min(in_w, in_h)
-        scale = target_short / max(1, cur_short)
-        ow = max(256, min(3840, int(round(in_w * scale)) // 2 * 2))
-        oh = max(256, min(3840, int(round(in_h * scale)) // 2 * 2))
+        # Cap the long edge with one common scale. Clamping each edge
+        # independently changes the aspect ratio of wide or tall videos.
+        scale = min(target_short / cur_short, 3840 / max(in_w, in_h))
+        ow = max(64, int(round(in_w * scale)) // 2 * 2)
+        oh = max(64, int(round(in_h * scale)) // 2 * 2)
         return ow, oh
 
     ar_w, ar_h = ASPECT_RATIOS_WH.get(aspect_mode, (16, 9))

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+from contextlib import suppress
 import json
 from pathlib import Path
 import re
@@ -74,6 +75,17 @@ def _pick_gender_voice(lang: str, gender: str, fallback: str) -> str:
     return fallback
 
 
+def script_lines(raw_text: str) -> list[str]:
+    """Do not read SRT timecodes/indices aloud, but preserve numbers in the script."""
+    lines = (raw_text or "").lstrip("\ufeff").splitlines()
+    timecode = re.compile(r"^\s*\d{1,2}:\d{2}:\d{2}[,.]\d+\s*-->")
+    return [
+        line.strip() for i, line in enumerate(lines)
+        if line.strip() and not timecode.match(line)
+        and not (line.strip().isdigit() and i + 1 < len(lines) and timecode.match(lines[i + 1]))
+    ]
+
+
 def _split_script_into_items(raw_text: str, lang: str, primary_voice: str, dialogue_mode: bool) -> list[tuple[str, str]]:
     """
     Split arbitrarily long scripts (supports 50,000+ characters!) into natural sentence chunks,
@@ -85,7 +97,7 @@ def _split_script_into_items(raw_text: str, lang: str, primary_voice: str, dialo
     items: list[tuple[str, str]] = []
     role_re = re.compile(r"^\s*\[?(nữ|nu|female|girl|mc|nam|male|boy)\]?\s*[:\-]\s*(.+)$", re.IGNORECASE)
 
-    paragraphs = [ln.strip() for ln in re.split(r"\r?\n+", raw_text or "") if ln.strip()]
+    paragraphs = script_lines(raw_text)
     for p_idx, para in enumerate(paragraphs):
         cur_voice = primary_voice
         m = role_re.match(para)
@@ -139,6 +151,55 @@ def _synth_bgm_block(num_samples: int, offset_samples: int, style: str) -> np.nd
     return np.column_stack([l_ch.astype(np.float32), r_ch.astype(np.float32)])
 
 
+async def synthesize_phrase(
+    idx: int, text: str, voice: str, lang: str, rate: int, pitch_hz: int,
+    wav: Path, ffmpeg: str,
+) -> None:
+    """Only publish a phrase after the service completes and the file decodes."""
+    spoken = _prepare_expressive_tts_text(text, lang) or text
+    dyn_rate, pitch, volume, _, gain = _compute_segment_prosody(
+        text=spoken, seg_idx=idx, energy_ratio=1.0, base_rate=rate, emotion_style="auto_expressive"
+    )
+    adjusted = max(-20, min(20, int(pitch.replace("Hz", "")) + pitch_hz))
+    v_id, speed, tone = resolve_edge_voice_preset(voice, dyn_rate, f"{adjusted:+d}Hz")
+    mp3 = wav.with_suffix(".mp3")
+    for attempt in range(3):
+        try:
+            comm = edge_tts.Communicate(text=spoken, voice=v_id, rate=speed, pitch=tone, volume=volume)
+            await comm.save(str(mp3))
+            if not mp3.is_file() or mp3.stat().st_size <= 100:
+                raise ValueError("Đoạn thu trống.")
+            await asyncio.to_thread(run_cmd, [
+                ffmpeg, "-y", "-i", str(mp3), "-ac", "1", "-ar", str(SAMPLE_RATE),
+                "-acodec", "pcm_s16le", str(wav),
+            ])
+            audio, _ = await asyncio.to_thread(sf.read, str(wav), dtype="float32")
+            if not audio.size:
+                raise ValueError("Không giải mã được giọng đọc.")
+            break
+        except Exception as exc:
+            if attempt == 2:
+                raise RuntimeError(f"Không tạo được giọng đọc câu {idx + 1} sau 3 lần thử. Kiểm tra kết nối và giọng đã chọn.") from exc
+            await asyncio.sleep(0.5 * (attempt + 1))
+        finally:
+            # A cancelled decoder can still hold this temporary file open on Windows.
+            with suppress(PermissionError):
+                mp3.unlink(missing_ok=True)
+    mono = await asyncio.to_thread(_master_voice_audio, audio, gain)
+    await asyncio.to_thread(sf.write, str(wav), np.column_stack([mono, mono]), SAMPLE_RATE, subtype="PCM_16")
+
+
+async def run_speech_tasks(coroutines) -> None:
+    # A failed sentence must not leave other workers rewriting a failed job's progress.
+    tasks = [asyncio.create_task(coro) for coro in coroutines]
+    try:
+        await asyncio.gather(*tasks)
+    finally:
+        for task in tasks:
+            task.cancel()
+        await asyncio.gather(*tasks, return_exceptions=True)
+
+
 class TTSStudioManager:
     def __init__(self) -> None:
         self.jobs: dict[str, TTSJobStatus] = {}
@@ -170,6 +231,9 @@ class TTSStudioManager:
         return self.jobs.get(tts_id)
 
     def delete_job(self, tts_id: str, delete_saved_file: bool = True) -> bool:
+        entry = self.jobs.get(tts_id)
+        if not entry or entry.status in ("queued", "running") or Path(tts_id).name != tts_id or tts_id in (".", ".."):
+            return False
         job = self.jobs.pop(tts_id, None)
         jdir = TTS_DIR / tts_id
         if jdir.exists():
@@ -184,10 +248,7 @@ class TTSStudioManager:
         return job is not None
 
     def clear_all_jobs(self, delete_saved_files: bool = False) -> int:
-        ids = list(self.jobs.keys())
-        for tid in ids:
-            self.delete_job(tid, delete_saved_file=delete_saved_files)
-        return len(ids)
+        return sum(self.delete_job(key, delete_saved_file=delete_saved_files) for key in list(self.jobs))
 
     def prune_by_saved_path(self, abs_path: str) -> None:
         target = str(Path(abs_path).expanduser().resolve())
@@ -224,68 +285,30 @@ class TTSStudioManager:
         jdir = self._jdir(tts_id)
         clips_dir = jdir / "clips"
         clips_dir.mkdir(parents=True, exist_ok=True)
-        ffmpeg, _ = ensure_ffmpeg()
-
         try:
+            ffmpeg, _ = ensure_ffmpeg()
             items = _split_script_into_items(req.text, req.lang, req.voice_id, req.dialogue_mode)
             if not items:
                 raise RuntimeError("Không tìm thấy câu văn hợp lệ để đọc.")
 
             total = len(items)
             job.sentence_count = total
-            rate_str = f"{req.rate_pct:+d}%"
-            pitch_str = f"{req.pitch_hz:+d}Hz"
             sem = asyncio.Semaphore(8)
             done_cnt = 0
             wav_paths: dict[int, Path] = {}
 
             async def _synth_idx(idx: int, voice: str, sentence: str) -> None:
                 nonlocal done_cnt
-                mp3_p = clips_dir / f"c_{idx:04d}.mp3"
                 wav_p = clips_dir / f"c_{idx:04d}.wav"
-                exp_txt = _prepare_expressive_tts_text(sentence, req.lang) or sentence
-                dyn_rate, dyn_pitch, dyn_vol, _ = _compute_segment_prosody(
-                    text=exp_txt,
-                    seg_idx=idx,
-                    energy_ratio=1.0,
-                    base_rate=req.rate_pct,
-                    emotion_style="auto_expressive",
-                )
-                # Blend user pitch_hz offset cleanly
-                p_val = max(-20, min(20, int(dyn_pitch.replace("Hz", "")) + req.pitch_hz))
-                final_pitch = f"{p_val:+d}Hz"
                 async with sem:
-                    for attempt in range(3):
-                        try:
-                            ev_voice, ev_rate, ev_pitch = resolve_edge_voice_preset(voice, dyn_rate, final_pitch)
-                            comm = edge_tts.Communicate(
-                                text=exp_txt,
-                                voice=ev_voice,
-                                rate=ev_rate,
-                                pitch=ev_pitch,
-                                volume=dyn_vol,
-                            )
-                            await comm.save(str(mp3_p))
-                            if mp3_p.exists() and mp3_p.stat().st_size > 100:
-                                break
-                        except Exception:
-                            await asyncio.sleep(0.5 * (attempt + 1))
-                    if mp3_p.exists() and mp3_p.stat().st_size > 100:
-                        await asyncio.to_thread(
-                            run_cmd,
-                            [ffmpeg, "-y", "-i", str(mp3_p), "-ac", "2", "-ar", str(SAMPLE_RATE), "-acodec", "pcm_s16le", str(wav_p)],
-                        )
-                        raw_a, _ = await asyncio.to_thread(sf.read, str(wav_p), dtype="float32", always_2d=True)
-                        mono_m = await asyncio.to_thread(_master_voice_audio, raw_a[:, 0])
-                        stereo_m = np.column_stack([mono_m, mono_m])
-                        await asyncio.to_thread(sf.write, str(wav_p), stereo_m, SAMPLE_RATE, subtype="PCM_16")
-                        wav_paths[idx] = wav_p
+                    await synthesize_phrase(idx, sentence, voice, req.lang, req.rate_pct, req.pitch_hz, wav_p, ffmpeg)
+                    wav_paths[idx] = wav_p
                 done_cnt += 1
                 job.progress = min(84, max(5, int(done_cnt * 82 / total)))
                 job.message = f"Đang tổng hợp giọng đọc AI ({done_cnt}/{total} đoạn • {job.progress}%)..."
                 self._save(job)
 
-            await asyncio.gather(*(_synth_idx(i, v, s) for i, (v, s) in enumerate(items)))
+            await run_speech_tasks(_synth_idx(i, v, s) for i, (v, s) in enumerate(items))
 
             job.progress = 88
             job.message = "Đang ghép luồng âm thanh chất lượng cao 320kbps & xuất phụ đề .SRT..."
@@ -359,7 +382,7 @@ class TTSStudioManager:
 
             out_mp3, out_wav, out_srt, total_dur = await asyncio.to_thread(_assemble)
             saved_mp3 = await asyncio.to_thread(save_to_output_folder, out_mp3, "tts", job.title)
-            saved_srt = await asyncio.to_thread(save_to_output_folder, out_srt, "tts", job.title)
+            saved_srt = await asyncio.to_thread(save_to_output_folder, out_srt, "tts", saved_mp3.stem)
 
             ts_q = int(time.time())
             job.duration = total_dur

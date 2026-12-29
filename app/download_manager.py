@@ -46,6 +46,9 @@ class UniversalDownloadManager:
         return self.items.get(dl_id)
 
     def delete_item(self, dl_id: str, delete_saved_file: bool = True) -> bool:
+        entry = self.items.get(dl_id)
+        if not entry or entry.status in ("queued", "running") or Path(dl_id).name != dl_id or dl_id in (".", ".."):
+            return False
         it = self.items.pop(dl_id, None)
         d = DOWNLOADS_DIR / dl_id
         if d.exists():
@@ -57,16 +60,10 @@ class UniversalDownloadManager:
                     sp.unlink(missing_ok=True)
             except Exception:
                 pass
-        return it is not None or not d.exists()
+        return it is not None
 
     def clear_all(self, delete_saved_files: bool = True) -> int:
-        ids = list(self.items.keys())
-        for dl_id in ids:
-            self.delete_item(dl_id, delete_saved_file=delete_saved_files)
-        for sub in DOWNLOADS_DIR.iterdir():
-            if sub.is_dir():
-                shutil.rmtree(sub, ignore_errors=True)
-        return len(ids)
+        return sum(self.delete_item(key, delete_saved_file=delete_saved_files) for key in list(self.items))
 
     def prune_by_saved_path(self, abs_path: str) -> None:
         target = str(Path(abs_path).expanduser().resolve())

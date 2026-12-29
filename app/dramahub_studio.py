@@ -30,6 +30,7 @@ from .auto_publisher import PublishPostRequest, publisher_manager
 from .config import WORKSPACE_DIR, ensure_ffmpeg
 from .downloader import download_video_from_url
 from .dubber import _estimate_segment_f0_hz, build_dubbed_audio
+from .frame_designer import ass_font_name, load_system_font
 from .livestream_engine import LIVE_COOKIES_FILE
 from .media_utils import extract_audio_wav, ffmpeg_has_encoder, get_media_info, normalize_video_to_mp4, run_cmd
 from .schemas import JobOptions, SegmentItem
@@ -49,17 +50,6 @@ for _d in (DRAMAHUB_DIR, DRAMAHUB_POSTERS_DIR):
     _d.mkdir(parents=True, exist_ok=True)
 
 MAC_UNICODE_FONT_DIR = Path("/System/Library/Fonts/Supplemental")
-MAC_BOLD_FONTS = [
-    "/System/Library/Fonts/Supplemental/Arial Bold.ttf",
-    "/Library/Fonts/Arial Bold.ttf",
-    "/System/Library/Fonts/Supplemental/Impact.ttf",
-    "/System/Library/Fonts/Supplemental/Arial Unicode.ttf",
-]
-MAC_ITALIC_FONTS = [
-    "/System/Library/Fonts/Supplemental/Arial Bold Italic.ttf",
-    "/System/Library/Fonts/Supplemental/Georgia Bold Italic.ttf",
-    "/System/Library/Fonts/Supplemental/Arial Bold.ttf",
-]
 
 DESKTOP_UA = (
     "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) "
@@ -1182,14 +1172,7 @@ def cast_and_review_drama_pronouns(
 # 5. VIRAL 4-STYLE 3D VIETNAMESE DRAMA POSTER GENERATOR (CROWN • BRUSH • REELS SAFE)
 # ==============================================================================
 def _load_drama_font(size: int, italic: bool = False) -> ImageFont.FreeTypeFont | ImageFont.ImageFont:
-    pool = MAC_ITALIC_FONTS if italic else MAC_BOLD_FONTS
-    for fp in pool + MAC_BOLD_FONTS:
-        if Path(fp).exists():
-            try:
-                return ImageFont.truetype(fp, max(12, int(size)))
-            except Exception:
-                continue
-    return ImageFont.load_default()
+    return load_system_font(max(12, int(size)), italic=italic)
 
 
 def compose_poster_3line_copy(
@@ -1731,7 +1714,7 @@ def write_drama_overlay_decor_ass(
     3. Single-Line Uppercase Scrolling Channel Marquee every 5 minutes (`WrapStyle: 2` + `\q2` so long text NEVER wraps into 2 lines — DramaHub 1.0.24 fix!).
     """
     raw_ass = base_ass_path.read_text(encoding="utf-8") if base_ass_path.exists() else ""
-    font_name = "Arial Unicode MS" if (MAC_UNICODE_FONT_DIR / "Arial Unicode.ttf").exists() else "Arial"
+    font_name = ass_font_name()
     min_dim = min(width, height)
     t_clean_preview = _clean_ass_txt(top_drama_title)[:60] if top_drama_title.strip() else ""
     title_fs = max(
@@ -1798,7 +1781,7 @@ def write_cold_open_hook_ass(
     ep_label: str,
     hook_dur: float = 3.0,
 ) -> Path:
-    font_name = "Arial Unicode MS" if (MAC_UNICODE_FONT_DIR / "Arial Unicode.ttf").exists() else "Arial"
+    font_name = ass_font_name()
     base_fs = max(34, int(min(width, height) * 0.064))
     punch_fs = int(base_fs * 1.28)
     tail_fs = int(base_fs * 0.74)
@@ -2163,6 +2146,9 @@ class DramaHubJobManager:
         return self.jobs.get(drama_id)
 
     def delete_job(self, drama_id: str) -> bool:
+        entry = self.jobs.get(drama_id)
+        if not entry or entry.status in ("queued", "running") or Path(drama_id).name != drama_id or drama_id in (".", ".."):
+            return False
         removed = self.jobs.pop(drama_id, None) is not None
         shutil.rmtree(DRAMAHUB_DIR / drama_id, ignore_errors=True)
         return removed
@@ -2316,7 +2302,7 @@ class DramaHubJobManager:
             )
 
             # STAGE 5: Auto Detect Hardcoded Sub Band & Bilibili Watermark + Hardware Render
-            self._upd(drama_id, stage="render", progress=76, message="🛡️ Bước 5/6: Đang tự dò dải phụ đề gốc, chữ chìm Bilibili & dựng phim M1 VideoToolbox...")
+            self._upd(drama_id, stage="render", progress=76, message="Bước 5/6 • Đang dò dải phụ đề gốc, chữ chìm Bilibili và dựng phim...")
             det_jpg = jdir / "detect_preview.jpg"
             det_info = await asyncio.to_thread(detect_drama_watermark_and_sub_band, src_mp4, det_jpg, segments)
             det_summary = (
@@ -2621,6 +2607,7 @@ class DramaPublishBatch(BaseModel):
     platforms: list[Literal["facebook", "youtube", "tiktok", "telegram", "webhook"]]
     gap_minutes: int = 30
     daily_cap: int = 25
+    fixed_hashtags: str = "#phimngan #phimtrungquoc #novacut"
     status: Literal["running", "paused", "completed", "cancelled"] = "running"
     next_post_at: float = 0.0
     items: list[DramaBatchEpisodeItem] = Field(default_factory=list)
@@ -2653,18 +2640,25 @@ class DramaSeriesPublisher:
         self.batches: dict[str, DramaPublishBatch] = {}
         self.post_timestamps_24h: list[float] = []
         self.daily_cfg: DailyAutopostConfig = DailyAutopostConfig()
-        self._loop_started = False
+        self._scheduler: asyncio.Task | None = None
+        self._manual_posts: dict[str, asyncio.Task] = {}
         self._load()
 
     def _load(self) -> None:
         if DRAMAHUB_BATCHES_JSON.exists():
             try:
                 raw = json.loads(DRAMAHUB_BATCHES_JSON.read_text(encoding="utf-8"))
-                for b in raw.get("batches", [])[:30]:
-                    obj = DramaPublishBatch.model_validate(b)
+                for b in raw.get("batches", []):
+                    try:
+                        obj = DramaPublishBatch.model_validate(b)
+                    except ValueError:
+                        continue
                     for it in obj.items:
                         if it.status == "posting":
-                            it.status = "waiting"
+                            it.status = "failed"
+                            it.result_note = "Đăng bài bị gián đoạn. Kiểm tra kênh trước khi đăng lại."
+                            if obj.status == "running":
+                                obj.status = "paused"
                     self.batches[obj.batch_id] = obj
                 self.post_timestamps_24h = [float(x) for x in raw.get("post_timestamps_24h", [])]
             except Exception:
@@ -2678,18 +2672,23 @@ class DramaSeriesPublisher:
     def _save(self) -> None:
         now = time.time()
         self.post_timestamps_24h = [t for t in self.post_timestamps_24h if now - t < 86400]
-        arr = [b.model_dump() for b in sorted(self.batches.values(), key=lambda x: x.created_at, reverse=True)[:30]]
-        DRAMAHUB_BATCHES_JSON.write_text(
+        arr = self._history(30)
+        tmp = DRAMAHUB_BATCHES_JSON.with_suffix(".tmp")
+        tmp.write_text(
             json.dumps({"batches": arr, "post_timestamps_24h": self.post_timestamps_24h}, ensure_ascii=False, indent=2),
             encoding="utf-8",
         )
+        tmp.replace(DRAMAHUB_BATCHES_JSON)
         self.daily_cfg.fired_slots = self.daily_cfg.fired_slots[-90:]
         DRAMAHUB_AUTOPOST_JSON.write_text(self.daily_cfg.model_dump_json(indent=2), encoding="utf-8")
 
     def ensure_scheduler(self) -> None:
-        if not self._loop_started:
-            self._loop_started = True
-            asyncio.create_task(self._worker_loop())
+        if self._scheduler is None or self._scheduler.done():
+            self._scheduler = asyncio.create_task(self._worker_loop())
+
+    def _history(self, limit: int):
+        batches = sorted(self.batches.values(), key=lambda x: x.created_at, reverse=True)
+        return [b.model_dump() for i, b in enumerate(batches) if i < limit or b.status in ("running", "paused")]
 
     def list_batches(self) -> dict[str, Any]:
         now = time.time()
@@ -2697,7 +2696,7 @@ class DramaSeriesPublisher:
         return {
             "posts_last_24h": len(self.post_timestamps_24h),
             "daily_config": self.daily_cfg.model_dump(),
-            "batches": [b.model_dump() for b in sorted(self.batches.values(), key=lambda x: x.created_at, reverse=True)[:20]],
+            "batches": self._history(20),
         }
 
     def update_daily_config(self, cfg: DailyAutopostConfig) -> dict[str, Any]:
@@ -2708,6 +2707,8 @@ class DramaSeriesPublisher:
                 hh, mm = map(int, t_s.split(":"))
                 if 0 <= hh <= 23 and 0 <= mm <= 59:
                     valid_times.append(f"{hh:02d}:{mm:02d}")
+        if cfg.enabled and (not valid_times or len(valid_times) != len(cfg.daily_times)):
+            raise ValueError("Nhập giờ đăng hợp lệ theo định dạng HH:MM.")
         self.daily_cfg.enabled = cfg.enabled
         self.daily_cfg.daily_times = sorted(set(valid_times)) or ["12:00", "19:00", "21:00"]
         self.daily_cfg.platforms = cfg.platforms or ["facebook"]
@@ -2727,7 +2728,7 @@ class DramaSeriesPublisher:
             assert djob is not None
             series_name = series_name or djob.title_vi
             for ep in djob.episodes:
-                if Path(ep.saved_video_path).exists():
+                if Path(ep.saved_video_path).is_file():
                     ep_items.append(
                         DramaBatchEpisodeItem(
                             ep_num=ep.ep_num,
@@ -2737,7 +2738,7 @@ class DramaSeriesPublisher:
                         )
                     )
         else:
-            valid_paths = [Path(p).expanduser().resolve() for p in req.video_paths if Path(p).expanduser().exists()]
+            valid_paths = [Path(p).expanduser().resolve() for p in req.video_paths if Path(p).expanduser().is_file()]
             if not valid_paths:
                 raise ValueError("Chưa chọn các tệp tập phim để xếp hàng đăng loạt.")
             series_name = series_name or valid_paths[0].stem
@@ -2763,6 +2764,7 @@ class DramaSeriesPublisher:
             platforms=req.platforms,
             gap_minutes=max(10, req.gap_minutes),
             daily_cap=max(1, min(28, req.daily_cap)),
+            fixed_hashtags=req.fixed_hashtags,
             status="running",
             next_post_at=time.time() + 3.0,
             items=ep_items,
@@ -2777,24 +2779,35 @@ class DramaSeriesPublisher:
         b = self.batches.get(batch_id)
         if not b:
             raise ValueError("Không tìm thấy loạt đăng này.")
+        if b.status in ("completed", "cancelled"):
+            raise ValueError("Loạt đăng đã kết thúc.")
         if action == "pause":
             b.status = "paused"
         elif action == "resume":
+            if b.status != "paused":
+                raise ValueError("Loạt đăng chưa tạm dừng.")
             b.status = "running"
-            b.next_post_at = time.time() + 2.0
+            b.next_post_at = max(b.next_post_at, time.time() + 2.0)
         elif action == "cancel":
             b.status = "cancelled"
         elif action == "post_next_now":
-            b.status = "running"
-            b.next_post_at = 0.0
-            asyncio.create_task(self._post_one_from_batch(b, ignore_cap=True))
+            if b.status != "running" or batch_id in self._manual_posts or any(it.status == "posting" for it in b.items):
+                raise ValueError("Loạt đã tạm dừng hoặc đang đăng một tập.")
+            task = asyncio.create_task(self._post_one_from_batch(b, manual=True))
+            self._manual_posts[batch_id] = task
+            task.add_done_callback(lambda _: self._manual_posts.pop(batch_id, None))
         self._save()
         return b
 
-    async def _post_one_from_batch(self, b: DramaPublishBatch, ignore_cap: bool = False) -> bool:
+    async def _post_one_from_batch(self, b: DramaPublishBatch, manual: bool = False) -> bool:
+        if b.status != "running" or any(it.status == "posting" for it in b.items):
+            return False
+        if not manual and (b.batch_id in self._manual_posts or time.time() < b.next_post_at):
+            return False
         now = time.time()
         self.post_timestamps_24h = [t for t in self.post_timestamps_24h if now - t < 86400]
-        if not ignore_cap and len(self.post_timestamps_24h) >= b.daily_cap:
+        in_flight = sum(it.status == "posting" for batch in self.batches.values() for it in batch.items)
+        if len(self.post_timestamps_24h) + in_flight >= b.daily_cap:
             # Anti-spam daily cap reached -> wait 20 minutes and re-check
             b.next_post_at = now + 1200.0
             self._save()
@@ -2814,15 +2827,14 @@ class DramaSeriesPublisher:
                     video_path=nxt.video_path,
                     title=nxt.title,
                     description=nxt.caption,
-                    hashtags="#phimngan #phimtrungquoc #novacut",
+                    hashtags=b.fixed_hashtags,
                     platforms=b.platforms,
                 )
             )
-            # Wait briefly for async upload completion
-            for _ in range(90):
+            # A large upload can take longer than 90 seconds. Never queue another
+            # episode while the original publisher is still sending this one.
+            while pub_rec.status in ("uploading", "scheduled"):
                 await asyncio.sleep(1.0)
-                if pub_rec.status in ("completed", "partial", "failed"):
-                    break
             if pub_rec.status in ("completed", "partial"):
                 nxt.status = "done"
                 nxt.posted_at = time.time()
@@ -2835,7 +2847,7 @@ class DramaSeriesPublisher:
             nxt.status = "failed"
             nxt.result_note = str(exc)[:200]
 
-        if all(it.status in ("done", "failed") for it in b.items):
+        if b.status != "cancelled" and all(it.status in ("done", "failed") for it in b.items):
             b.status = "completed"
         else:
             b.next_post_at = time.time() + b.gap_minutes * 60.0
@@ -2876,11 +2888,13 @@ class DramaSeriesPublisher:
                         if 0 <= diff_s <= 3 * 3600 and slot_key not in self.daily_cfg.fired_slots:
                             self.daily_cfg.fired_slots.append(slot_key)
                             self._save()
-                            # Trigger next waiting episode across any paused/running batch if available
+                            # Daily slots must honor the same batch state and interval.
                             cand_b = next(
                                 (
                                     x for x in sorted(self.batches.values(), key=lambda i: i.created_at)
-                                    if any(ep.status == "waiting" for ep in x.items)
+                                    if x.status == "running" and x.next_post_at <= time.time()
+                                    and set(x.platforms).issubset(self.daily_cfg.platforms)
+                                    and any(ep.status == "waiting" for ep in x.items)
                                 ),
                                 None,
                             )
