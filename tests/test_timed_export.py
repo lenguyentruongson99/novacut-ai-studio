@@ -113,7 +113,15 @@ class TimedExportTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_web_clips_keep_last_frame_last_sound_and_quiet_seams(self):
         bid = self.batch(30, "web:video", german=False)
-        movie = await self.movie(bid, [self.six, self.short] * 3, 30)
+        with patch.object(muse_assembly, "_run", wraps=muse_assembly._run) as run:
+            movie = await asyncio.wait_for(self.movie(bid, [self.six, self.short] * 3, 30), timeout=45)
+        # In particular the 2.5 s source must stretch at 0.5x without sharing
+        # an FFmpeg scheduler with the retimed video on Windows or Linux.
+        tempo = [call.args for call in run.await_args_list if any("atempo=" in arg for arg in call.args)]
+        self.assertEqual(len(tempo), 6)
+        self.assertTrue(any("atempo=0.5" in arg for args in tempo for arg in args))
+        self.assertTrue(all("-vn" in args and "-vf" not in args for args in tempo))
+        self.assertTrue(all(not Path(args[-1]).exists() for args in tempo))
         audio = self.audio(movie)
         for t in (0, 5):
             self.assertGreater(self.frame(movie, t + .1)[0], 220)
