@@ -60,6 +60,21 @@
 #c-plan .fp-idea { border: 1px solid #435b7b; border-radius: 13px; padding: 14px 18px 9px; background: var(--field); }
 #c-plan .fp-idea:focus-within { border-color: var(--sky); box-shadow: 0 0 0 3px rgb(125 211 252 / 9%); }
 #c-plan #planIdea { background: transparent; border: none; outline: 0; padding: 7px 0; font-size: 16px; line-height: 1.55; min-height: 100px; }
+#c-plan #planTopic { width: auto; max-width: 100%; font-size: 13px; color: var(--sky); }
+#c-plan .fp-language {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 10px 16px;
+  margin-block: 12px; padding: 10px 12px;
+  background: #14243a; border: 1px solid var(--line); border-radius: 10px;
+}
+#c-plan .fp-language label { flex: 0 1 212px; }
+#c-plan .fp-language p { flex: 1 1 210px; color: #c6d7ed; }
+#c-plan .fp-language-title { display: flex; gap: 8px; align-items: center; }
+#c-plan .fp-language-title::before {
+  content: ""; width: 18px; height: 12px; border-radius: 2px;
+  background: linear-gradient(#080a0e 33.33%, #ed4141 33.33% 66.67%, #ffcc47 66.67%);
+}
+#c-plan #planSettingsTitle { font-weight: inherit; }
+#c-plan #planDraftFilm { margin-bottom: 16px; }
 #c-plan .fp-options, #c-plan .fp-custom { display: grid; grid-template-columns: 1fr 1fr 1.25fr 1.45fr; gap: 16px; margin: 20px 0 17px; }
 #c-plan .fp-custom { grid-template-columns: repeat(3, 1fr); margin: 14px 0 0; }
 #c-plan .fp-pair { grid-template-columns: repeat(2, minmax(0, 1fr)); }
@@ -129,6 +144,8 @@
 #c-muse #museJoinMessage { display: block; margin: 6px 0; }
 #c-muse #musePlanInfo { color: #8de2d6; }
 @media (max-width: 760px) {
+  #c-plan .fp-language label { flex: 1 1 180px; }
+  #c-plan .fp-language p, #c-plan #planDraftAuto { flex: 1 1 100%; }
   #c-plan .fp-options { grid-template-columns: 1fr 1fr; gap: 12px; }
   #c-plan .fp-custom, #c-plan .fp-work { grid-template-columns: minmax(0,1fr); }
   #c-plan #planFormat { display: block; margin-top: 4px; padding-left: 16px; }

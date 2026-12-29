@@ -2299,8 +2299,40 @@
               <textarea id="planIdea" rows="4" required maxlength="20000" placeholder="Ví dụ, một chú mèo vàng đi tìm chiếc chuông bạc trong khu chợ đêm Hội An."></textarea>
               <div class="fp-row">
                 <button type="button" class="fp-link" id="planExample">Dùng ví dụ</button>
+                <select id="planTopic" hidden aria-label="Điền ý tưởng từ chủ đề mẫu">
+                  <option value="">Chọn chủ đề mẫu…</option>
+                  <option>Làm quen</option>
+                  <option>Gọi món ở quán cà phê</option>
+                  <option>Đi siêu thị</option>
+                  <option>Hỏi đường</option>
+                  <option>Bị lạc ở Berlin</option>
+                  <option>Mua vé tàu đi Berlin</option>
+                  <option>Đặt phòng khách sạn</option>
+                  <option>Thuê nhà</option>
+                  <option>Phỏng vấn xin việc</option>
+                </select>
                 <span id="planLength"></span>
               </div>
+            </div>
+            <div class="fp-language">
+              <label>
+                <span class="fp-language-title">Hoạt hình tiếng Đức</span>
+                <select id="planGermanLevel" aria-describedby="planGermanTip">
+                  <option value="">Tắt · Phim thường</option>
+                  <option value="A1">A1 · Mới bắt đầu</option>
+                  <option value="A2">A2 · Sơ cấp</option>
+                  <option value="B1">B1 · Trung cấp</option>
+                  <option value="B2">B2 · Trên trung cấp</option>
+                  <option value="C1">C1 · Nâng cao</option>
+                </select>
+              </label>
+              <label id="planRendererField" hidden>Cách dựng
+                <select id="planRenderer">
+                  <option value="local">Hoạt hình 2D trên máy</option>
+                  <option value="muse">Hoạt hình AI qua Muse</option>
+                </select>
+              </label>
+              <p id="planGermanTip" aria-live="polite"></p>
             </div>
             <div class="fp-options">
               <label>Số cảnh
@@ -2320,7 +2352,7 @@
               </label>
             </div>
             <details id="planLocks">
-              <summary>Tuỳ chỉnh nội dung, hình ảnh và giọng đọc <span id="planFormat"></span></summary>
+              <summary><b id="planSettingsTitle">Tuỳ chỉnh nội dung, hình ảnh và giọng đọc</b> <span id="planFormat"></span></summary>
               <div class="fp-custom fp-pair">
                 <label>Người xem<input id="planAudience" maxlength="240" placeholder="Để trống để NovaCut tự xác định" /></label>
                 <label>Mục đích video<input id="planPurpose" maxlength="240" placeholder="Ví dụ, giúp người mới học tiếng Đức gọi món" /></label>
@@ -2330,7 +2362,7 @@
                 <label>Bối cảnh và ánh sáng<textarea id="planSetting" rows="2" maxlength="600" placeholder="Chợ Hội An, đèn lồng vàng, đường ướt"></textarea></label>
                 <label>Phong cách hình ảnh<textarea id="planStyle" rows="2" maxlength="600" placeholder="Điện ảnh, màu ấm, ánh sáng mềm"></textarea></label>
               </div>
-              <div class="fp-custom fp-pair">
+              <div class="fp-custom fp-pair" id="planVoiceFields">
                 <label>Giọng đọc khi tạo phim
                   <select id="planVoice" aria-describedby="planVoiceInfo"></select>
                 </label>
@@ -2399,9 +2431,20 @@
             <div class="fp-actions">
               <button type="button" id="planCopyAll">Sao chép tất cả</button>
               <button type="button" id="planTxt">Tải prompt .txt</button>
+              <button type="button" id="planDialogue" hidden>Tải hội thoại Đức – Việt .txt</button>
               <button type="button" id="planSrt" title="Theo thời lượng dự kiến của từng cảnh">Tải SRT dự kiến</button>
             </div>
             <button type="button" id="planMuse" class="fp-primary">Chuyển sang Muse Pool →</button>
+          </div>
+          <div id="planDraftFilm" class="fp-language" hidden>
+            <label>Cách dựng
+              <select id="planDraftRenderer">
+                <option value="local">Hoạt hình 2D trên máy</option>
+                <option value="muse">Hoạt hình AI qua Muse</option>
+              </select>
+            </label>
+            <p id="planDraftCost"></p>
+            <button type="button" id="planDraftAuto" class="fp-primary" aria-describedby="planDraftCost">Tạo phim từ kịch bản này</button>
           </div>
           <details id="planOverview">
             <summary>Ý tưởng và chi tiết giữ nguyên qua các cảnh</summary>
@@ -2428,7 +2471,8 @@
               <div class="fp-join"><strong id="planJoinLabel"></strong><p id="planStart"></p></div>
               <label>Hành động<textarea id="planAction" maxlength="500" rows="3" required></textarea></label>
               <label>Góc máy<input id="planCamera" maxlength="180" required /></label>
-              <label>Lời dẫn<textarea id="planNarration" maxlength="360" rows="2" required></textarea></label>
+              <label><span id="planNarrationTitle">Lời dẫn</span><textarea id="planNarration" maxlength="360" rows="2" required></textarea></label>
+              <label id="planTranslationField" hidden>Phụ đề tiếng Việt<textarea id="planTranslation" maxlength="160" rows="2" lang="vi"></textarea></label>
               <label>Khung hình cuối<textarea id="planEnd" maxlength="500" rows="2" required></textarea></label>
               <div id="planChanges" class="fp-row" hidden>
                 <p>Lưu để cập nhật prompt và đầu cảnh tiếp theo.</p>

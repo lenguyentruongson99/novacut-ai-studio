@@ -107,6 +107,95 @@ class FilmApiTests(unittest.IsolatedAsyncioTestCase):
         self.assertNotIn(SECRET, str(history))
         self.assertEqual((await self.client.get(f"{API}/{draft['id']}")).json(), draft)
 
+    async def test_local_animation_level_speaker_and_translations_survive_reload(self):
+        dialogues = set()
+        for level in ("A1", "A2", "B1", "B2", "C1"):
+            with self.subTest(level=level):
+                draft = await self.create(brief={"idea": "Gọi món ở quán cà phê", "german_level": level})
+                self.assertEqual(draft["brief"]["german_level"], level)
+                self.assertEqual(len(draft["shots"]), 6)
+                self.check_links(draft["shots"])
+                self.assertEqual(draft["hook"], draft["shots"][0]["narration"])
+                self.assertEqual([s["speaker"] for s in draft["shots"]], ["female", "male"] * 3)
+                for shot in draft["shots"]:
+                    self.assertTrue(shot["narration"] and shot["translation"])
+                    self.assertNotEqual(shot["narration"], shot["translation"])
+                    self.assertIn("hoạt hình", shot["prompt"])
+                dialogues.add(tuple(s["narration"] for s in draft["shots"]))
+                self.assertEqual((await self.client.get(f"{API}/{draft['id']}")).json(), draft)
+        self.assertEqual(len(dialogues), 5)
+        self.provider.assert_not_called()
+
+    def test_every_offline_dialogue_fits_the_shortest_scene_budget(self):
+        from app.ai_creator.german_lessons import LESSONS
+        from app.ai_creator.german_local import SCENES, topic_for
+
+        self.assertEqual(set(SCENES), set(LESSONS))
+        for topic, (name, *_) in SCENES.items():
+            self.assertEqual(topic_for(name), topic)
+            dialogues = set()
+            for level in ("A1", "A2", "B1", "B2", "C1"):
+                with self.subTest(topic=topic, level=level):
+                    brief = film_plan.FilmBrief(idea=name, duration=4, count=6, german_level=level)
+                    board = film_plan.plan_chunk(brief, 0, 6)
+                    self.assertEqual([s.speaker for s in board.shots], ["female", "male"] * 3)
+                    self.assertEqual([(s.narration, s.translation) for s in board.shots], LESSONS[topic][level])
+                    dialogues.add(tuple(s.narration for s in board.shots))
+                    self.check_links([s.model_dump() for s in board.shots])
+            self.assertEqual(len(dialogues), 5)
+        self.provider.assert_not_called()
+
+    async def test_local_lesson_outside_catalog_never_changes_topic_or_calls_ai(self):
+        for change in ({"idea": "Hai phi hành gia khám phá sao Hỏa"}, {"count": 7}):
+            brief = {"idea": "Gọi món ở quán cà phê", "german_level": "B2", **change}
+            response = await self.client.post(API, json={"brief": brief})
+            self.assertEqual(response.status_code, 422)
+            self.assertIn("Ollama", response.json()["detail"])
+        self.provider.assert_not_called()
+        self.assertEqual((await self.client.get(API)).json()["plans"], [])
+
+    async def test_german_edits_require_complete_pairs_and_preserve_roles(self):
+        brief = {"idea": "Gọi món ở quán cà phê", "count": 2, "duration": 4, "german_level": "A1"}
+        draft = await self.create(brief=brief)
+        path = f"{API}/{draft['id']}"
+        change = {
+            "revision": 1, "index": 1, "action": "Cô gái đưa thực đơn.", "camera": "Cận cảnh",
+            "end": "Thực đơn trên bàn.", "narration": "Darf ich Ihnen einen Tee bringen?",
+        }
+        for update in ({}, {"translation": " "}, {"translation": "Được.", "narration": "Ja. " * 8}):
+            res = await self.client.patch(path, json={**change, **update})
+            self.assertEqual(res.status_code, 422)
+        self.assertEqual((await self.client.get(path)).json(), draft)
+        change["translation"] = "Tôi mang trà cho anh nhé?"
+        updated = await self.client.patch(path, json=change)
+        self.assertEqual(updated.status_code, 200, updated.text)
+        saved = (await self.client.get(path)).json()
+        self.assertEqual(saved["revision"], 2)
+        self.assertEqual(saved["hook"], change["narration"])
+        self.assertEqual(saved["shots"][0]["translation"], change["translation"])
+        self.assertEqual(saved["shots"][1]["start"], change["end"])
+        self.assertEqual([s["speaker"] for s in saved["shots"]], ["female", "male"])
+        self.check_links(saved["shots"])
+        for level in ("A2", None):
+            response = await self.client.post(API, json={
+                "continue_from": draft["id"], "source_revision": 2, "brief": {**brief, "german_level": level},
+            })
+            self.assertEqual(response.status_code, 422)
+        self.provider.assert_not_called()
+
+    async def test_invalid_lesson_or_monolingual_ai_script_creates_no_draft(self):
+        brief = {"idea": "Gọi món ở quán cà phê", "german_level": "A1"}
+        for change in ({"count": 1}, {"duration": 3}, {"german_level": "C2"}):
+            res = await self.client.post(API, json={"provider": "openai", "brief": {**brief, **change}})
+            self.assertEqual(res.status_code, 422)
+        self.provider.assert_not_called()
+        # The default fake AI replies with a regular Vietnamese-only story.
+        res = await self.client.post(API, json={"provider": "openai", "brief": brief})
+        self.assertEqual(res.status_code, 502)
+        self.assertNotIn(SECRET, res.text)
+        self.provider.assert_called_once()
+        self.assertEqual((await self.client.get(API)).json()["plans"], [])
+
     async def test_notes_persist_across_ollama_portions_and_older_plans_still_load(
         self,
     ):

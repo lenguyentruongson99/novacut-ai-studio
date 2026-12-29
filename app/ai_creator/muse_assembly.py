@@ -12,7 +12,7 @@ from pathlib import Path
 
 from ..config import ensure_ffmpeg
 from ..storage_manager import SUBFOLDER_MAP, get_output_root
-from .muse_pool import API_PREFIX, MIN_FREE_BYTES, MuseQueue, QueueError
+from .muse_pool import API_PREFIX, LOCAL_SOURCE, MIN_FREE_BYTES, MuseQueue, QueueError
 
 log = logging.getLogger(__name__)
 
@@ -211,11 +211,16 @@ class MuseAssembly:
             track = self.db.execute("SELECT * FROM film_tracks WHERE batch_id=?", (bid,)).fetchone()
             narration = []
             hook = ""
+            dialogue = bool(track and track["voice"] == "de-dialogue")
+            local_audio = dialogue and self.queue.gateway_url(bid) == LOCAL_SOURCE
             if track and (track["voice"] != "none" or track["subtitles"]):
                 narration = json.loads(track["narrations"] or "[]")
-                hook = json.loads(track["overview"] or "{}").get("hook")
-                if len(narration) != len(paths):
+                if not isinstance(narration, list) or len(narration) != len(paths):
                     raise QueueError("Lời dẫn không khớp số cảnh. Hãy kiểm tra lại kịch bản.")
+                if not dialogue:
+                    if not all(isinstance(line, str) for line in narration):
+                        raise QueueError("Lời dẫn không phù hợp với chế độ lồng tiếng đã chọn.")
+                    hook = json.loads(track["overview"] or "{}").get("hook")
                 from .film_dub import dub_clip
 
             folder = get_output_root() / SUBFOLDER_MAP["edited"]
@@ -238,15 +243,22 @@ class MuseAssembly:
                             raise ValueError("Thời lượng không hợp lệ.")
                         size = size or _canvas(ratio, width, height)
                         clip = work / f"clip_{index:04}.mov"
-                        seconds = await _normalize(ffmpeg, source, clip, size, duration, audio)
-                        if narration and narration[index - 1].strip():
+                        if local_audio and not audio:
+                            raise QueueError(f"Cảnh {index} thiếu giọng tiếng Đức đã đồng bộ với hình.")
+                        seconds = await _normalize(ffmpeg, source, clip, size, duration, audio and (not dialogue or local_audio))
+                        if narration and (dialogue or narration[index - 1].strip()):
                             action = "Lồng tiếng" if track["voice"] != "none" else "Căn phụ đề"
+                            if local_audio:
+                                action = "Ghép phụ đề Đức – Việt cho"
+                            elif dialogue:
+                                action = "Lồng tiếng Đức và ghép phụ đề Đức – Việt cho"
                             self.message = f"{action} cảnh {index}/{len(paths)}…"
                             dubbed = work / f"mix_{index:04}.mov"
                             try:
                                 relative = await dub_clip(clip, dubbed, narration[index - 1], track["voice"],
                                                           bool(track["subtitles"]), seconds, work,
-                                                          opening=index == 1 and narration[0] == hook)
+                                                          opening=not dialogue and index == 1 and narration[0] == hook,
+                                                          use_source_voice=local_audio)
                             except QueueError as exc:
                                 raise QueueError(f"Cảnh {index} · {exc}") from None
                             # Use the actual 30 fps timeline, not the requested Muse duration.
@@ -279,10 +291,12 @@ class MuseAssembly:
                 w, h, elapsed, audio = await _probe(ffprobe, film)
                 if (w, h) != size or not audio or abs(elapsed - total_seconds) > 0.1:
                     raise QueueError("Thời lượng hoặc luồng phim chưa khớp. Hãy kiểm tra lại các cảnh.")
-                dest = folder / f"Muse_phim_{bid}_{uuid.uuid4().hex[:8]}.mp4"
+                prefix = "Deutsch" if dialogue else "Muse_phim"
+                dest = folder / f"{prefix}_{bid}_{uuid.uuid4().hex[:8]}.mp4"
                 if cues:
                     sidecar = work / "film.srt"
-                    sidecar.write_text("".join(cues), encoding="utf-8")
+                    # Keep cue separators identical in downloaded SRT files on all platforms.
+                    sidecar.write_text("".join(cues), encoding="utf-8", newline="\n")
                     sidecar.replace(dest.with_suffix(".srt"))
                 try:
                     film.replace(dest)

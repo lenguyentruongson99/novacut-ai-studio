@@ -28,6 +28,8 @@ AUTO = API_PREFIX + "/auto"
 BASE = "https://muse.example.test"
 KEY = "private-muse-key"
 AUTH = {"base_url": BASE, "api_key": KEY}
+LESSON = {"idea": "Gọi món ở quán cà phê", "german_level": "A1", "count": 2, "duration": 4}
+GERMAN_VOICES = ("de-DE-KatjaNeural", "de-DE-ConradNeural")
 
 
 class AutoFilmTests(unittest.IsolatedAsyncioTestCase):
@@ -255,6 +257,171 @@ class AutoFilmTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(res.status_code, 422)
             self.assertNotIn(KEY, res.text)
         self.assertEqual(self.calls, [])
+
+    async def test_german_local_default_renders_two_real_scenes_without_muse(self):
+        self.body = {"request_id": uuid.uuid4().hex, "plan": {"brief": LESSON}}
+        spoken = []
+
+        async def speech(text, voice, destination, ffmpeg):
+            spoken.append((text, voice))
+            hz = 500 if voice == GERMAN_VOICES[0] else 850
+            sf.write(destination, .4 * np.sin(2 * np.pi * hz * np.arange(28800) / 48000), 48000)
+
+        with patch.object(film_dub, "_speech", speech):
+            await self.start()
+            result = await self.finish("completed")
+        self.assertEqual((result["renderer"], result["voice"], result["subtitles"]), ("local", "de-dialogue", True))
+        self.assertFalse(result["can_change_tracks"])
+        self.assertFalse(self.calls)
+        queue = self.app.state.muse_queue
+        self.assertEqual(queue.gateway_url(result["batch_id"]), "local:animation")
+        draft = film_api.get_plan(result["plan_id"])
+        self.assertEqual(spoken, [(s.narration, voice) for s, voice in zip(draft.shots, GERMAN_VOICES)])
+        self.assertEqual(len(spoken), 2)
+        output = Path(result["assembly"]["saved_path"])
+        download = await self.client.get(result["assembly"]["url"] + "?download=true")
+        self.assertEqual(download.content, output.read_bytes())
+        width, height, duration, audio = await muse_assembly._probe(self.ffprobe, output)
+        self.assertTrue(audio)
+        self.assertAlmostEqual(width / height, 9 / 16, delta=.01)
+        srt = await self.client.get(result["assembly"]["srt_url"])
+        self.assertEqual(srt.status_code, 200)
+        cues = srt.text.strip().split("\n\n")
+        self.assertEqual(len(cues), 2)
+        pcm = await asyncio.to_thread(subprocess.check_output, [
+            ensure_ffmpeg()[0], "-v", "error", "-nostdin", "-i", str(output),
+            "-map", "0:a:0", "-ac", "1", "-ar", "8000", "-f", "f32le", "pipe:1",
+        ], timeout=15)
+        sound = np.frombuffer(pcm, dtype="<f4")
+        elapsed = 0
+        for shot, cue, hz in zip(draft.shots, cues, (500, 850)):
+            source = queue.media(result["batch_id"], shot.index)
+            _, _, length, has_audio = await muse_assembly._probe(self.ffprobe, source)
+            self.assertTrue(has_audio)
+            self.assertGreaterEqual(length, 1.95)
+            self.assertLessEqual(length, 4.05)
+            # Check for the requested speaker in the actual audio, not just the database.
+            samples = sound[round(elapsed * 8000):round((elapsed + length) * 8000)]
+            peak = np.argmax(np.abs(np.fft.rfft(samples))) * 8000 / len(samples)
+            self.assertAlmostEqual(peak, hz, delta=10)
+            self.assertEqual(cue.splitlines()[2:], [shot.narration, shot.translation])
+            self.assertTrue(cue.splitlines()[1].startswith(muse_assembly._timestamp(elapsed) + " --> "))
+            elapsed += round(length * 30) / 30
+        self.assertAlmostEqual(elapsed, duration, delta=.05)
+
+    async def test_german_muse_export_uses_saved_pair_and_recovers_without_resubmission(self):
+        path = "/api/creator/plans"
+        created = await self.client.post(path, json={"brief": LESSON})
+        self.assertEqual(created.status_code, 200, created.text)
+        source = created.json()
+        path += "/" + source["id"]
+        edit = {
+            "index": 1, "revision": 1, "action": "Cô gái mang trà đến.", "camera": "Cận cảnh", "end": "Tách trà",
+            "narration": "Hier ist Ihr Tee.", "translation": "Trà của anh đây.",
+        }
+        self.assertEqual((await self.client.patch(path, json=edit)).status_code, 200)
+        self.body.update(renderer="muse", plan={"brief": LESSON}, plan_id=source["id"], revision=1)
+        stale = await self.client.post(AUTO, json=self.body)
+        self.assertEqual(stale.status_code, 409)
+        self.assertEqual(self.calls, [])
+        self.body["revision"] = 2
+        spoken = []
+
+        async def speech(text, voice, destination, ffmpeg):
+            spoken.append((text, voice))
+            sf.write(destination, .2 * np.sin(np.arange(7200) / 16), 48000)
+
+        with patch.object(film_api, "plan_chunk", side_effect=AssertionError("must not re-plan")):
+            with patch.object(film_dub, "_speech", side_effect=RuntimeError(KEY)):
+                await self.start()
+                failed = await self.finish("failed")
+            self.assertEqual(failed["succeeded"], 2)
+            self.assertEqual(failed["renderer"], "muse")
+            self.assertTrue(failed["can_resume"])
+            self.assertFalse(failed["can_change_tracks"])
+            self.assertNotEqual(failed["plan_id"], source["id"])
+            draft = film_api.get_plan(failed["plan_id"])
+            self.assertEqual(draft.shots[0].narration, edit["narration"])
+            self.assertEqual(draft.shots[0].translation, edit["translation"])
+            self.assertEqual([t["prompt"] for t in self.tasks], [s.prompt for s in draft.shots])
+            calls = len(self.calls)
+            film_api.remove_plan(source["id"], 2)
+            film_api.remove_plan(draft.id, draft.revision)
+            await self.lifespan.aclose()
+            await self.lifespan.enter_async_context(self.app.router.lifespan_context(self.app))
+            for change in ({"voice": "none"}, {"voice": "vi-VN-HoaiMyNeural"}, {"subtitles": False}):
+                response = await self.client.post(self.url + "/resume", json=change)
+                self.assertEqual(response.status_code, 409)
+            with patch.object(film_dub, "_speech", speech):
+                self.assertTrue((await self.client.post(self.url + "/resume", json={})).is_success)
+                result = await self.finish("completed")
+        self.assertEqual(len(self.calls), calls)
+        self.assertEqual(len(self.tasks), 2)
+        self.assertEqual(result["batch_id"], failed["batch_id"])
+        self.assertEqual(spoken, [(s.narration, v) for s, v in zip(draft.shots, GERMAN_VOICES)])
+        srt = await self.client.get(result["assembly"]["srt_url"])
+        self.assertIn("00:00:00,000 --> 00:00:00,150", srt.text)
+        self.assertIn("00:00:00,200 --> 00:00:00,350", srt.text)
+        for shot in draft.shots:
+            self.assertIn(f"{shot.narration}\n{shot.translation}", srt.text)
+        _, _, duration, audio = await muse_assembly._probe(self.ffprobe, Path(result["assembly"]["saved_path"]))
+        self.assertTrue(audio)
+        self.assertAlmostEqual(duration, .4, delta=.04)
+
+    async def test_local_retry_renders_only_missing_turn_and_never_reaches_muse(self):
+        from app.ai_creator.muse_pool import QueueError
+
+        clip = self.root / "synced.mp4"
+        await asyncio.to_thread(subprocess.run, [
+            ensure_ffmpeg()[0], "-v", "error", "-nostdin",
+            "-f", "lavfi", "-i", "color=black:s=160x90:r=30:d=0.5",
+            "-f", "lavfi", "-i", "sine=frequency=700:sample_rate=48000:duration=0.5",
+            "-c:v", "libx264", "-c:a", "aac", str(clip),
+        ], check=True, timeout=15)
+        attempts = []
+
+        async def render(payload, target, ratio, duration):
+            attempts.append(payload)
+            if len(attempts) == 2:
+                raise QueueError("Tạm mất kết nối giọng Đức.")
+            target.write_bytes(clip.read_bytes())
+
+        self.body.update(renderer="local", plan={"brief": {**LESSON, "ratio": "16:9"}})
+        with patch("app.ai_creator.german_animation.render_scene", render), patch.object(
+            film_dub, "_speech", side_effect=AssertionError("do not dub a pre-synced animation twice")
+        ):
+            await self.start()
+            paused = await self.finish("paused")
+            self.assertEqual(paused["succeeded"], 1)
+            self.assertTrue(paused["can_resume"])
+            self.assertEqual((await self.client.get(API_PREFIX + "/batches")).json(), [])
+            await self.lifespan.aclose()
+            await self.lifespan.enter_async_context(self.app.router.lifespan_context(self.app))
+            resumed = await self.client.post(self.url + "/resume", json={})
+            self.assertEqual(resumed.status_code, 200)
+            result = await self.finish("completed")
+        self.assertEqual(result["batch_id"], paused["batch_id"])
+        self.assertEqual([p["index"] for p in attempts], [1, 2, 2])
+        self.assertEqual(attempts[1], attempts[2])
+        self.assertEqual(attempts[0]["topic"], "cafe")
+        self.assertEqual(attempts[1]["level"], "A1")
+        self.assertEqual(self.calls, [])
+
+    async def test_invalid_german_modes_and_incomplete_script_prevent_paid_video(self):
+        for change in ({"renderer": "local"}, {"voice": "de-dialogue"}, {"renderer": "other"},
+                       {"plan": {"brief": LESSON}, "plan_id": uuid.uuid4().hex},
+                       {"plan": {"brief": LESSON}, "revision": 1}):
+            response = await self.client.post(AUTO, json={**self.body, **change})
+            self.assertEqual(response.status_code, 422, response.text)
+            self.assertNotIn(KEY, response.text)
+        self.assertEqual(self.calls, [])
+        self.body.update(renderer="muse", plan={"brief": LESSON, "provider": "openai"})
+        with patch("app.ai_creator.film_plan.ai_hub.call_llm_text", return_value='{"shots": []}'):
+            await self.start()
+            result = await self.finish("failed")
+        self.assertEqual(result["planned"], 0)
+        self.assertFalse(result["batch_id"])
+        self.assertEqual(self.tasks, [])
 
     async def test_piper_checked_before_sending_muse_and_voice_list_refreshes(self):
         from app.ai_creator.muse_pool import QueueError
