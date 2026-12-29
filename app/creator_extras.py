@@ -227,7 +227,9 @@ def generate_custom_thumbnail(req: CustomThumbnailRequest) -> dict[str, object]:
     }
     tw, th = dims.get(req.aspect_ratio, (1920, 1080))
     wdir = _job_folder("thumb_")
-    raw_frame = wdir / "frame.jpg"
+    # Decode to RGB first. FFmpeg 8 can reject limited-range YUV in its MJPEG
+    # encoder, and Pillow already encodes the finished thumbnail as JPEG.
+    raw_frame = wdir / "frame.png"
     out_jpg = wdir / "thumbnail_viral.jpg"
 
     try:
@@ -239,11 +241,17 @@ def generate_custom_thumbnail(req: CustomThumbnailRequest) -> dict[str, object]:
             dur = float(info.get("duration") or 5.0)
             seek = min(max(0.0, float(req.timestamp_sec)), max(0.0, dur - 0.1))
             # Sparse videos can end before the seek timestamp despite a longer audio track.
-            for timestamp in (seek, 0):
-                run_cmd([
-                    ffmpeg, "-y", "-ss", f"{timestamp:.2f}", "-i", str(src),
-                    "-frames:v", "1", "-q:v", "2", str(raw_frame),
-                ])
+            for timestamp in (seek, 0) if seek else (0,):
+                try:
+                    run_cmd([
+                        ffmpeg, "-nostdin", "-y", "-ss", f"{timestamp:.2f}", "-i", str(src),
+                        "-frames:v", "1", "-pix_fmt", "rgb24", "-update", "1", str(raw_frame),
+                    ])
+                except RuntimeError:
+                    if not timestamp:
+                        raise
+                    raw_frame.unlink(missing_ok=True)
+                    continue
                 if raw_frame.is_file() and raw_frame.stat().st_size:
                     break
             else:
