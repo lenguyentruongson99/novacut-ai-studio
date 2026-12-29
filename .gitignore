@@ -9,6 +9,13 @@ __pycache__/
 # (Note: core <30MB ONNX pose/cutout models & Vision Swift OCR source ARE tracked!)
 workspace/*
 !workspace/u2net_models/
+workspace/u2net_models/*
+!workspace/u2net_models/movenet_thunder.onnx
+!workspace/u2net_models/models/
+workspace/u2net_models/models/*
+!workspace/u2net_models/models/u2netp/
+workspace/u2net_models/models/u2netp/*
+!workspace/u2net_models/models/u2netp/u2netp.onnx
 !workspace/bin/
 workspace/bin/*
 !workspace/bin/vision_sub_ocr_v5.swift
@@ -25,3 +32,12 @@ Output_Files/
 .DS_Store
 .idea/
 .vscode/
+
+# Local credentials, partial exports and installer downloads
+.env.*
+!.env.example
+*.part
+*.log
+node_modules/
+
+/NovaCut-AI-Studio-*.zip
