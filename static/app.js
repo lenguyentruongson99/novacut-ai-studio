@@ -6,10 +6,10 @@
     vaultFilter: "",
     selectedFile: null,
     activeJob: null,
-    pollTimer: null,
+    translationPoll: null,
     dlPollTimer: null,
     livePollTimer: null,
-    ttsPollTimer: null,
+    ttsPoll: null,
     narPollTimer: null,
     edPollTimer: null,
     activeEditId: null,
@@ -19,9 +19,9 @@
     trInputTab: "url",
 
     // Global Unlimited Navigation Back / Forward Stack
-    currentWs: "downloader",
+    currentWs: "creator",
     currentTtsSubTab: "video",
-    currentCreatorTab: "c-dance",
+    currentCreatorTab: "c-plan",
     liveSourceMode: "live_url_relay",
     liveUploadedLogoPath: "",
     savedLiveNicks: [],
@@ -97,6 +97,39 @@
     return fallback;
   }
 
+  async function checkedRequest(url, options) {
+    const response = await fetch(url, options);
+    const data = await response.json().catch(() => null);
+    if (!response.ok || !data) throw new Error(parseApiError(data, `Không xử lý được yêu cầu (HTTP ${response.status}).`));
+    return data;
+  }
+
+  async function removeHistoryItem(url, button, refresh, onDeleted) {
+    if (button.disabled) return;
+    button.disabled = true;
+    try {
+      await checkedRequest(url, { method: "DELETE" });
+      onDeleted?.();
+      await refresh();
+    } catch (err) {
+      showAppToast(err.message, true);
+    } finally {
+      button.disabled = false;
+    }
+  }
+
+  async function clearHistory(url, reload, onDeleted) {
+    try {
+      const data = await checkedRequest(url, { method: "POST" });
+      if (data.deleted_count) onDeleted?.();
+      await Promise.all([reload(), refreshVaultData()]);
+      const kept = data.skipped_count ? ` Giữ lại ${data.skipped_count} mục đang xử lý.` : "";
+      showAppToast(`Đã xóa ${data.deleted_count} mục.${kept}`);
+    } catch (err) {
+      showAppToast(err.message, true);
+    }
+  }
+
   // Custom Toast & Modal (100% immune to embedded WebView blocking window.confirm / window.prompt)
   let _toastTimer = null;
   function showAppToast(msg, isError = false) {
@@ -137,6 +170,7 @@
     if (!containerEl) return;
     containerEl.querySelectorAll("video, audio").forEach((m) => {
       try {
+        _lazyVidObserver?.unobserve(m);
         m.pause();
         m.removeAttribute("src");
         m.load();
@@ -207,12 +241,29 @@
     });
   }
 
+  async function pickLocalVideo() {
+    try {
+      return await checkedRequest("/api/storage/pick-local-file", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ kind: "video" }),
+      });
+    } catch (err) {
+      showAppToast(`${err.message} Bạn có thể chọn video qua trình duyệt.`, true);
+      return { picked: false };
+    }
+  }
+
   async function revealPathInFinder(pathStr = null) {
-    await fetch("/api/storage/reveal", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ path: pathStr }),
-    });
+    try {
+      await checkedRequest("/api/storage/reveal", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ path: pathStr }),
+      });
+    } catch (err) {
+      showAppToast(err.message, true);
+    }
   }
 
   async function saveToMacDownloads(pathStr, btnEl = null) {
@@ -244,9 +295,18 @@
       opt.value = val;
       opt.textContent = label;
       if (streamUrl) opt.dataset.stream = streamUrl;
-      sel.insertBefore(opt, sel.options[1] || null);
+      // The second option may be nested in <optgroup>, not a direct child of <select>.
+      opt.dataset.picked = "1";
+      sel.appendChild(opt);
     }
     sel.value = val;
+    // Uploaded files take precedence on the server. Remove stale inputs when a new
+    // file is handed across rooms or selected by Finder.
+    if (sel === edVaultVideoSelect) edVideoFileInput.value = "";
+    if (sel === edVaultAudioSelect) {
+      document.getElementById("edBgmFileInput").value = "";
+      document.getElementById("edBgmUrlInput").value = "";
+    }
   }
 
   // ===========================================================================
@@ -270,9 +330,7 @@
 
   function updateGlobalNavButtons() {
     globalBackBtn.disabled = state.navBackStack.length === 0;
-    globalBackBtn.textContent = state.navBackStack.length
-      ? `⬅️ Quay lại (${state.navBackStack.length})`
-      : "⬅️ Quay lại";
+    globalBackBtn.title = state.navBackStack.length ? `Quay lại (${state.navBackStack.length})` : "Quay lại";
     globalFwdBtn.disabled = state.navFwdStack.length === 0;
   }
 
@@ -314,16 +372,38 @@
     applyNavSnapshot(nxt);
   });
 
+  // Each workspace keeps its own sections and their form values when collapsed.
+  document.querySelectorAll("[data-toggle-panels]").forEach(button => {
+    const panels = Array.from(button.closest(".ws-pane").querySelectorAll(".tool-panel"));
+    const anyOpen = () => panels.some(panel => panel.open);
+    const update = () => {
+      button.textContent = anyOpen() ? "Thu gọn tất cả" : "Mở tất cả";
+    };
+    button.addEventListener("click", () => {
+      const open = !anyOpen();
+      panels.forEach(panel => { panel.open = open; });
+      update();
+    });
+    panels.forEach(panel => panel.addEventListener("toggle", update));
+    update();
+  });
+
   function switchWorkspace(ws, recordHistory = true) {
     if (recordHistory && ws !== state.currentWs) pushNavHistory();
     state.currentWs = ws;
     document.querySelectorAll(".super-nav .ws-btn").forEach((b) => {
       b.classList.toggle("active", b.dataset.ws === ws);
+      b.setAttribute("aria-pressed", String(b.dataset.ws === ws));
     });
+    const tools = document.getElementById("studioTools");
+    const selected = tools.querySelector(".ws-btn.active span");
+    document.getElementById("studioToolsLabel").textContent = selected?.textContent || "Công cụ";
+    tools.classList.toggle("is-current", Boolean(selected));
+    closeStudioMenus();
     document.querySelectorAll(".ws-pane").forEach((p) => {
       p.classList.toggle("active", p.id === `ws-${ws}`);
     });
-    if (ws === "vault" || ws === "editor" || ws === "splicer" || ws === "livepub" || ws === "translator" || ws === "tts") {
+    if (["vault", "editor", "splicer", "livepub", "translator", "tts", "dramahub"].includes(ws)) {
       refreshVaultData();
     }
     if (ws === "editor") {
@@ -335,6 +415,7 @@
     if (ws === "creator") {
       loadAiCreatorHistory();
     }
+    if (recordHistory) window.scrollTo?.({ top: 0, behavior: "instant" });
     if (ws === "livepub") {
       loadSavedLiveNicks();
       loadLiveSessions();
@@ -343,6 +424,22 @@
     }
   }
 
+  function closeStudioMenus(except) {
+    document.querySelectorAll(".studio-menu[open]").forEach(menu => {
+      if (menu !== except) menu.open = false;
+    });
+  }
+  document.addEventListener("click", ev => {
+    closeStudioMenus(ev.target.closest?.("summary")?.closest(".studio-menu"));
+  });
+  document.addEventListener("focusin", ev => closeStudioMenus(ev.target.closest?.(".studio-menu")));
+  document.getElementById("studioHome").addEventListener("click", () => {
+    if (state.currentWs !== "creator" || state.currentCreatorTab !== "c-plan") pushNavHistory();
+    switchWorkspace("creator", false);
+    switchCreatorTab("c-plan", false);
+    window.scrollTo?.({ top: 0, behavior: "instant" });
+  });
+
   document.querySelectorAll(".super-nav .ws-btn").forEach((btn) => {
     btn.addEventListener("click", () => switchWorkspace(btn.dataset.ws, true));
   });
@@ -350,8 +447,7 @@
   chooseFolderBtn.addEventListener("click", async () => {
     chooseFolderBtn.disabled = true;
     try {
-      const r = await fetch("/api/storage/choose-folder", { method: "POST" });
-      const d = await r.json();
+      const d = await checkedRequest("/api/storage/choose-folder", { method: "POST" });
       if (d.output_root) {
         state.outputRoot = d.output_root;
         outputFolderLabel.textContent = `📂 ${d.output_root}`;
@@ -359,21 +455,22 @@
       }
     } catch (_) {
       const manual = await openCustomPromptModal(
-        "📁 Đổi thư mục lưu tệp trên máy Mac",
+        "📁 Đổi thư mục lưu tệp trên máy",
         state.outputRoot,
-        "Nhập đường dẫn thư mục lưu tệp (VD: /Users/Truongson/Movies/NovaCut):"
+        "Nhập đường dẫn đầy đủ đến thư mục lưu tệp"
       );
       if (manual && manual.trim()) {
-        const r2 = await fetch("/api/storage/set-folder", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ path: manual.trim() }),
-        });
-        const d2 = await r2.json();
-        if (r2.ok) {
+        try {
+          const d2 = await checkedRequest("/api/storage/set-folder", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ path: manual.trim() }),
+          });
           state.outputRoot = d2.output_root;
           outputFolderLabel.textContent = `📂 ${d2.output_root}`;
           refreshVaultData();
+        } catch (err) {
+          showAppToast(err.message, true);
         }
       }
     } finally {
@@ -406,10 +503,16 @@
     });
   }
 
-  // Phím tắt chuyển nhanh 9 Phòng (Option/Alt + 1..9 trên Mac) & Escape đóng hộp thoại
+  // Phím tắt chuyển nhanh 9 Phòng (Option/Alt + 1..9) & Escape đóng hộp thoại
   const _WS_SHORTCUT_ORDER = ["downloader", "translator", "tts", "splicer", "editor", "creator", "livepub", "vault", "dramahub"];
   window.addEventListener("keydown", (ev) => {
     if (ev.key === "Escape") {
+      const menu = document.querySelector(".studio-menu[open]");
+      if (menu) {
+        closeStudioMenus();
+        menu.querySelector("summary").focus();
+        return;
+      }
       ["aiHubModal", "capcutHubModal"].forEach((mid) => {
         const m = document.getElementById(mid);
         if (m && !m.classList.contains("hidden")) m.classList.add("hidden");
@@ -446,26 +549,28 @@
   const liveVideosSelect = document.getElementById("liveVideosSelect");
   const pubVideoSelect = document.getElementById("pubVideoSelect");
 
+  let vaultRequest = 0;
   async function refreshVaultData() {
+    const request = ++vaultRequest;
     try {
       const q = state.vaultFilter ? `?category=${state.vaultFilter}` : "";
-      const r = await fetch(`/api/storage/info${q}`);
-      if (!r.ok) return;
-      const d = await r.json();
+      const d = await checkedRequest(`/api/storage/info${q}`);
+      if (request !== vaultRequest) return;
+      const allResp = q ? await checkedRequest("/api/storage/info") : d;
+      if (request !== vaultRequest) return;
       state.outputRoot = d.output_root;
       outputFolderLabel.textContent = `📂 ${d.output_root}`;
       state.vaultFiles = d.files || [];
-
-      const allResp = state.vaultFilter ? await (await fetch("/api/storage/info")).json() : d;
       const fullList = allResp.files || [];
       const allVideos = fullList.filter((f) => f.media_type === "video");
       const allAudios = fullList.filter((f) => f.media_type === "audio");
 
+      const finVideos = allVideos.filter((v) => v.category === "finished");
+      const otherVideos = allVideos.filter((v) => v.category !== "finished");
       const fillVideoSelect = (sel, placeholder) => {
         const prev = sel.value;
+        const picked = sel.selectedOptions[0];
         sel.innerHTML = placeholder ? `<option value="">${placeholder}</option>` : "";
-        const finVideos = allVideos.filter((v) => v.category === "finished");
-        const otherVideos = allVideos.filter((v) => v.category !== "finished");
         if (finVideos.length) {
           const ogFin = document.createElement("optgroup");
           ogFin.label = "⭐ VIDEO ĐÃ LÀM (Mở Chỉnh Sửa Tiếp)";
@@ -493,6 +598,10 @@
           });
           sel.appendChild(ogOth);
         }
+        if (prev && picked?.dataset.picked && !allVideos.some(v => v.abs_path === prev)) {
+          sel.appendChild(picked);
+          sel.value = prev;
+        }
       };
 
       fillVideoSelect(trVaultVideoSelect, "-- Chọn Video từ Kho Tệp Đã Lưu --");
@@ -503,7 +612,7 @@
       if (ssVid2Select) fillVideoSelect(ssVid2Select, "-- Chọn Video 2 (Phụ / Cam PiP) --");
       fillVideoSelect(pubVideoSelect, "-- Chọn Video cần Đăng Tự Động --");
       const dhAutoVaultSelect = document.getElementById("dhAutoVaultSelect");
-      if (dhAutoVaultSelect) fillVideoSelect(dhAutoVaultSelect, "-- Hoặc chọn Video có sẵn từ Kho Tệp Máy Mac --");
+      if (dhAutoVaultSelect) fillVideoSelect(dhAutoVaultSelect, "-- Hoặc chọn Video có sẵn từ Kho tệp --");
       const dhPosterVaultVideoSelect = document.getElementById("dhPosterVaultVideoSelect");
       if (dhPosterVaultVideoSelect) fillVideoSelect(dhPosterVaultVideoSelect, "-- Nền Studio mặc định hoặc lấy từ ảnh tải lên --");
 
@@ -516,6 +625,7 @@
         .catch(() => {});
 
       const prevAud = edVaultAudioSelect.value;
+      const pickedAudio = edVaultAudioSelect.selectedOptions[0];
       edVaultAudioSelect.innerHTML = `<option value="">-- Chọn Nhạc / Giọng TTS trong Kho --</option>`;
       const prevSpAud = spBgmVaultSelect ? spBgmVaultSelect.value : "";
       if (spBgmVaultSelect) spBgmVaultSelect.innerHTML = `<option value="">-- Hoặc chọn Nhạc / TTS trong Kho --</option>`;
@@ -527,11 +637,15 @@
         edVaultAudioSelect.appendChild(opt);
         if (spBgmVaultSelect) {
           const opt2 = opt.cloneNode(true);
-          if (a.abs_path === prevSpAud) opt2.selected = true;
+          opt2.selected = a.abs_path === prevSpAud;
           spBgmVaultSelect.appendChild(opt2);
         }
       });
 
+      if (prevAud && pickedAudio?.dataset.picked && !allAudios.some(a => a.abs_path === prevAud)) {
+        edVaultAudioSelect.appendChild(pickedAudio);
+        edVaultAudioSelect.value = prevAud;
+      }
       const prevMulti = new Set(Array.from(liveVideosSelect.selectedOptions).map((o) => o.value));
       liveVideosSelect.innerHTML = "";
       const dhBatchMulti = document.getElementById("dhBatchVaultMultiSelect");
@@ -553,7 +667,9 @@
       });
 
       renderVaultGrid();
-    } catch (_) {}
+    } catch (err) {
+      if (request === vaultRequest) showAppToast(`Không tải được Kho Tệp. ${err.message}`, true);
+    }
   }
 
   function sendVideoToTranslator(absPath, titleLabel) {
@@ -574,7 +690,7 @@
   function sendVideoToEditor(absPath, streamUrl, label = "") {
     switchWorkspace("editor", true);
     setTimeout(() => {
-      if (absPath) ensureOptionInSelect(edVaultVideoSelect, absPath, label || absPath.split("/").pop(), streamUrl);
+      if (absPath) ensureOptionInSelect(edVaultVideoSelect, absPath, label || absPath.split(/[\\/]/).pop(), streamUrl);
       loadEditorPreviewFromStream(streamUrl, absPath, label);
     }, 120);
   }
@@ -584,7 +700,7 @@
     switchTtsSubTab("video", false);
     setTimeout(() => {
       if (absPath) {
-        ensureOptionInSelect(narVaultVideoSelect, absPath, label || absPath.split("/").pop());
+        ensureOptionInSelect(narVaultVideoSelect, absPath, label || absPath.split(/[\\/]/).pop());
         document.getElementById("narVideoFileInput").value = "";
         document.getElementById("narVideoUrlInput").value = "";
       }
@@ -594,17 +710,32 @@
     }, 120);
   }
 
+  const vaultPageSize = 24;
+  let vaultPage = 0;
+  let vaultPageFilter = "";
   function renderVaultGrid() {
     const qTxt = (document.getElementById("vaultSearchInput")?.value || "").trim().toLowerCase();
     const filtered = qTxt
       ? state.vaultFiles.filter((f) => f.name.toLowerCase().includes(qTxt) || f.subfolder.toLowerCase().includes(qTxt))
       : state.vaultFiles;
+    const filter = JSON.stringify([state.vaultFilter, qTxt]);
+    if (filter !== vaultPageFilter) vaultPage = 0;
+    vaultPageFilter = filter;
+    const pages = Math.max(1, Math.ceil(filtered.length / vaultPageSize));
+    vaultPage = Math.min(Math.max(0, vaultPage), pages - 1);
+    const start = vaultPage * vaultPageSize;
+    const end = Math.min(filtered.length, start + vaultPageSize);
+    document.getElementById("vaultPagination").hidden = pages <= 1;
+    document.getElementById("vaultPageLabel").textContent = `${start + 1}–${end} / ${filtered.length} tệp · Trang ${vaultPage + 1}/${pages}`;
+    document.getElementById("vaultPrevBtn").disabled = vaultPage === 0;
+    document.getElementById("vaultNextBtn").disabled = vaultPage === pages - 1;
+    releaseMediaInCard(vaultGrid);
     if (!filtered.length) {
       vaultGrid.innerHTML = `<p class="empty-text">${qTxt ? "Không tìm thấy tệp nào khớp từ khoá tìm kiếm." : "Chưa có tệp nào trong ngăn này."}</p>`;
       return;
     }
     vaultGrid.innerHTML = "";
-    filtered.forEach((f) => {
+    filtered.slice(start, end).forEach((f) => {
       const card = document.createElement("div");
       card.className = "dl-card";
       let mediaHtml = "";
@@ -622,7 +753,7 @@
       const jobIdMeta = f.meta?.job_id || "";
       card.innerHTML = `
         <div class="dl-card-top">
-          <span class="dl-plat-tag" ${isFinishedItem ? 'style="background:rgba(245,158,11,0.22);color:#fef08a;border:1px solid rgba(250,204,21,0.45);"' : ""}>${originBadgeTxt}${hasSrtBadge}</span>
+          <span class="dl-plat-tag" ${isFinishedItem ? 'style="background:rgba(245,158,11,0.22);color:#fef08a;border:1px solid rgba(250,204,21,0.45);"' : ""}>${escapeHtml(originBadgeTxt)}${hasSrtBadge}</span>
           <span class="dl-res-tag">${f.size_mb} MB</span>
         </div>
         <div class="dl-title"></div>
@@ -642,7 +773,7 @@
               ? `<button type="button" class="btn-send-tr v-use-bgm">🎬 Ghép Nhạc Này Vào Video</button>`
               : `<a class="btn-ghost-sm" href="${f.download_url}" download>⬇️ Tải</a>`
           }
-          <button type="button" class="btn-ghost-sm v-reveal">📂 Finder</button>
+          <button type="button" class="btn-ghost-sm v-reveal">📂 Thư mục</button>
           <button type="button" class="btn-save-dl v-mac-dl">💾 Lưu Downloads</button>
           <button type="button" class="btn-ghost-sm v-tg-send" style="color:#7dd3fc;border-color:rgba(56,189,248,0.4);" title="Gửi tệp này thẳng lên Kênh / Nhóm / Chat Telegram">✈️ Telegram</button>
           <button type="button" class="btn-ghost-sm v-rename" title="Đổi tên tệp">✏️ Đổi tên</button>
@@ -675,7 +806,6 @@
         const btn = ev.currentTarget;
         btn.disabled = true;
         btn.textContent = "⏳ Đang xoá...";
-        releaseMediaInCard(card);
         try {
           const r = await fetch("/api/storage/delete", {
             method: "POST",
@@ -684,6 +814,7 @@
           });
           const d = await r.json();
           if (!r.ok) throw new Error(parseApiError(d));
+          releaseMediaInCard(card);
           card.remove();
           showAppToast(`✓ Đã xoá: ${f.name}`);
           await refreshVaultData();
@@ -702,6 +833,7 @@
               const rj = await fetch(`/api/jobs/${encodeURIComponent(jobIdMeta)}`);
               if (!rj.ok) throw new Error("Dự án gốc đã bị xoá khỏi lịch sử — hãy dùng nút '✏️ Chỉnh Sửa Tiếp (Edit Pro)'!");
               const jobObj = await rj.json();
+              stopJobPoll("translationPoll");
               state.activeJob = jobObj;
               switchWorkspace("translator", true);
               setTimeout(() => {
@@ -753,15 +885,23 @@
         card.querySelector(".v-use-bgm").addEventListener("click", () => {
           switchWorkspace("editor", true);
           setTimeout(() => {
+            document.getElementById("edAudioPanel").open = true;
             document.getElementById("edAudioModeSelect").value = "replace_music";
             updateEditorAudioModeUI();
             ensureOptionInSelect(edVaultAudioSelect, f.abs_path, f.name);
           }, 120);
         });
       }
-        vaultGrid.appendChild(card);
+      vaultGrid.appendChild(card);
     });
     observeLazyVideos(vaultGrid);
+  }
+  for (const [id, delta] of [["vaultPrevBtn", -1], ["vaultNextBtn", 1]]) {
+    document.getElementById(id).addEventListener("click", () => {
+      vaultPage += delta;
+      renderVaultGrid();
+      vaultGrid.scrollTop = 0;
+    });
   }
 
   document.querySelectorAll("#vaultFilterChips .lang-chip").forEach((ch) => {
@@ -774,18 +914,21 @@
   });
 
   document.getElementById("openFinishedVaultBtn").addEventListener("click", () => {
-    switchWorkspace("vault", true);
     state.vaultFilter = "finished";
+    switchWorkspace("vault", true);
     document.querySelectorAll("#vaultFilterChips .lang-chip").forEach((c) => {
       c.classList.toggle("active", c.dataset.vcat === "finished");
     });
-    refreshVaultData();
     showAppToast("⭐ Đang mở ngăn lưu riêng Video Đã Làm (dễ chọn chỉnh sửa tiếp)!");
   });
 
   document.getElementById("vaultOpenFinishedFinderBtn").addEventListener("click", async () => {
-    const r = await fetch("/api/storage/reveal-finished", { method: "POST" });
-    if (r.ok) showAppToast("📂 Đã mở thư mục 00_Video_Da_Lam_De_Chinh_Sua trên Finder!");
+    try {
+      await checkedRequest("/api/storage/reveal-finished", { method: "POST" });
+      showAppToast("📂 Đã mở thư mục video đã làm.");
+    } catch (err) {
+      showAppToast(err.message, true);
+    }
   });
 
   document.getElementById("vaultSyncFinishedBtn").addEventListener("click", async (ev) => {
@@ -815,10 +958,19 @@
     if (!vaultFilesInput.files?.length) return;
     const fd = new FormData();
     Array.from(vaultFilesInput.files).forEach((f) => fd.append("files", f));
+    const orig = vaultUploadTriggerBtn.textContent;
+    vaultUploadTriggerBtn.disabled = true;
     vaultUploadTriggerBtn.textContent = "⏳ Đang lưu tệp vào kho...";
-    await fetch("/api/storage/upload", { method: "POST", body: fd });
-    vaultUploadTriggerBtn.textContent = "➕ Tải Video / Ảnh / Logo / Nhạc Vào Kho";
-    refreshVaultData();
+    try {
+      await checkedRequest("/api/storage/upload", { method: "POST", body: fd });
+      await refreshVaultData();
+    } catch (err) {
+      showAppToast(err.message, true);
+    } finally {
+      vaultFilesInput.value = "";
+      vaultUploadTriggerBtn.textContent = orig;
+      vaultUploadTriggerBtn.disabled = false;
+    }
   });
   document.getElementById("refreshVaultBtn").addEventListener("click", refreshVaultData);
 
@@ -873,6 +1025,7 @@
   document.getElementById("startDownloadBtn").addEventListener("click", async (e) => {
     const urls = dlUrlsInput.value.split(/\r?\n/).map((s) => s.trim()).filter(Boolean);
     if (!urls.length) return showAppToast("Hãy dán ít nhất 1 đường dẫn!", true);
+    if (urls.length > 20) return showAppToast("Mỗi lần tải tối đa 20 đường dẫn. Hãy chia danh sách thành các nhóm nhỏ hơn.", true);
     e.target.disabled = true;
     try {
       const r = await fetch("/api/downloader/start", {
@@ -890,16 +1043,6 @@
       dlUrlsInput.value = "";
       document.getElementById("probePreviewCard").classList.add("hidden");
       await loadDownloadsList();
-      if (!state.dlPollTimer) {
-        state.dlPollTimer = setInterval(async () => {
-          const active = await loadDownloadsList();
-          if (!active) {
-            clearInterval(state.dlPollTimer);
-            state.dlPollTimer = null;
-            refreshVaultData();
-          }
-        }, 1200);
-      }
     } catch (err) {
       showAppToast(err.message || "Đã xảy ra lỗi xử lý.", true);
     } finally {
@@ -908,9 +1051,8 @@
   });
 
   async function loadDownloadsList() {
-    const r = await fetch("/api/downloader/list");
-    if (!r.ok) return false;
-    const items = await r.json();
+    const items = await checkedRequest("/api/downloader/list");
+    releaseMediaInCard(dlItemsList);
     if (!items.length) {
       dlItemsList.innerHTML = `<p class="empty-text">Chưa có mục tải nào.</p>`;
       return false;
@@ -946,7 +1088,7 @@
               <div class="dl-btn-row">
                 <button type="button" class="btn-save-dl dl-mac-save">💾 Lưu Về Downloads</button>
                 <a class="btn-ghost-sm" href="${it.download_url}" download>⬇️ Tải Trình Duyệt</a>
-                <button type="button" class="btn-ghost-sm dl-finder">📂 Finder</button>
+                <button type="button" class="btn-ghost-sm dl-finder">📂 Thư mục</button>
                 ${
                   !it.is_audio_only
                     ? `<button type="button" class="btn-send-tr dl-to-splice">🎞️ Cắt Ghép</button>
@@ -965,13 +1107,13 @@
         const btn = ev.currentTarget;
         btn.disabled = true;
         btn.textContent = "⏳ Đang xoá...";
-        releaseMediaInCard(card);
         try {
           const rDel = await fetch(`/api/downloader/${encodeURIComponent(it.dl_id)}`, { method: "DELETE" });
-          if (!rDel.ok && rDel.status !== 404) {
+          if (!rDel.ok) {
             const errJson = await rDel.json().catch(() => ({}));
             throw new Error(parseApiError(errJson, "Không xoá được video."));
           }
+          releaseMediaInCard(card);
           card.remove();
           if (!dlItemsList.children.length) {
             dlItemsList.innerHTML = `<p class="empty-text">Chưa có mục tải nào.</p>`;
@@ -991,35 +1133,26 @@
           retryBtn.addEventListener("click", async () => {
             retryBtn.disabled = true;
             retryBtn.textContent = "⏳ Đang nối tải...";
-            await fetch(`/api/downloader/${encodeURIComponent(it.dl_id)}`, { method: "DELETE" }).catch(() => {});
-            const rStart = await fetch("/api/downloader/start", {
-              method: "POST",
-              headers: { "Content-Type": "application/json" },
-              body: JSON.stringify({
-                urls: [it.url],
-                quality: dlQualitySelect.value || "best_4k",
-                cookies_browser: dlCookieSelect.value || "none",
-                clip_start: dlClipStartInput.value.trim(),
-                clip_end: dlClipEndInput.value.trim(),
-              }),
-            });
-            if (rStart.ok) {
-              await loadDownloadsList();
-              if (!state.dlPollTimer) {
-                state.dlPollTimer = setInterval(async () => {
-                  const active = await loadDownloadsList();
-                  if (!active) {
-                    clearInterval(state.dlPollTimer);
-                    state.dlPollTimer = null;
-                    refreshVaultData();
-                  }
-                }, 1200);
-              }
-            } else {
+            try {
+              await checkedRequest("/api/downloader/start", {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({
+                  urls: [it.url],
+                  quality: dlQualitySelect.value || "best_4k",
+                  cookies_browser: dlCookieSelect.value || "none",
+                  clip_start: dlClipStartInput.value.trim(),
+                  clip_end: dlClipEndInput.value.trim(),
+                }),
+              });
+              // Keep the failed entry until the replacement has actually been accepted.
+              await checkedRequest(`/api/downloader/${encodeURIComponent(it.dl_id)}`, { method: "DELETE" });
+            } catch (err) {
               retryBtn.disabled = false;
               retryBtn.textContent = "🔄 Tải lại";
-              showAppToast("Không thể khởi chạy tải lại.", true);
+              showAppToast(err.message, true);
             }
+            await loadDownloadsList();
           });
         }
       } else {
@@ -1057,21 +1190,29 @@
       dlItemsList.appendChild(card);
     });
     observeLazyVideos(dlItemsList);
+    if (anyActive && !state.dlPollTimer) {
+      state.dlPollTimer = setTimeout(async () => {
+        state.dlPollTimer = null;
+        try {
+          if (!await loadDownloadsList()) await refreshVaultData();
+        } catch (err) {
+          showAppToast(err.message, true);
+        }
+      }, 1200);
+    }
     return anyActive;
   }
-  document.getElementById("refreshDownloadsBtn").addEventListener("click", loadDownloadsList);
+  document.getElementById("refreshDownloadsBtn").addEventListener("click", () => {
+    loadDownloadsList().catch(err => showAppToast(err.message, true));
+  });
   document.getElementById("clearDownloadsBtn").addEventListener("click", async () => {
     const ok = await openCustomConfirmModal(
       "🧹 Xoá tất cả video đã tải?",
-      "Toàn bộ danh sách video đã tải ở bên dưới sẽ được xoá sạch khỏi danh sách và thư mục tải về.",
+      "Xóa các mục tải đã kết thúc và tệp đã tải trong Kho. Các mục đang chờ hoặc đang tải được giữ lại.",
       "🗑️ Xoá sạch tất cả"
     );
     if (!ok) return;
-    dlItemsList.querySelectorAll(".dl-card").forEach((c) => releaseMediaInCard(c));
-    await fetch("/api/downloader/clear", { method: "POST" });
-    await loadDownloadsList();
-    await refreshVaultData();
-    showAppToast("✓ Đã xoá toàn bộ danh sách video đã tải!");
+    await clearHistory("/api/downloader/clear", loadDownloadsList);
   });
 
   // ===========================================================================
@@ -1134,22 +1275,17 @@
     }
   });
 
-  // 0-Second Native Finder Picker for 10GB+ Videos in Translator!
+  // Native file picker in Translator!
   document.getElementById("trPickBigFileBtn").addEventListener("click", async (e) => {
     const btn = e.target;
     btn.disabled = true;
     try {
-      const r = await fetch("/api/storage/pick-local-file", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ kind: "video" }),
-      });
-      const d = await r.json();
+      const d = await pickLocalVideo();
       if (d.picked) {
         state.selectedFile = null;
-        ensureOptionInSelect(trVaultVideoSelect, d.abs_path, `[Máy Mac] ${d.name} (${d.size_mb} MB)`, d.stream_url);
+        ensureOptionInSelect(trVaultVideoSelect, d.abs_path, `[Trên máy] ${d.name} (${d.size_mb} MB)`, d.stream_url);
         const banner = document.getElementById("trSelectedBanner");
-        banner.textContent = `⚡ Đã kết nối trực tiếp tệp gốc: ${d.name} (${d.size_mb} MB — 0 giây không tốn dung lượng copy!)`;
+        banner.textContent = `⚡ Đã kết nối trực tiếp tệp gốc: ${d.name} (${d.size_mb} MB • dùng trực tiếp tệp gốc)`;
         banner.classList.remove("hidden");
       }
     } finally {
@@ -1172,7 +1308,9 @@
     c.addEventListener("click", () => {
       document.querySelectorAll(".mode-card").forEach((x) => x.classList.remove("selected"));
       c.classList.add("selected");
-      c.querySelector("input").checked = true;
+      const option = c.querySelector("input");
+      option.checked = true;
+      if (option.value === "frame_only") document.getElementById("trFramePanel").open = true;
     });
   });
 
@@ -1189,6 +1327,8 @@
 
   function renderExtraSubChips() {
     const cur = targetLangSelect.value || "vi";
+    const count = [...state.extraSubLangs].filter(id => id !== cur).length;
+    document.getElementById("extraLangCount").textContent = count ? " · Đã chọn " + count : "";
     extraSubChips.innerHTML = "";
     (state.cfg.target_languages || []).forEach((lg) => {
       const b = document.createElement("button");
@@ -1230,13 +1370,32 @@
     showAppToast("Đã bỏ chọn các ngôn ngữ phụ.");
   });
 
-  document.getElementById("translationEngineSelect").addEventListener("change", (e) => {
+  // An inline key belongs to the provider and server where it was entered.
+  for (const [baseId, keyId] of [
+    ["apiBaseUrlInput", "apiKeyInput"],
+    ["hubOpenaiBaseInput", "hubOpenaiKeyInput"],
+    ["hubDeepseekBaseInput", "hubDeepseekKeyInput"],
+  ]) {
+    document.getElementById(baseId).addEventListener("input", () => {
+      const key = document.getElementById(keyId);
+      if (key.value) {
+        key.value = "";
+        showAppToast("Đã đổi địa chỉ máy chủ. Hãy nhập lại khóa API cho địa chỉ mới.");
+      }
+    });
+  }
+  const translationEngine = document.getElementById("translationEngineSelect");
+  const isManualTranslation = engine => ["gemini", "openai", "deepseek"].includes(engine);
+  translationEngine.addEventListener("change", (e) => {
     const v = e.target.value;
-    const isManualApi = v === "gemini" || v === "openai" || v === "deepseek";
+    document.getElementById("apiKeyInput").value = "";
+    const isManualApi = isManualTranslation(v);
     document.getElementById("apiConfigBox").classList.toggle("hidden", !isManualApi);
     document.getElementById("apiBaseUrlGroup").classList.toggle("hidden", v !== "openai" && v !== "deepseek");
     const modelInp = document.getElementById("apiModelInput");
     const baseInp = document.getElementById("apiBaseUrlInput");
+    baseInp.value = "";
+    modelInp.value = "";
     if (v === "gemini") {
       modelInp.value = state.aiHubCfg?.gemini_model || "gemini-2.5-flash";
     } else if (v === "openai") {
@@ -1704,6 +1863,7 @@
   });
 
   function collectTranslateOptions() {
+    const engine = translationEngine.value;
     const checkedMode = document.querySelector("input[name='outputMode']:checked");
     const tgt = targetLangSelect.value || "vi";
     return {
@@ -1716,10 +1876,14 @@
       prefer_bilibili_cc: document.getElementById("preferCcCheck").checked,
       ocr_hardsub_mode: document.getElementById("ocrHardsubSelect").value,
       custom_srt_text: state.trCustomSrtText || "",
-      translation_engine: document.getElementById("translationEngineSelect").value,
-      api_key: document.getElementById("apiKeyInput").value.trim() || null,
-      api_model: document.getElementById("apiModelInput").value.trim() || null,
-      api_base_url: document.getElementById("apiBaseUrlInput").value.trim() || null,
+      translation_engine: engine,
+      ...(isManualTranslation(engine) && {
+        api_key: document.getElementById("apiKeyInput").value.trim() || null,
+        api_model: document.getElementById("apiModelInput").value.trim() || null,
+      }),
+      ...((engine === "openai" || engine === "deepseek") && {
+        api_base_url: document.getElementById("apiBaseUrlInput").value.trim() || null,
+      }),
       custom_glossary: document.getElementById("trGlossaryInput").value.trim(),
       tts_engine: document.getElementById("ttsEngineSelect").value,
       singing_mode: "speech_only",
@@ -1788,6 +1952,7 @@
       if (state.trInputTab === "batch") {
         const urls = document.getElementById("batchUrlsInput").value.split(/\r?\n/).map((s) => s.trim()).filter(Boolean);
         if (!urls.length) throw new Error("Hãy dán ít nhất 1 link!");
+        if (urls.length > 15) throw new Error("Mỗi lần dịch tối đa 15 đường dẫn. Hãy chia danh sách thành các nhóm nhỏ hơn.");
         const r = await fetch("/api/jobs/batch", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
@@ -1795,7 +1960,8 @@
         });
         const d = await r.json();
         if (!r.ok) throw new Error(parseApiError(d));
-        if (d.jobs && d.jobs[0]) watchTranslateJob(d.jobs[0].job_id);
+        if (!d.jobs?.length) throw new Error("Không có video nào được thêm vào hàng đợi dịch.");
+        watchTranslateJob(d.jobs[0].job_id);
         return;
       }
       if (state.trInputTab === "url") {
@@ -2581,6 +2747,7 @@
   });
 
   document.getElementById("trJumpToEditorFrameBtn").addEventListener("click", () => {
+    document.getElementById("edFramePanel").open = true;
     const vf = document.getElementById("trViralFrameSelect").value || "none";
     document.getElementById("edViralFrameSelect").value = vf;
     document.getElementById("edFrameBarColorInput").value = document.getElementById("trFrameBarColorInput").value || "#C93333";
@@ -2617,7 +2784,7 @@
     const vaultPath = trVaultVideoSelect.value || state.activeVariantDiskPath || state.activeJob?.saved_disk_path || "";
     if (vaultPath) {
       const stUrl = `/api/storage/stream-abs?path=${encodeURIComponent(vaultPath)}`;
-      sendVideoToEditor(vaultPath, stUrl, vaultPath.split("/").pop());
+      sendVideoToEditor(vaultPath, stUrl, vaultPath.split(/[\\/]/).pop());
     } else {
       switchWorkspace("editor", true);
     }
@@ -2625,17 +2792,60 @@
     showAppToast("🖼️ Đã chuyển toàn bộ chữ khung, màu sắc & cấu hình chống bản quyền sang Phòng 5 Edit Pro (độc lập mọi lúc)!");
   });
 
+  // Only the currently selected job can update the result, even when a slower
+  // response from a previous job arrives after switching history entries.
+  function stopJobPoll(key) {
+    const active = state[key];
+    if (!active) return;
+    clearTimeout(active.timer);
+    state[key] = null;
+    active.unlock();
+  }
+
+  function watchJobResult(key, url, interval, unlock, update) {
+    stopJobPoll(key);
+    const current = { unlock, timer: null };
+    state[key] = current;
+    const poll = async () => {
+      try {
+        const job = await checkedRequest(url);
+        if (state[key] !== current) return;
+        const finished = job.status === "completed" || job.status === "failed";
+        update(job, finished);
+        if (finished) stopJobPoll(key);
+        else current.timer = setTimeout(poll, interval);
+      } catch (err) {
+        if (state[key] !== current) return;
+        stopJobPoll(key);
+        showAppToast(err.message, true);
+      }
+    };
+    poll();
+  }
+
+  function closeDeletedTranslation(id) {
+    if (!state.activeJob || state.translationPoll || (id && state.activeJob.job_id !== id)) return;
+    const result = document.getElementById("resultWorkspace");
+    releaseMediaInCard(result);
+    result.classList.add("hidden");
+    document.getElementById("progressCard").classList.add("hidden");
+    state.activeJob = null;
+    state.activeVariantDiskPath = null;
+  }
+
   function watchTranslateJob(jobId) {
-    if (state.pollTimer) clearInterval(state.pollTimer);
     document.getElementById("resultWorkspace").classList.add("hidden");
     const progCard = document.getElementById("progressCard");
+    document.getElementById("errorBanner").classList.add("hidden");
     progCard.classList.remove("hidden");
     progCard.scrollIntoView({ behavior: "smooth", block: "center" });
-
-    const poll = async () => {
-      const r = await fetch(`/api/jobs/${jobId}`);
-      if (!r.ok) return;
-      const job = await r.json();
+    const unlock = () => {
+      for (const id of ["startBtn", "trRunFrameOnlyNowBtn", "trApplyVisualToActiveBtn", "resQuickChangeFrameBtn",
+        "resApplyInlineFrameBtn", "rerenderBtn", "dubFromCurrentSubBtn", "dubAllSubLangsBtn"]) {
+        document.getElementById(id).disabled = false;
+      }
+    };
+    watchJobResult("translationPoll", `/api/jobs/${encodeURIComponent(jobId)}`, 1000, unlock, (job, finished) => {
       state.activeJob = job;
       document.getElementById("jobTitleHeading").textContent = job.title;
       document.getElementById("jobStepMessage").textContent = job.message;
@@ -2649,36 +2859,17 @@
         el.classList.toggle("done", curStepIdx > idx || job.status === "completed");
       });
 
+      if (!finished) return;
+      loadTranslateHistory();
       if (job.status === "completed") {
-        clearInterval(state.pollTimer);
-        document.getElementById("startBtn").disabled = false;
-        document.getElementById("trRunFrameOnlyNowBtn").disabled = false;
-        document.getElementById("trApplyVisualToActiveBtn").disabled = false;
-        document.getElementById("resQuickChangeFrameBtn").disabled = false;
-        document.getElementById("resApplyInlineFrameBtn").disabled = false;
-        document.getElementById("rerenderBtn").disabled = false;
-        document.getElementById("dubFromCurrentSubBtn").disabled = false;
-        document.getElementById("dubAllSubLangsBtn").disabled = false;
         showCompletedTranslate(job);
-        loadTranslateHistory();
         refreshVaultData();
-      } else if (job.status === "failed") {
-        clearInterval(state.pollTimer);
-        document.getElementById("startBtn").disabled = false;
-        document.getElementById("trRunFrameOnlyNowBtn").disabled = false;
-        document.getElementById("trApplyVisualToActiveBtn").disabled = false;
-        document.getElementById("resQuickChangeFrameBtn").disabled = false;
-        document.getElementById("resApplyInlineFrameBtn").disabled = false;
-        document.getElementById("rerenderBtn").disabled = false;
-        document.getElementById("dubFromCurrentSubBtn").disabled = false;
-        document.getElementById("dubAllSubLangsBtn").disabled = false;
+      } else {
         const eb = document.getElementById("errorBanner");
         eb.textContent = job.error || job.message;
         eb.classList.remove("hidden");
       }
-    };
-    poll();
-    state.pollTimer = setInterval(poll, 1000);
+    });
   }
 
   // Transcript Unlimited Undo / Redo (includes text, speaker gender, and character emotion!)
@@ -3044,6 +3235,8 @@
   }
 
   function showCompletedTranslate(job) {
+    document.getElementById("progressCard").classList.add("hidden");
+    document.getElementById("errorBanner").classList.add("hidden");
     state.segUndoStack = [];
     state.segRedoStack = [];
     updateSegUndoButtons();
@@ -3107,7 +3300,7 @@
     if (jo.logo_path && !state.trUploadedLogoPath) {
       state.trUploadedLogoPath = jo.logo_path;
       const logoStream = `/api/storage/stream-abs?path=${encodeURIComponent(jo.logo_path)}`;
-      document.getElementById("resLogoNameLbl").textContent = `✓ ${jo.logo_path.split("/").pop()}`;
+      document.getElementById("resLogoNameLbl").textContent = `✓ ${jo.logo_path.split(/[\\/]/).pop()}`;
       document.getElementById("resLogoThumb").src = logoStream;
       document.getElementById("resLogoThumb").classList.remove("hidden");
       resDraggableLogoImg.src = logoStream;
@@ -3211,10 +3404,15 @@
       ev.currentTarget
     );
   });
-  document.getElementById("openCapcutDirectBtn").addEventListener("click", async () => {
-    await fetch("/api/capcut/open-app", { method: "POST" });
-    showAppToast("🚀 Đang mở ứng dụng CapCut trên máy Mac...");
-  });
+  async function openCapcut() {
+    try {
+      const d = await checkedRequest("/api/capcut/open-app", { method: "POST" });
+      showAppToast(d.mode === "web_editor" ? "Đang mở CapCut trên trình duyệt…" : "Đang mở CapCut Desktop…");
+    } catch (err) {
+      showAppToast(err.message, true);
+    }
+  }
+  document.getElementById("openCapcutDirectBtn").addEventListener("click", openCapcut);
   document.getElementById("viewTranslatedBtn").addEventListener("click", () => {
     if (!state.activeJob) return;
     const lg =
@@ -3453,15 +3651,13 @@
       d.querySelector(".history-title").textContent = job.title;
       d.querySelector(".hist-main").addEventListener("click", async () => {
         try {
-          const rf = await fetch(`/api/jobs/${encodeURIComponent(job.job_id)}`);
-          const fullJob = rf.ok ? await rf.json() : job;
+          const fullJob = await checkedRequest(`/api/jobs/${encodeURIComponent(job.job_id)}`);
+          stopJobPoll("translationPoll");
           state.activeJob = fullJob;
           if (fullJob.status === "completed") showCompletedTranslate(fullJob);
           else watchTranslateJob(fullJob.job_id);
-        } catch (_) {
-          state.activeJob = job;
-          if (job.status === "completed") showCompletedTranslate(job);
-          else watchTranslateJob(job.job_id);
+        } catch (err) {
+          showAppToast(err.message, true);
         }
       });
       const ccBtn = d.querySelector(".hist-capcut");
@@ -3473,22 +3669,16 @@
       }
       d.querySelector(".hist-del").addEventListener("click", async (ev) => {
         ev.stopPropagation();
-        await fetch(`/api/jobs/${encodeURIComponent(job.job_id)}`, { method: "DELETE" });
-        d.remove();
-        showAppToast("✓ Đã xoá mục dịch!");
-        refreshVaultData();
+        await removeHistoryItem(`/api/jobs/${encodeURIComponent(job.job_id)}`, ev.currentTarget, loadTranslateHistory,
+          () => closeDeletedTranslation(job.job_id));
       });
       hl.appendChild(d);
     });
   }
   document.getElementById("refreshHistoryBtn").addEventListener("click", loadTranslateHistory);
   document.getElementById("clearHistoryBtn").addEventListener("click", async () => {
-    const ok = await openCustomConfirmModal("🧹 Xoá lịch sử phiên dịch?", "Xoá toàn bộ lịch sử phiên dịch video ở danh sách bên dưới?", "🗑️ Xoá tất cả");
-    if (!ok) return;
-    await fetch("/api/jobs/clear", { method: "POST" });
-    await loadTranslateHistory();
-    await refreshVaultData();
-    showAppToast("✓ Đã dọn sạch lịch sử phiên dịch!");
+    const ok = await openCustomConfirmModal("Xóa lịch sử dịch?", "Xóa dự án đã kết thúc và dữ liệu sửa phụ đề. Giữ lại video đã xuất và các mục đang xử lý.", "Xóa lịch sử");
+    if (ok) await clearHistory("/api/jobs/clear", loadTranslateHistory, closeDeletedTranslation);
   });
 
   // ===========================================================================
@@ -3553,16 +3743,11 @@
     const btn = e.target;
     btn.disabled = true;
     try {
-      const r = await fetch("/api/storage/pick-local-file", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ kind: "video" }),
-      });
-      const d = await r.json();
+      const d = await pickLocalVideo();
       if (d.picked) {
         narVideoFileInput.value = "";
         narVideoUrlInput.value = "";
-        ensureOptionInSelect(narVaultVideoSelect, d.abs_path, `[Máy Mac] ${d.name} (${d.size_mb} MB)`, d.stream_url);
+        ensureOptionInSelect(narVaultVideoSelect, d.abs_path, `[Trên máy] ${d.name} (${d.size_mb} MB)`, d.stream_url);
       }
     } finally {
       btn.disabled = false;
@@ -3600,7 +3785,7 @@
     const vPath = narVaultVideoSelect.value;
     const vUrl = narVideoUrlInput.value.trim();
     if (!upFile && !vPath && !vUrl) {
-      return showAppToast("Hãy chọn 1 Video từ Kho Tệp, từ máy Mac hoặc dán Link YouTube/TikTok!", true);
+      return showAppToast("Hãy chọn 1 Video từ Kho Tệp, từ máy hoặc dán Link YouTube/TikTok!", true);
     }
 
     const btn = e.target;
@@ -3770,15 +3955,23 @@
     document.getElementById("ttsPauseLbl").textContent = `${e.target.value}ms`;
   });
 
+  function closeDeletedTts(id) {
+    const result = document.getElementById("ttsResultCard");
+    if (state.ttsPoll || (id && result.dataset.ttsId !== id)) return;
+    releaseMediaInCard(result);
+    result.classList.add("hidden");
+  }
+
   function showTtsCompleted(j) {
+    document.getElementById("ttsResultCard").dataset.ttsId = j.tts_id;
     document.getElementById("ttsResultCard").classList.remove("hidden");
+    document.getElementById("ttsCompletedArea").classList.toggle("hidden", j.status !== "completed");
     document.getElementById("ttsJobTitle").textContent = j.title;
-    document.getElementById("ttsJobMsg").textContent = j.message;
+    document.getElementById("ttsJobMsg").textContent = j.error || j.message;
     document.getElementById("ttsJobPct").textContent = `${j.progress}%`;
     document.getElementById("ttsJobFill").style.width = `${j.progress}%`;
 
     if (j.status === "completed") {
-      document.getElementById("ttsCompletedArea").classList.remove("hidden");
       document.getElementById("ttsAudioPlayer").src = j.mp3_url;
       document.getElementById("ttsDlMp3").href = `/api/tts/${j.tts_id}/file/tts_output.mp3?download=true`;
       document.getElementById("ttsDlWav").href = `/api/tts/${j.tts_id}/file/tts_output.wav?download=true`;
@@ -3789,6 +3982,7 @@
         await refreshVaultData();
         switchWorkspace("editor", true);
         setTimeout(() => {
+          document.getElementById("edAudioPanel").open = true;
           document.getElementById("edAudioModeSelect").value = "replace_music";
           updateEditorAudioModeUI();
           if (j.saved_mp3_path) ensureOptionInSelect(edVaultAudioSelect, j.saved_mp3_path, `[TTS] ${j.title}`);
@@ -3828,26 +4022,25 @@
 
       document.getElementById("ttsResultCard").classList.remove("hidden");
       document.getElementById("ttsCompletedArea").classList.add("hidden");
-      if (state.ttsPollTimer) clearInterval(state.ttsPollTimer);
-
-      state.ttsPollTimer = setInterval(async () => {
-        const pr = await fetch(`/api/tts/${d.tts_id}`);
-        if (!pr.ok) return;
-        const st = await pr.json();
-        showTtsCompleted(st);
-        if (st.status === "completed" || st.status === "failed") {
-          clearInterval(state.ttsPollTimer);
-          btn.disabled = false;
-          loadTtsHistory();
-          refreshVaultData();
-        }
-      }, 800);
+      watchTtsJob(d.tts_id);
     } catch (err) {
       showAppToast(err.message || "Đã xảy ra lỗi xử lý.", true);
       btn.disabled = false;
     }
   });
 
+
+  function watchTtsJob(id) {
+    const button = document.getElementById("startTtsBtn");
+    watchJobResult("ttsPoll", `/api/tts/${encodeURIComponent(id)}`, 800, () => { button.disabled = false; }, (job, finished) => {
+      showTtsCompleted(job);
+      if (finished) {
+        loadTtsHistory();
+        refreshVaultData();
+      }
+    });
+    button.disabled = true;
+  }
 
   async function loadTtsHistory() {
     const r = await fetch("/api/tts/list");
@@ -3870,25 +4063,25 @@
         <button type="button" class="btn-del-vid tts-h-del">🗑️ Xoá</button>
       `;
       d.querySelector(".history-title").textContent = j.title;
-      d.querySelector(".tts-h-main").addEventListener("click", () => showTtsCompleted(j));
+      d.querySelector(".tts-h-main").addEventListener("click", () => {
+        if (j.status === "running" || j.status === "queued") watchTtsJob(j.tts_id);
+        else {
+          stopJobPoll("ttsPoll");
+          showTtsCompleted(j);
+        }
+      });
       d.querySelector(".tts-h-del").addEventListener("click", async (ev) => {
         ev.stopPropagation();
-        await fetch(`/api/tts/${encodeURIComponent(j.tts_id)}`, { method: "DELETE" });
-        d.remove();
-        showAppToast("✓ Đã xoá bản thu TTS!");
-        refreshVaultData();
+        await removeHistoryItem(`/api/tts/${encodeURIComponent(j.tts_id)}`, ev.currentTarget, loadTtsHistory,
+          () => closeDeletedTts(j.tts_id));
       });
       box.appendChild(d);
     });
   }
   document.getElementById("refreshTtsBtn").addEventListener("click", loadTtsHistory);
   document.getElementById("clearTtsBtn").addEventListener("click", async () => {
-    const ok = await openCustomConfirmModal("🧹 Xoá lịch sử TTS?", "Xoá toàn bộ lịch sử thu âm Giọng đọc TTS?", "🗑️ Xoá tất cả");
-    if (!ok) return;
-    await fetch("/api/tts/clear", { method: "POST" });
-    await loadTtsHistory();
-    await refreshVaultData();
-    showAppToast("✓ Đã xoá lịch sử TTS!");
+    const ok = await openCustomConfirmModal("Xóa lịch sử TTS?", "Xóa các mục thu âm đã kết thúc. Giữ lại tệp đã xuất và các mục đang xử lý.", "Xóa lịch sử");
+    if (ok) await clearHistory("/api/tts/clear", loadTtsHistory, closeDeletedTts);
   });
 
   // ===========================================================================
@@ -4086,11 +4279,11 @@
 
   function updateEditorUndoButtons() {
     edUndoBtn.disabled = state.edUndoStack.length === 0;
-    edUndoBtn.textContent = `↩️ Quay lại bước trước (Undo: ${state.edUndoStack.length})`;
+    edUndoBtn.textContent = `↶ Hoàn tác (${state.edUndoStack.length})`;
     edRedoBtn.disabled = state.edRedoStack.length === 0;
-    edRedoBtn.textContent = `↪️ Làm lại (Redo: ${state.edRedoStack.length})`;
+    edRedoBtn.textContent = `↷ Làm lại (${state.edRedoStack.length})`;
     edPrevRenderBtn.disabled = state.edRenderHistory.length <= 1;
-    edPrevRenderBtn.textContent = `⏪ Quay về Bản Video Trước (${Math.max(0, state.edRenderHistory.length - 1)})`;
+    edPrevRenderBtn.textContent = `Bản trước (${Math.max(0, state.edRenderHistory.length - 1)})`;
   }
 
   function triggerEditorUndo() {
@@ -4226,6 +4419,7 @@
       const d = await r.json();
       if (d.found && d.srt_text) {
         document.getElementById("edCustomSrtInput").value = d.srt_text;
+        document.getElementById("edSubtitlePanel").open = true;
         badge.classList.remove("hidden");
         badge.textContent = d.has_clean_source
           ? "🔒 Đã tự động nạp & khoá Phụ đề gốc (.SRT) + Luồng Video sạch: Bạn Xoay 90°/180° hoặc Lật Ngang/Dọc thoải mái — hình xoay/lật nhưng chữ Phụ đề luôn đứng thẳng 100%, không bao giờ bị ngược!"
@@ -4267,14 +4461,34 @@
     edPreviewVideo.src = url;
     if (absPath) {
       state.edRenderHistory = [{ label: label || "Bản gốc ban đầu", videoPath: absPath, streamUrl: url, downloadUrl: "" }];
-      document.getElementById("edLoadedFileInfo").textContent = `🎬 Đang mở: ${label || absPath.split("/").pop()}`;
+      document.getElementById("edLoadedFileInfo").textContent = `🎬 Đang mở: ${label || absPath.split(/[\\/]/).pop()}`;
       probeCompanionProtectedSubtitles(absPath);
     } else {
+      state.edRenderHistory = [];
+      document.getElementById("edLoadedFileInfo").textContent = label ? `🎬 Đang mở: ${label}` : "";
       probeCompanionProtectedSubtitles("");
     }
     updateEditorUndoButtons();
     setTimeout(syncCanvasSize, 120);
   }
+
+  const editorBgmFile = document.getElementById("edBgmFileInput");
+  const editorBgmUrl = document.getElementById("edBgmUrlInput");
+  edVaultAudioSelect.addEventListener("change", () => {
+    if (!edVaultAudioSelect.value) return;
+    editorBgmFile.value = "";
+    editorBgmUrl.value = "";
+  });
+  editorBgmFile.addEventListener("change", () => {
+    if (!editorBgmFile.files.length) return;
+    edVaultAudioSelect.value = "";
+    editorBgmUrl.value = "";
+  });
+  editorBgmUrl.addEventListener("input", () => {
+    if (!editorBgmUrl.value.trim()) return;
+    editorBgmFile.value = "";
+    edVaultAudioSelect.value = "";
+  });
 
   edVideoFileInput.addEventListener("change", () => {
     if (edVideoFileInput.files[0]) {
@@ -4293,20 +4507,15 @@
     }
   });
 
-  // 0-Second Native Finder Picker for 10GB+ Videos in Editor!
+  // Native file picker in Editor!
   document.getElementById("edPickBigFileBtn").addEventListener("click", async (e) => {
     const btn = e.target;
     btn.disabled = true;
     try {
-      const r = await fetch("/api/storage/pick-local-file", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ kind: "video" }),
-      });
-      const d = await r.json();
+      const d = await pickLocalVideo();
       if (d.picked) {
         edVideoFileInput.value = "";
-        ensureOptionInSelect(edVaultVideoSelect, d.abs_path, `[Máy Mac] ${d.name} (${d.size_mb} MB)`, d.stream_url);
+        ensureOptionInSelect(edVaultVideoSelect, d.abs_path, `[Trên máy] ${d.name} (${d.size_mb} MB)`, d.stream_url);
         loadEditorPreviewFromStream(d.stream_url, d.abs_path, `${d.name} (${d.size_mb} MB)`);
       }
     } finally {
@@ -4759,7 +4968,10 @@
     state.edRotate = (state.edRotate + 180) % 360;
     updateFlipPreviewUI();
   });
-  document.getElementById("edQuickAddLogoBtn").addEventListener("click", () => document.getElementById("edAddLogoBtn").click());
+  document.getElementById("edQuickAddLogoBtn").addEventListener("click", () => {
+    document.getElementById("edLogoPanel").open = true;
+    document.getElementById("edAddLogoBtn").click();
+  });
   document.getElementById("edQuickExportNowBtn").addEventListener("click", () => document.getElementById("runEditBtn").click());
 
   // Live Color Grading & Black-and-White Preview directly on HTML5 Video!
@@ -4923,7 +5135,7 @@
       <div style="font-weight:700;margin-bottom:6px;">${titleHtml}</div>
       <div style="display:flex;gap:7px;flex-wrap:wrap;">
         <button type="button" class="btn-send-tr pt-load-ed">▶️ Mở Ngay Bản Này Trên Khung Xem Trước</button>
-        <button type="button" class="btn-ghost-sm pt-open-fd">📂 Mở Trong Finder (${savedName})</button>
+        <button type="button" class="btn-ghost-sm pt-open-fd">📂 Mở thư mục (${savedName})</button>
         <button type="button" class="btn-ghost-sm pt-save-dl">💾 Lưu Về Downloads</button>
       </div>
     `;
@@ -5124,7 +5336,7 @@
   document.getElementById("edGoNarrateBtn").addEventListener("click", async () => {
     const vp = await ensureEditorServerVideoPath();
     if (!vp) return showAppToast("Hãy chọn 1 Video trước để đưa sang phòng Đọc & Hiện Sub!", true);
-    sendVideoToNarrator(vp, vp.split("/").pop());
+    sendVideoToNarrator(vp, vp.split(/[\\/]/).pop());
   });
 
   // Viral Trend, Hook & Anti-Copyright Advisor
@@ -5176,6 +5388,7 @@
         });
         row.querySelector(".hk-to-top").addEventListener("click", () => {
           pushEditorUndo();
+          document.getElementById("edLogoPanel").open = true;
           document.getElementById("edTopHookInput").value = hk.slice(0, 58);
           document.getElementById("edTopHookInput").scrollIntoView({ behavior: "smooth", block: "center" });
         });
@@ -6116,7 +6329,11 @@
   function switchCreatorTab(ctab, recordNav = true) {
     if (recordNav && ctab !== state.currentCreatorTab) pushNavHistory();
     state.currentCreatorTab = ctab;
-    document.querySelectorAll("[data-ctab]").forEach((b) => b.classList.toggle("active", b.dataset.ctab === ctab));
+    document.getElementById("ws-creator").dataset.tab = ctab;
+    document.querySelectorAll("[data-ctab]").forEach((b) => {
+      b.classList.toggle("active", b.dataset.ctab === ctab);
+      b.setAttribute("aria-pressed", String(b.dataset.ctab === ctab));
+    });
     document.querySelectorAll(".ctab-pane").forEach((p) => p.classList.toggle("hidden", p.id !== ctab));
   }
 
@@ -6128,9 +6345,40 @@
     document.getElementById("ws-creator").scrollIntoView({ behavior: "smooth", block: "start" });
   });
 
-  document.getElementById("storyVideoEngineSelect").addEventListener("change", (e) => {
-    document.getElementById("storyCloudPanel").classList.toggle("hidden", e.target.value === "free_cinema");
-  });
+  const storyEngine = document.getElementById("storyVideoEngineSelect");
+  const storyProvider = document.getElementById("creatorProviderSelect");
+  const storyKey = document.getElementById("creatorCloudKeyInput");
+  const storyEndpoint = document.getElementById("creatorEndpointInput");
+  function syncStoryProvider() {
+    const engine = storyEngine.value;
+    const provider = engine === "muse_cloud" ? storyProvider.value : "fal";
+    document.getElementById("storyCloudPanel").classList.toggle("hidden", engine === "free_cinema");
+    document.getElementById("creatorProviderGroup").classList.toggle("hidden", engine !== "muse_cloud");
+    const name = engine === "veo3" ? "Google Gemini" : provider === "replicate" ? "Replicate" : "Fal.ai";
+    document.getElementById("creatorCloudKeyLabel").textContent = `Khóa API ${name}`;
+    storyKey.value = "";
+    storyEndpoint.value = "";
+    storyEndpoint.placeholder = engine === "veo3" ? "veo-3.0-generate-preview"
+      : provider === "replicate" ? "Bắt buộc nhập chủ sở hữu/tên mô hình" : "Để trống để dùng mô hình mặc định";
+  }
+  storyEngine.addEventListener("change", syncStoryProvider);
+  storyProvider.addEventListener("change", syncStoryProvider);
+  syncStoryProvider();
+
+  function storyCredentials() {
+    const key = storyKey.value.trim();
+    const endpoint = storyEndpoint.value.trim();
+    if (storyEngine.value === "free_cinema") return {};
+    if (!key) throw new Error("Vui lòng nhập khóa API của công cụ tạo video đã chọn.");
+    if (storyEngine.value === "veo3") {
+      return { gemini_api_key: key, ...(endpoint ? { veo_model: endpoint } : {}) };
+    }
+    const provider = storyEngine.value === "muse_cloud" ? storyProvider.value : "fal";
+    if (provider === "replicate" && !/^[\w.-]+\/[\w.-]+$/.test(endpoint)) {
+      throw new Error("Nhập mô hình Replicate theo dạng chủ sở hữu/tên mô hình.");
+    }
+    return { muse_provider: provider, muse_api_key: key, muse_model_endpoint: endpoint || null };
+  }
 
   document.getElementById("danceDurRange").addEventListener("input", (e) => {
     document.getElementById("danceDurLabel").textContent = `${e.target.value}s`;
@@ -6139,7 +6387,7 @@
   const sceneCountRange = document.getElementById("sceneCountSelect");
   const batchClipCountLbl = document.getElementById("batchClipCountLbl");
   sceneCountRange.addEventListener("input", () => {
-    batchClipCountLbl.textContent = `${sceneCountRange.value} video/cảnh`;
+    batchClipCountLbl.textContent = `${sceneCountRange.value} cảnh`;
   });
 
   const hyperDurRange = document.getElementById("hyperDurRange");
@@ -6152,7 +6400,7 @@
     const btn = e.currentTarget;
     const orig = btn.textContent;
     btn.disabled = true;
-    btn.textContent = "⏳ Đang rút hàng chục cảnh chuyển mỗi 1 giây từ Kho 7.000+ Cảnh Người Thật...";
+    btn.textContent = "Đang tạo loạt cảnh ngắn…";
     try {
       const charParts = [
         document.getElementById("storyCharInput").value.trim(),
@@ -6186,6 +6434,8 @@
         entry_bridge: idx === 0 ? "Mở đầu góc rộng thực tế" : `Cắt nhanh 50ms whip-cut từ Cảnh #${idx}`,
         exit_bridge: `Chuyển góc sang Cảnh #${idx + 2}`,
       }));
+      state.lastBatchClips = clipCards;
+      state.activeProfileId = null;
       renderSceneCardsFromClips(clipCards);
       showAppToast(`⚡ Đã sinh ${d.shot_count} cảnh chuyển liên tục mỗi ~${d.avg_shot_seconds}s từ Kho 7.000+ cảnh người thật!`);
     } catch (err) {
@@ -6220,7 +6470,7 @@
     profiles.forEach((p) => {
       const card = document.createElement("div");
       card.className = "dl-card";
-      const epTitles = (p.episodes || []).slice(-3).map((ep) => `• Tập ${ep.episode_num}: ${ep.title} (${ep.clip_count} cảnh)`).join("<br/>");
+      const epTitles = (p.episodes || []).slice(-3).map((ep) => `• Tập ${ep.episode_num}: ${escapeHtml(ep.title)} (${ep.clip_count} cảnh)`).join("<br/>");
       card.innerHTML = `
         <div class="dl-card-top">
           <span class="dl-plat-tag">Seed #${p.face_seed}</span>
@@ -6236,10 +6486,7 @@
       `;
       card.querySelector(".dl-title").textContent = p.name;
       card.querySelector(".mem-del").addEventListener("click", async () => {
-        await fetch(`/api/memory/profiles/${encodeURIComponent(p.profile_id)}`, { method: "DELETE" });
-        card.remove();
-        showAppToast("✓ Đã xoá hồ sơ lịch sử!");
-        loadMemoryProfiles();
+        await removeHistoryItem(`/api/memory/profiles/${encodeURIComponent(p.profile_id)}`, card.querySelector(".mem-del"), loadMemoryProfiles);
       });
       card.querySelector(".mem-next-ep").addEventListener("click", () => {
         document.getElementById("memoryModeSelect").value = "continue_story";
@@ -6270,15 +6517,15 @@
       card.className = "dl-card";
       card.innerHTML = `
         <div class="dl-card-top">
-          <span class="dl-plat-tag">${cl.clip_title}</span>
+          <span class="dl-plat-tag">${escapeHtml(cl.clip_title)}</span>
           <button type="button" class="btn-ghost-sm cp-one">📋 Copy Prompt</button>
         </div>
-        <div class="small-note" style="color:#38bdf8;">🔗 Khớp đầu cảnh: ${(cl.entry_bridge || "").slice(0, 68)}...</div>
-        <label class="small-note">Lời dẫn / Thoại (${cl.speaker_role}):</label>
+        <div class="small-note" style="color:#38bdf8;">🔗 Khớp đầu cảnh: ${escapeHtml(cl.entry_bridge)}</div>
+        <label class="small-note">Lời dẫn / Thoại (${escapeHtml(cl.speaker_role)}):</label>
         <textarea rows="2" class="ai-sc-narr" data-idx="${idx}"></textarea>
-        <label class="small-note">Prompt Khóa DNA Liền Mạch (Veo 3 / Muse / Kling):</label>
+        <label class="small-note">Prompt tạo video</label>
         <textarea rows="3" class="ai-sc-veo" data-idx="${idx}"></textarea>
-        <div class="small-note" style="color:#34d399;">➡️ Khớp sang cảnh sau: ${(cl.exit_bridge || "").slice(0, 68)}...</div>
+        <div class="small-note" style="color:#34d399;">➡️ Khớp sang cảnh sau: ${escapeHtml(cl.exit_bridge)}</div>
       `;
       card.querySelector(".ai-sc-narr").value = cl.narration;
       card.querySelector(".ai-sc-veo").value = cl.veo3_prompt;
@@ -6290,6 +6537,38 @@
       box.appendChild(card);
     });
   }
+
+  // Reuse the complete editable storyboard without another generation call.
+  document.addEventListener("novacut:storyboard", ({ detail: draft }) => {
+    const { brief, shots } = draft;
+    state.activeProfileId = null;
+    state.lastBatchClips = shots.map(shot => ({
+      clip_title: `Cảnh ${shot.index} · ${shot.title}`,
+      speaker_role: "narrator", narration: shot.narration,
+      veo3_prompt: shot.prompt, muse_prompt: shot.prompt, kling_prompt: shot.prompt,
+      entry_bridge: shot.start, exit_bridge: shot.end,
+    }));
+    state.aiScenes = shots.map(shot => ({
+      scene_number: shot.index, title: shot.title, speaker_role: "narrator",
+      narration: shot.narration, veo3_prompt: shot.prompt, muse_prompt: shot.prompt,
+      duration_hint: brief.duration, camera_motion: "zoom_in",
+    }));
+    document.getElementById("storyIdeaInput").value = brief.idea;
+    document.getElementById("memoryProfileSelect").value = "";
+    document.getElementById("storyCharInput").value = brief.character;
+    document.getElementById("storyOutfitInput").value = "";
+    document.getElementById("characterBibleInput").value = [brief.character, brief.setting, brief.style].filter(Boolean).join(" · ");
+    document.getElementById("storyAspectSelect").value = brief.ratio;
+    document.getElementById("storyLangSelect").value = "vi";
+    sceneCountRange.value = String(brief.count);
+    batchClipCountLbl.textContent = `${brief.count} cảnh`;
+    const banner = document.getElementById("memoryMatchBanner");
+    banner.textContent = `Đã nhập ${brief.count} cảnh từ “${draft.title}”. Chọn cách dựng và giọng đọc bên dưới.`;
+    banner.classList.remove("hidden");
+    renderSceneCardsFromClips(state.lastBatchClips);
+    switchCreatorTab("c-story");
+    banner.scrollIntoView({block:"center"});
+  });
 
   async function generateCreatorPrompts() {
     const btn = document.getElementById("generatePromptsBtn");
@@ -6345,7 +6624,7 @@
     if (!allPrompts) return;
     await navigator.clipboard.writeText(allPrompts);
     e.target.textContent = "✓ Đã Copy Trọn Bộ!";
-    setTimeout(() => (e.target.textContent = "📋 Copy Tất Cả Prompt"), 1500);
+    setTimeout(() => (e.target.textContent = "Sao chép tất cả"), 1500);
   });
 
   document.getElementById("downloadBatchTxtBtn").addEventListener("click", () => {
@@ -6362,8 +6641,8 @@
       lines.push(`Entry Match-Cut: ${cl.entry_bridge}`);
       lines.push(`Exit Match-Cut : ${cl.exit_bridge}`);
       lines.push(`Veo 3 Prompt   : ${veoVal}`);
-      lines.push(`Muse Prompt    : ${cl.muse_prompt}`);
-      lines.push(`Kling Prompt   : ${cl.kling_prompt}`);
+      lines.push(`Muse Prompt    : ${veoVal !== cl.veo3_prompt ? veoVal : cl.muse_prompt || veoVal}`);
+      lines.push(`Kling Prompt   : ${veoVal !== cl.veo3_prompt ? veoVal : cl.kling_prompt || veoVal}`);
       lines.push(``);
     });
     const blob = new Blob([lines.join("\n")], { type: "text/plain;charset=utf-8" });
@@ -6451,7 +6730,7 @@
     document.getElementById("aiSendToEditorBtn").onclick = () => {
       if (j.saved_disk_path) {
         const stUrl = `/api/storage/stream-abs?path=${encodeURIComponent(j.saved_disk_path)}`;
-        sendVideoToEditor(j.saved_disk_path, stUrl, j.saved_disk_path.split("/").pop());
+        sendVideoToEditor(j.saved_disk_path, stUrl, j.saved_disk_path.split(/[\\/]/).pop());
       } else {
         showAppToast("Chưa tìm thấy đường dẫn tệp video trên ổ đĩa.", true);
       }
@@ -6635,12 +6914,11 @@
           const jid = b.dataset.jid;
           const ok = await openCustomConfirmModal(
             "🗑️ Xoá mục lịch sử AI này?",
-            "Tệp video đã lưu trong thư mục Output_Files trên máy Mac vẫn được giữ nguyên an toàn.",
+            "Tệp video đã lưu trong thư mục Output_Files trên máy vẫn được giữ nguyên an toàn.",
             "🗑️ Xoá khỏi lịch sử"
           );
           if (!ok) return;
-          await fetch(`/api/creator/jobs/${encodeURIComponent(jid)}`, { method: "DELETE" });
-          loadAiCreatorHistory();
+          await removeHistoryItem(`/api/creator/jobs/${encodeURIComponent(jid)}`, b, loadAiCreatorHistory);
         });
       });
     } catch (_) {}
@@ -6690,40 +6968,45 @@
     }, 650);
   }
 
-  document.getElementById("createStoryMovieBtn").addEventListener("click", async () => {
-    if (!state.aiScenes.length) await generateCreatorPrompts();
-    const box = document.getElementById("scenesContainer");
-    const scenes = state.aiScenes.map((sc, idx) => ({
-      ...sc,
-      narration: box.querySelector(`.ai-sc-narr[data-idx='${idx}']`)?.value.trim() || sc.narration,
-      veo3_prompt: box.querySelector(`.ai-sc-veo[data-idx='${idx}']`)?.value.trim() || sc.veo3_prompt,
-    }));
-    const eng = document.getElementById("storyVideoEngineSelect").value;
-    const key = document.getElementById("creatorCloudKeyInput").value.trim();
-    const ep = document.getElementById("creatorEndpointInput").value.trim();
-    const r = await fetch("/api/creator/story", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        story_title: (document.getElementById("storyIdeaInput").value.trim() || "Phim AI").slice(0, 50),
-        profile_id: state.activeProfileId,
-        character_bible: document.getElementById("characterBibleInput").value.trim(),
-        scenes,
-        video_engine: eng,
-        aspect_ratio: document.getElementById("storyAspectSelect").value,
-        voice_id: document.getElementById("storyVoiceSelect").value,
-        narration_lang: document.getElementById("storyLangSelect").value,
-        color_grade: document.getElementById("storyColorGradeSelect").value,
-        transition: document.getElementById("storyTransitionSelect").value,
-        gemini_api_key: key || null,
-        veo_model: ep || "veo-3.0-generate-preview",
-        muse_api_key: key || null,
-        muse_model_endpoint: eng === "veo3" ? null : ep || null,
-      }),
-    });
-    const j = await r.json();
-    if (r.ok) watchAiJob(j.job_id);
-    else showAppToast(parseApiError(j), true);
+  document.getElementById("createStoryMovieBtn").addEventListener("click", async (ev) => {
+    const button = ev.currentTarget;
+    button.disabled = true;
+    try {
+      if (!state.aiScenes.length) await generateCreatorPrompts();
+      if (!state.aiScenes.length) return;
+      const box = document.getElementById("scenesContainer");
+      const scenes = state.aiScenes.map((sc, idx) => {
+        const prompt = box.querySelector(`.ai-sc-veo[data-idx='${idx}']`)?.value.trim() || sc.veo3_prompt;
+        return {
+          ...sc,
+          narration: box.querySelector(`.ai-sc-narr[data-idx='${idx}']`)?.value.trim() ?? sc.narration,
+          veo3_prompt: prompt,
+          muse_prompt: prompt === sc.veo3_prompt ? sc.muse_prompt || prompt : prompt,
+        };
+      });
+      const job = await checkedRequest("/api/creator/story", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          story_title: (document.getElementById("storyIdeaInput").value.trim() || "Phim AI").slice(0, 50),
+          profile_id: state.activeProfileId,
+          character_bible: document.getElementById("characterBibleInput").value.trim(),
+          scenes,
+          video_engine: storyEngine.value,
+          aspect_ratio: document.getElementById("storyAspectSelect").value,
+          voice_id: document.getElementById("storyVoiceSelect").value,
+          narration_lang: document.getElementById("storyLangSelect").value,
+          color_grade: document.getElementById("storyColorGradeSelect").value,
+          transition: document.getElementById("storyTransitionSelect").value,
+          ...storyCredentials(),
+        }),
+      });
+      watchAiJob(job.job_id);
+    } catch (err) {
+      showAppToast(err.message, true);
+    } finally {
+      button.disabled = false;
+    }
   });
 
   // ===========================================================================
@@ -6879,8 +7162,8 @@
   function buildDanceRequestPayload() {
     const stagePart = document.getElementById("stageParticlesSelect").value || "none";
     const hfTok = (document.getElementById("topHfTokenQuickInput")?.value.trim() || document.getElementById("danceHfTokenInput").value.trim());
-    const falKey = document.getElementById("danceFalKeyInput").value.trim() || document.getElementById("creatorCloudKeyInput").value.trim();
-    const gemKey = document.getElementById("hubGeminiKeyInput")?.value.trim() || document.getElementById("creatorCloudKeyInput").value.trim();
+    const falKey = document.getElementById("danceFalKeyInput").value.trim();
+    const gemKey = document.getElementById("hubGeminiKeyInput").value.trim();
     return {
       title: "Người Mẫu AI Nhảy Bán Quần Áo",
       preset_id: document.getElementById("dancerPresetSelect").value,
@@ -6948,21 +7231,13 @@
   });
 
   document.getElementById("openHfTokenPageBtn").addEventListener("click", async () => {
-    await fetch("/api/system/open-external", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ url: "https://huggingface.co/settings/tokens" }),
-    });
+    await openExternalBrowserUrl("https://huggingface.co/settings/tokens");
   });
 
   const topOpenHfBtn = document.getElementById("topOpenHfBtn");
   if (topOpenHfBtn) {
     topOpenHfBtn.addEventListener("click", async () => {
-      await fetch("/api/system/open-external", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ url: "https://huggingface.co/settings/tokens" }),
-      });
+      await openExternalBrowserUrl("https://huggingface.co/settings/tokens");
     });
   }
 
@@ -6991,7 +7266,7 @@
       }
       refreshMotionCapBanners();
       const userNote = d.hf_username ? ` (Tài khoản HF: @${d.hf_username})` : "";
-      showAppToast(`✅ Đã lưu Token GPU trên máy Mac${userNote} — Đã mở khóa x10 lượt tạo chuyển động người thật 3D!`);
+      showAppToast(`✅ Đã lưu Token GPU trên máy${userNote} — Đã mở khóa x10 lượt tạo chuyển động người thật 3D!`);
     } catch (err) {
       showAppToast(err.message, true);
     } finally {
@@ -7229,7 +7504,7 @@
       const isStrong = parts.length > 0;
       const html = isStrong
         ? `🟢 <strong>Động cơ Cloud 3D + MoveNet 17-Khớp 60fps đã sẵn sàng:</strong> ${parts.join(" + ")}`
-        : `🟢 <strong>Động cơ MoveNet 17-Khớp Xương &amp; Đa Tư Thế Optical Flow 60fps đang bật sẵn trên máy Mac:</strong> Tay, bàn tay, eo/hông và chân cử động mượt ngay không cần khóa! <em>(Tuỳ chọn: dán miễn phí <code>hf_...</code> ở thanh trên cùng để mở thêm x10 lượt Cloud 3D Wan 2.2 14B)</em>.`;
+        : `🟢 <strong>Động cơ MoveNet 17-Khớp Xương &amp; Đa Tư Thế Optical Flow 60fps đang bật sẵn trên máy:</strong> Tay, bàn tay, eo/hông và chân cử động mượt ngay không cần khóa! <em>(Tuỳ chọn: dán miễn phí <code>hf_...</code> ở thanh trên cùng để mở thêm x10 lượt Cloud 3D Wan 2.2 14B)</em>.`;
       ["danceMotionCapBanner", "cookMotionCapBanner"].forEach((id) => {
         const el = document.getElementById(id);
         if (!el) return;
@@ -7241,7 +7516,7 @@
       if (topStatus) {
         topStatus.innerHTML = isStrong
           ? `Cloud 3D đã nối (${parts.join(" + ")}) + MoveNet 17-Khớp 60fps`
-          : `Tay • Bàn tay • Eo/Hông • Đầu gối/Chân cử động thật ngay trên máy Mac (0 cần khóa)`;
+          : `Tay • Bàn tay • Eo/Hông • Đầu gối/Chân cử động thật ngay trên máy (0 cần khóa)`;
       }
     } catch (_) {}
   }
@@ -7394,8 +7669,8 @@
       const pid = document.getElementById("cookPresetSelect").value || "kim_anh_lunchbox";
       const pMeta = list.find((it) => it.id === pid);
       const hfTok = (document.getElementById("topHfTokenQuickInput")?.value.trim() || document.getElementById("danceHfTokenInput").value.trim());
-      const falKey = document.getElementById("danceFalKeyInput").value.trim() || document.getElementById("creatorCloudKeyInput").value.trim();
-      const gemKey = document.getElementById("hubGeminiKeyInput")?.value.trim() || document.getElementById("creatorCloudKeyInput").value.trim();
+      const falKey = document.getElementById("danceFalKeyInput").value.trim();
+      const gemKey = document.getElementById("hubGeminiKeyInput").value.trim();
       const payload = {
         title: (pMeta?.default_title || "Vlog Nấu Ăn Dài Chuẩn Thực Tế").slice(0, 68),
         preset_id: pid,
@@ -7786,14 +8061,14 @@
 
   async function openExternalBrowserUrl(url) {
     try {
-      await fetch("/api/system/open-external", {
+      await checkedRequest("/api/system/open-external", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ url }),
       });
-      showAppToast("✓ Đã mở trên trình duyệt chính của máy Mac!");
+      showAppToast("✓ Đã mở trên trình duyệt chính của máy!");
     } catch (_) {
-      window.open(url, "_blank");
+      if (/^https?:\/\//i.test(url)) window.open(url, "_blank", "noopener,noreferrer");
     }
   }
 
@@ -7818,7 +8093,7 @@
           badge.textContent = `✅ Đã nạp cookies.txt (${st.cookies_file_kb} KB)`;
         } else {
           badge.style.color = "#94a3b8";
-          badge.textContent = `Chưa nạp tệp cookies.txt • Phát hiện trình duyệt: ${(st.detected_browsers || []).join(", ") || "Mac"}`;
+          badge.textContent = `Chưa nạp tệp cookies.txt • Phát hiện trình duyệt: ${(st.detected_browsers || []).join(", ") || "chưa tìm thấy"}`;
         }
       }
     } catch (_) {}
@@ -8211,16 +8486,62 @@
   // ===========================================================================
   // 2-WAY TELEGRAM BOT, CHANNEL AUTO-PUBLISHER & PHONE REMOTE CONTROL
   // ===========================================================================
+  // Switching rooms must not restore a recipient the user just cleared.
+  let telegramDirty = false;
+  let telegramRevision = 0;
+  function markTelegramEdited() {
+    telegramDirty = true;
+    telegramRevision++;
+  }
+  document.getElementById("telegramHubPanel").addEventListener("input", markTelegramEdited);
+
+  function telegramRecipient() {
+    const bot_token = document.getElementById("tgBotTokenInput").value.trim();
+    const chat_id = document.getElementById("tgChatIdInput").value.trim();
+    if (!bot_token || !chat_id) throw new Error("Nhập Bot Token và Chat ID nhận bài trước khi gửi.");
+    return { bot_token, chat_id };
+  }
+
+  async function saveTelegramConfig() {
+    const remote = document.getElementById("tgRemoteBotCheck").checked;
+    const raw = document.getElementById("tgAllowedUsersInput").value.trim();
+    const ids = raw ? raw.split(",").map(id => id.trim()) : [];
+    if (remote && !ids.length) throw new Error("Nhập ít nhất một ID Telegram cá nhân để bật điều khiển từ xa.");
+    if (ids.some(id => !/^[1-9]\d*$/.test(id))) {
+      throw new Error("Chỉ nhập ID Telegram cá nhân bằng số dương, cách nhau bằng dấu phẩy.");
+    }
+    const cfg = {
+      bot_token: document.getElementById("tgBotTokenInput").value.trim(),
+      default_chat_id: document.getElementById("tgChatIdInput").value.trim(),
+      allowed_user_ids: [...new Set(ids)].join(","),
+      cta_button_text: document.getElementById("tgBtnTextInput").value.trim(),
+      cta_button_url: document.getElementById("tgBtnUrlInput").value.trim(),
+      remote_bot_enabled: remote,
+      auto_compress_over_50mb: document.getElementById("tgAutoCompressCheck").checked,
+    };
+    if (remote && !cfg.bot_token) throw new Error("Nhập Bot Token để bật điều khiển từ xa.");
+    const revision = ++telegramRevision;
+    await checkedRequest("/api/telegram/config", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(cfg),
+    });
+    if (revision !== telegramRevision) throw new Error("Cấu hình đã thay đổi trong khi lưu. Kiểm tra lại trước khi gửi.");
+    telegramDirty = false;
+  }
+
   async function loadTelegramHub() {
+    const revision = telegramRevision;
     try {
       const [rCfg, rSt] = await Promise.all([fetch("/api/telegram/config"), fetch("/api/telegram/status")]);
-      if (rCfg.ok) {
-        const cfg = await rCfg.json();
+      const cfg = rCfg.ok ? await rCfg.json() : null;
+      if (cfg && !telegramDirty && revision === telegramRevision) {
         document.getElementById("tgBotTokenInput").value = cfg.bot_token || "";
         document.getElementById("tgChatIdInput").value = cfg.default_chat_id || "";
         document.getElementById("tgBtnTextInput").value = cfg.cta_button_text || "";
         document.getElementById("tgBtnUrlInput").value = cfg.cta_button_url || "";
         document.getElementById("tgRemoteBotCheck").checked = Boolean(cfg.remote_bot_enabled);
+        document.getElementById("tgAllowedUsersInput").value = cfg.allowed_user_ids || "";
         document.getElementById("tgAutoCompressCheck").checked = cfg.auto_compress_over_50mb !== false;
       }
       if (rSt.ok) {
@@ -8233,7 +8554,7 @@
           : "Chưa cấu hình Bot";
         document.getElementById("tgLogsBox").textContent =
           (st.recent_logs || []).slice(-3).join("  •  ") ||
-          "💡 Khi bật Bot 2 chiều, bạn có thể nhắn Link Video hoặc /tts từ điện thoại để máy Mac tự xử lý & gửi trả tệp!";
+          "💡 Khi bật Bot 2 chiều, bạn có thể nhắn Link Video hoặc /tts từ điện thoại để máy tự xử lý & gửi trả tệp!";
       }
     } catch (_) {}
   }
@@ -8245,18 +8566,19 @@
       btnEl.textContent = "⏳ Đang gửi...";
     }
     try {
+      if (telegramDirty) throw new Error("Hãy lưu cấu hình Telegram ở Phòng 7 trước khi gửi từ Kho Tệp.");
+      const { chat_id } = telegramRecipient();
       const r = await fetch("/api/telegram/send-media", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
+          chat_id,
           file_path: filePath,
           caption: `🎬 ${defaultTitle}`,
         }),
       });
       const d = await r.json();
       if (!r.ok) {
-        switchWorkspace("livepub", true);
-        setTimeout(() => document.getElementById("telegramHubPanel")?.scrollIntoView({ behavior: "smooth", block: "center" }), 140);
         throw new Error(parseApiError(d, "Hãy nhập Telegram Bot Token & Chat ID ở mục Liên Kết Telegram trước!"));
       }
       if (btnEl) {
@@ -8267,6 +8589,8 @@
       }
     } catch (err) {
       if (btnEl) btnEl.textContent = orig;
+      switchWorkspace("livepub", true);
+      setTimeout(() => document.getElementById("telegramHubPanel")?.scrollIntoView({ behavior: "smooth", block: "center" }), 140);
       showAppToast(err.message || "Đã xảy ra lỗi xử lý.", true);
     } finally {
       if (btnEl) btnEl.disabled = false;
@@ -8322,10 +8646,10 @@
         b.textContent = `📌 Chọn [${c.type}] ${c.title} (${c.chat_id})`;
         b.addEventListener("click", () => {
           document.getElementById("tgChatIdInput").value = c.chat_id;
+          markTelegramEdited();
         });
         box.appendChild(b);
       });
-      document.getElementById("tgChatIdInput").value = chats[0].chat_id;
       box.classList.remove("hidden");
     } catch (err) {
       showAppToast(err.message || "Đã xảy ra lỗi xử lý.", true);
@@ -8340,20 +8664,7 @@
     const orig = btn.textContent;
     btn.disabled = true;
     try {
-      const r = await fetch("/api/telegram/config", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          bot_token: document.getElementById("tgBotTokenInput").value.trim(),
-          default_chat_id: document.getElementById("tgChatIdInput").value.trim(),
-          cta_button_text: document.getElementById("tgBtnTextInput").value.trim(),
-          cta_button_url: document.getElementById("tgBtnUrlInput").value.trim(),
-          remote_bot_enabled: document.getElementById("tgRemoteBotCheck").checked,
-          auto_compress_over_50mb: document.getElementById("tgAutoCompressCheck").checked,
-        }),
-      });
-      const d = await r.json();
-      if (!r.ok) throw new Error(parseApiError(d));
+      await saveTelegramConfig();
       btn.textContent = "✓ Đã lưu cấu hình Telegram!";
       await loadTelegramHub();
       setTimeout(() => (btn.textContent = orig), 2000);
@@ -8374,8 +8685,7 @@
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          bot_token: document.getElementById("tgBotTokenInput").value.trim(),
-          chat_id: document.getElementById("tgChatIdInput").value.trim(),
+          ...telegramRecipient(),
           message: "✅ NovaCut AI Studio đã kết nối thành công với Telegram của bạn!",
         }),
       });
@@ -8393,7 +8703,7 @@
   document.getElementById("tgSendSelectedVidBtn").addEventListener("click", async (e) => {
     const vPath = pubVideoSelect.value;
     if (!vPath) return showAppToast("Hãy chọn 1 Video ở mục '1. Chọn Video từ Kho Tệp cần đăng' phía trên!", true);
-    const title = document.getElementById("pubTitleInput").value.trim() || vPath.split("/").pop();
+    const title = document.getElementById("pubTitleInput").value.trim() || vPath.split(/[\\/]/).pop();
     const desc = document.getElementById("pubDescInput").value.trim();
     const tags = document.getElementById("pubTagsInput").value.trim();
     const btn = e.currentTarget;
@@ -8401,23 +8711,13 @@
     btn.disabled = true;
     btn.textContent = "⏳ Đang đẩy video lên Telegram...";
     try {
-      // Save current fields first so token/chat_id in inputs apply immediately
-      await fetch("/api/telegram/config", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          bot_token: document.getElementById("tgBotTokenInput").value.trim(),
-          default_chat_id: document.getElementById("tgChatIdInput").value.trim(),
-          cta_button_text: document.getElementById("tgBtnTextInput").value.trim(),
-          cta_button_url: document.getElementById("tgBtnUrlInput").value.trim(),
-          remote_bot_enabled: document.getElementById("tgRemoteBotCheck").checked,
-          auto_compress_over_50mb: document.getElementById("tgAutoCompressCheck").checked,
-        }),
-      });
+      const { chat_id } = telegramRecipient();
+      await saveTelegramConfig();
       const r = await fetch("/api/telegram/send-media", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
+          chat_id,
           file_path: vPath,
           caption: [title, desc, tags].filter(Boolean).join("\n\n"),
         }),
@@ -8483,9 +8783,9 @@
 
   function updateSpUndoButtons() {
     spUndoBtn.disabled = state.spUndoStack.length === 0;
-    spUndoBtn.textContent = `↩️ Quay lại bước trước (Undo: ${state.spUndoStack.length})`;
+    spUndoBtn.textContent = `↶ Hoàn tác (${state.spUndoStack.length})`;
     spRedoBtn.disabled = state.spRedoStack.length === 0;
-    spRedoBtn.textContent = `↪️ Làm lại (Redo: ${state.spRedoStack.length})`;
+    spRedoBtn.textContent = `↷ Làm lại (${state.spRedoStack.length})`;
   }
 
   function pushSplicerUndo() {
@@ -8537,7 +8837,7 @@
     return {
       id: uid("spc"),
       path: meta.path,
-      name: meta.name || meta.path.split("/").pop(),
+      name: meta.name || meta.path.split(/[\\/]/).pop(),
       is_image: Boolean(meta.is_image),
       duration: dur,
       width: meta.width || 1920,
@@ -8834,23 +9134,26 @@
   // Vault Search & Temp Cache Cleaner
   document.getElementById("vaultSearchInput").addEventListener("input", () => renderVaultGrid());
   document.getElementById("vaultClearCatBtn").addEventListener("click", async () => {
-    const catName = state.vaultFilter ? `ngăn "${state.vaultFilter}"` : "TẤT CẢ các ngăn trong Kho Tệp";
+    const category = state.vaultFilter || null;
+    const catName = category ? `ngăn "${category}"` : "TẤT CẢ các ngăn trong Kho Tệp";
     const ok = await openCustomConfirmModal(
       `🗑️ Xoá sạch tệp trong ${catName}?`,
-      `Hành động này sẽ xoá vĩnh viễn các tệp trong ${catName}. Bạn có chắc chắn muốn tiếp tục?`,
+      `Xóa vĩnh viễn mọi tệp trong ${catName}, bao gồm các trang khác và tệp không khớp với từ khóa tìm kiếm.`,
       "🗑️ Xoá sạch ngay"
     );
     if (!ok) return;
-    vaultGrid.querySelectorAll(".dl-card").forEach((c) => releaseMediaInCard(c));
-    const r = await fetch("/api/storage/clear-category", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ category: state.vaultFilter || null }),
-    });
-    const d = await r.json();
-    showAppToast(`✓ Đã xoá ${d.deleted_count || 0} tệp!`);
-    await refreshVaultData();
-    await loadDownloadsList();
+    try {
+      const d = await checkedRequest("/api/storage/clear-category", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ category }),
+      });
+      showAppToast(`✓ Đã xoá ${d.deleted_count} tệp!`);
+      await refreshVaultData();
+      await loadDownloadsList();
+    } catch (err) {
+      showAppToast(err.message, true);
+    }
   });
   document.getElementById("vaultCleanCacheBtn").addEventListener("click", async (e) => {
     const btn = e.currentTarget;
@@ -8904,7 +9207,7 @@
         <video controls playsinline src="${d.stream_url}&t=${Date.now()}" style="width:100%;max-height:300px;border-radius:9px;background:#000;"></video>
         <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:8px;">
           <a class="btn-download-main" href="${d.download_url}" download>⬇️ Tải Video Ghép Đôi (${d.name})</a>
-          <button type="button" class="btn-ghost-sm ss-find">📂 Mở Finder</button>
+          <button type="button" class="btn-ghost-sm ss-find">📂 Mở thư mục</button>
           <button type="button" class="btn-send-tr ss-edit">✂️ Đưa Sang Phòng Edit</button>
         </div>
       `;
@@ -8946,7 +9249,7 @@
           <span>✅ Đã xuất xong: <strong>${d.name}</strong> (${d.orig_mb} MB → <strong>${d.new_mb} MB</strong>)</span>
           <div style="display:flex;gap:6px;">
             <a class="btn-ghost-sm" href="${d.download_url}" download>⬇️ Tải Về</a>
-            <button type="button" class="btn-ghost-sm qu-find">📂 Finder</button>
+            <button type="button" class="btn-ghost-sm qu-find">📂 Thư mục</button>
           </div>
         </div>
       `;
@@ -9009,7 +9312,7 @@
             <div style="display:flex;gap:8px;flex-wrap:wrap;">
               <a class="btn-download-main" href="${d.download_url}" download>⬇️ Tải Ảnh Bìa (.JPG)</a>
               <button type="button" class="btn-probe th-mac">💾 Lưu Về Downloads</button>
-              <button type="button" class="btn-ghost th-find">📂 Mở Finder</button>
+              <button type="button" class="btn-ghost th-find">📂 Mở thư mục</button>
               <button type="button" class="btn-send-tr th-to-sp">🎞️ Chèn Làm Ảnh Mở Đầu Ở Bàn Cắt Ghép</button>
             </div>
           </div>
@@ -9064,17 +9367,12 @@
     }
   });
 
-  // Ingestion 2: 0-second 10GB+ Mac File Picker
+  // Ingestion 2: Native file picker
   document.getElementById("spPickBigFileBtn").addEventListener("click", async (e) => {
     const btn = e.currentTarget;
     btn.disabled = true;
     try {
-      const r = await fetch("/api/storage/pick-local-file", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ kind: "video" }),
-      });
-      const d = await r.json();
+      const d = await pickLocalVideo();
       if (d.picked && d.abs_path) {
         await addPathToSplicer(d.abs_path);
       }
@@ -9233,6 +9531,15 @@
   });
   document.getElementById("spBgmVolRange").addEventListener("input", (e) => {
     document.getElementById("spBgmVolLbl").textContent = `${e.target.value}%`;
+  });
+  const spBgmFileInput = document.getElementById("spBgmFileInput");
+  spBgmFileInput.addEventListener("change", () => {
+    state.spUploadedBgmPath = "";
+    if (spBgmFileInput.files.length) spBgmVaultSelect.value = "";
+  });
+  spBgmVaultSelect.addEventListener("change", () => {
+    state.spUploadedBgmPath = "";
+    if (spBgmVaultSelect.value) spBgmFileInput.value = "";
   });
   document.getElementById("spBgmClearBtn").addEventListener("click", () => {
     document.getElementById("spBgmFileInput").value = "";
@@ -9437,7 +9744,7 @@
           <span><strong>Tập ${pt.part}:</strong> ${pt.name} (${pt.duration}s)</span>
           <div class="layer-actions">
             <a class="btn-ghost-sm" href="${pt.download_url}" download>⬇️ Tải</a>
-            <button type="button" class="btn-ghost-sm pt-find">📂 Finder</button>
+            <button type="button" class="btn-ghost-sm pt-find">📂 Thư mục</button>
             <button type="button" class="btn-ghost-sm pt-add">➕ Đưa lên Timeline</button>
           </div>
         `;
@@ -9463,12 +9770,12 @@
       const r = await fetch("/api/memory/batches");
       if (!r.ok) return;
       const batches = await r.json();
-      if (!batches.length) return;
+      if (!batches.length || state.aiScenes.length) return;
       const d = batches[0];
-      state.activeProfileId = d.profile_id || null;
+      state.activeProfileId = d.profile?.profile_id || d.profile_id || null;
       state.lastBatchClips = d.clips || [];
-      state.aiScenes = (d.clips || []).map((cl) => ({
-        scene_number: cl.clip_number,
+      state.aiScenes = d.scenes_for_render || (d.clips || []).map((cl, i) => ({
+        scene_number: cl.clip_index || cl.clip_number || i + 1,
         title: cl.clip_title,
         speaker_role: cl.speaker_role || "narrator",
         narration: cl.narration,
@@ -9477,14 +9784,14 @@
         camera_motion: cl.camera_motion || "zoom_in",
         duration_hint: cl.duration_seconds || 5.2,
       }));
-      if (d.character_dna) document.getElementById("characterBibleInput").value = d.character_dna;
+      const bible = d.profile ? [d.profile.immutable_character_dna, d.profile.immutable_outfit_dna].filter(Boolean).join(" · ") : d.character_dna;
+      if (bible) document.getElementById("characterBibleInput").value = bible;
       renderSceneCardsFromClips(state.lastBatchClips);
     } catch (_) {}
   }
 
   async function boot() {
-    const r = await fetch("/api/config", { cache: "no-store" });
-    const cfg = await r.json();
+    const cfg = await checkedRequest("/api/config", { cache: "no-store" });
     if (cfg.app_version && cfg.app_version !== CLIENT_APP_VERSION && !window.location.search.includes(cfg.app_version)) {
       window.location.replace(`/?v=${encodeURIComponent(cfg.app_version)}`);
       return;
@@ -9553,9 +9860,8 @@
       if (idx === 0) document.getElementById("storyIdeaInput").value = p.idea;
     });
 
-    const accR = await fetch("/api/publisher/accounts");
-    if (accR.ok) {
-      const acc = await accR.json();
+    async function loadPublisherAccounts() {
+      const acc = await checkedRequest("/api/publisher/accounts");
       document.getElementById("accYtToken").value = acc.youtube_access_token || "";
       document.getElementById("accYtRefresh").value = acc.youtube_refresh_token || "";
       document.getElementById("accYtClientId").value = acc.youtube_client_id || "";
@@ -9566,19 +9872,15 @@
       document.getElementById("accWebhookUrl").value = acc.webhook_url || "";
     }
 
-    await refreshVaultData();
-    await loadDownloadsList();
-    await loadTranslateHistory();
-    await loadTtsHistory();
-    await loadSavedLiveNicks();
-    await loadLiveSessions();
-    await loadPubHistory();
-    await loadTelegramHub();
-    await loadAiHubConfig();
-    await loadCapcutHubStatus();
-    await loadMemoryProfiles();
-    await loadLatestBatchReadOnly();
-    await loadAiCreatorHistory();
+    // One unavailable service should not prevent the other rooms from starting.
+    const startup = await Promise.allSettled([
+      loadPublisherAccounts(), refreshVaultData(), loadDownloadsList(), loadTranslateHistory(),
+      loadTtsHistory(), loadSavedLiveNicks(), loadLiveSessions(), loadPubHistory(),
+      loadTelegramHub(), loadAiHubConfig(), loadCapcutHubStatus(), loadMemoryProfiles(),
+      loadLatestBatchReadOnly(), loadAiCreatorHistory(),
+    ]);
+    const failed = startup.find(result => result.status === "rejected");
+    if (failed) showAppToast(`Một số dữ liệu chưa tải được. ${failed.reason.message}`, true);
   }
 
   // ===========================================================================
@@ -9625,18 +9927,10 @@
     document.getElementById("aiHubModal").classList.add("hidden");
   });
   document.getElementById("openGeminiKeyUrlBtn").addEventListener("click", async () => {
-    await fetch("/api/system/open-external", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ url: "https://aistudio.google.com/apikey" }),
-    });
+    await openExternalBrowserUrl("https://aistudio.google.com/apikey");
   });
   document.getElementById("openOpenaiKeyUrlBtn").addEventListener("click", async () => {
-    await fetch("/api/system/open-external", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ url: "https://platform.openai.com/api-keys" }),
-    });
+    await openExternalBrowserUrl("https://platform.openai.com/api-keys");
   });
 
   document.getElementById("saveAiHubBtn").addEventListener("click", async (ev) => {
@@ -9666,7 +9960,8 @@
       const d = await r.json();
       if (!r.ok) throw new Error(parseApiError(d));
       await loadAiHubConfig();
-      document.getElementById("aiHubTestResult").textContent = "✓ Đã lưu cấu hình kết nối AI trên máy Mac!";
+      document.dispatchEvent(new Event("novacut:providers"));
+      document.getElementById("aiHubTestResult").textContent = "✓ Đã lưu cấu hình kết nối AI trên máy!";
       showAppToast("✓ Đã lưu cấu hình kết nối Gemini / ChatGPT / DeepSeek!");
     } catch (err) {
       showAppToast(err.message, true);
@@ -9839,10 +10134,13 @@
       });
       const d = await r.json();
       if (!r.ok) throw new Error(parseApiError(d));
-      showAppToast(`✅ Đã tạo dự án CapCut "${d.draft_name}" (${d.subtitle_count} câu Sub rời)!`);
+      const result = d.indexed
+        ? `Đã thêm “${d.draft_name}” vào CapCut và lưu ZIP trong Kho tệp.`
+        : `Đã lưu “${d.draft_name}” dạng ZIP trong Kho tệp.`;
+      showAppToast([result, d.notice].filter(Boolean).join(" "));
       const resBox = document.getElementById("capcutExportResult");
       if (resBox) {
-        resBox.textContent = `✅ Đã đẩy "${d.draft_name}" vào CapCut (${d.width}×${d.height}, ${d.subtitle_count} câu Sub rời${d.has_dub_track ? " + Track Giọng AI" : ""}) & lưu gói .ZIP trong Kho!`;
+        resBox.textContent = [result, `${d.width}×${d.height} • ${d.subtitle_count} phụ đề${d.has_dub_track ? " • có giọng đọc" : ""}.`, d.notice].filter(Boolean).join(" ");
       }
       await refreshVaultData();
       await loadCapcutHubStatus();
@@ -9862,9 +10160,9 @@
       if (!r.ok) return;
       const d = await r.json();
       const badge = document.getElementById("capcutVerBadge");
-      badge.textContent = d.capcut_installed ? `v${d.capcut_version || "Mac"}` : "";
+      badge.textContent = d.capcut_version ? `v${d.capcut_version}` : d.platform || "";
       document.getElementById("capcutEnvSummary").textContent = d.capcut_installed
-        ? `✅ Đã phát hiện CapCut Desktop ${d.capcut_version} tại ${d.capcut_app_path} • Thư mục dự án: ${d.draft_root}`
+        ? `✅ Đã phát hiện CapCut Desktop tại ${d.capcut_app_path} • Thư mục dự án: ${d.draft_root}`
         : `ℹ️ Sẵn sàng đóng gói dự án CapCut (.ZIP + JSON) tại ${d.draft_root}`;
 
       // Populate source jobs & vault videos in CapCut modal
@@ -9950,10 +10248,7 @@
     document.getElementById("capcutHubModal").classList.add("hidden");
   });
   document.getElementById("refreshCapcutDraftsBtn").addEventListener("click", loadCapcutHubStatus);
-  document.getElementById("launchCapcutAppBtn").addEventListener("click", async () => {
-    await fetch("/api/capcut/open-app", { method: "POST" });
-    showAppToast("🚀 Đang mở ứng dụng CapCut Desktop...");
-  });
+  document.getElementById("launchCapcutAppBtn").addEventListener("click", openCapcut);
   document.getElementById("runCapcutExportBtn").addEventListener("click", (ev) => {
     const jid = document.getElementById("ccSourceJobSelect").value;
     const vpath = document.getElementById("ccSourceVaultSelect").value;
@@ -10093,6 +10388,33 @@
     }
   });
 
+  const dramaUrl = document.getElementById("dhAutoUrlInput");
+  const dramaFile = document.getElementById("dhAutoVideoFileInput");
+  const dramaVault = document.getElementById("dhAutoVaultSelect");
+  function selectDramaUrl(url) {
+    dramaFile.value = "";
+    dramaVault.value = "";
+    dramaUrl.value = url;
+  }
+  dramaUrl.addEventListener("input", () => {
+    if (dramaUrl.value.trim()) {
+      dramaVault.value = "";
+      dramaFile.value = "";
+    }
+  });
+  dramaFile.addEventListener("change", () => {
+    if (dramaFile.files.length) {
+      dramaVault.value = "";
+      dramaUrl.value = "";
+    }
+  });
+  dramaVault.addEventListener("change", () => {
+    if (dramaVault.value) {
+      dramaFile.value = "";
+      dramaUrl.value = "";
+    }
+  });
+
   async function runDramaSearch(customQuery = null) {
     const grid = document.getElementById("dhSearchResultsGrid");
     const banner = document.getElementById("dhSearchMetaBanner");
@@ -10150,16 +10472,16 @@
       grid.querySelectorAll(".dl-card").forEach((card) => {
         const it = items[Number(card.dataset.idx)];
         card.querySelector(".dh-card-auto-btn").addEventListener("click", () => {
-          document.getElementById("dhAutoUrlInput").value = it.url;
+          selectDramaUrl(it.url);
           document.getElementById("dhAutoTitleInput").value = it.title_vi;
-          document.getElementById("dhAutoVaultSelect").value = "";
           switchDramaHubTab("dh-factory");
           showAppToast(`🐉 Đã nạp «${it.title_vi.slice(0, 42)}» vào Xưởng Tự Động A→Z — bấm nút cam để chạy ngay!`);
         });
         card.querySelector(".dh-card-eps-btn").addEventListener("click", () => inspectDramaSeriesEpisodes(it.url, it.title_vi));
         card.querySelector(".dh-card-room2-btn").addEventListener("click", () => {
           switchWorkspace("translator", true);
-          document.getElementById("videoUrlInput").value = it.url;
+          switchTranslatorTab("url", false);
+          document.getElementById("biliUrlInput").value = it.url;
           sourceLangSelect.value = "zh";
           showAppToast("🌐 Đã chuyển link phim sang Phòng 2 (Dịch & Gắn Sub chi tiết)!");
         });
@@ -10201,7 +10523,7 @@
           </div>
         `;
         row.querySelector(".ep-do-auto").addEventListener("click", () => {
-          document.getElementById("dhAutoUrlInput").value = ep.url;
+          selectDramaUrl(ep.url);
           document.getElementById("dhAutoTitleInput").value = eps.length > 1 ? `${d.title_vi} – Tập ${ep.ep_num}` : d.title_vi;
           switchDramaHubTab("dh-factory");
         });
@@ -10304,7 +10626,10 @@
       switchDramaHubTab("dh-autopost");
       await loadDramaJobsHistory();
       const sel = document.getElementById("dhBatchDramaJobSelect");
-      if (sel) sel.value = j.drama_id;
+      if (sel) {
+        sel.value = j.drama_id;
+        batchFiles.selectedIndex = -1;
+      }
       document.getElementById("dhBatchSeriesTitleInput").value = j.title_vi || "";
       showAppToast(`🚀 Đã chọn trọn bộ ${(j.episodes || []).length} tập — bấm Xếp Hàng Đăng để tự đăng lần lượt!`);
     };
@@ -10322,7 +10647,7 @@
           <textarea rows="3" readonly style="font-size:11.8px;line-height:1.4;">${escapeHtml(ep.viral_caption)}</textarea>
           <div style="display:flex;gap:6px;flex-wrap:wrap;">
             <button type="button" class="btn-ghost-sm dh-ep-copy-cap" style="border-color:#34d399;color:#6ee7b7;">📋 Copy Caption Reels</button>
-            <button type="button" class="btn-ghost-sm dh-ep-finder">📂 Finder</button>
+            <button type="button" class="btn-ghost-sm dh-ep-finder">📂 Thư mục</button>
             <button type="button" class="btn-ghost-sm dh-ep-capcut">✂️ Đẩy CapCut</button>
           </div>
         </div>`
@@ -10497,8 +10822,7 @@
       box.querySelectorAll(".dh-hist-del").forEach((b) => {
         const card = b.closest(".dl-card");
         b.addEventListener("click", async () => {
-          await fetch(`/api/dramahub/jobs/${encodeURIComponent(card.dataset.did)}`, { method: "DELETE" });
-          loadDramaJobsHistory();
+          await removeHistoryItem(`/api/dramahub/jobs/${encodeURIComponent(card.dataset.did)}`, b, loadDramaJobsHistory);
         });
       });
     } catch (_) {}
@@ -10577,6 +10901,15 @@
   });
 
   // Tab 9.4: Batch Series Drip-Publisher & Daily Golden-Hour Scheduler
+  const batchDrama = document.getElementById("dhBatchDramaJobSelect");
+  const batchFiles = document.getElementById("dhBatchVaultMultiSelect");
+  batchDrama.addEventListener("change", () => {
+    if (batchDrama.value) batchFiles.selectedIndex = -1;
+  });
+  batchFiles.addEventListener("change", () => {
+    if (batchFiles.selectedOptions.length) batchDrama.value = "";
+  });
+
   function collectDramaPubPlatforms() {
     const plats = [];
     if (document.getElementById("dhPlatFbCheck").checked) plats.push("facebook");
@@ -10586,6 +10919,14 @@
     return plats;
   }
 
+  const dailyPlatforms = document.querySelectorAll("#dhDailyPlatforms input");
+  const dailyEnabled = document.getElementById("dhDailyEnableCheck");
+  const dailyTimes = document.getElementById("dhDailyTimesInput");
+  let dailyEdits = false;
+  for (const input of [dailyEnabled, dailyTimes, ...dailyPlatforms]) {
+    input.addEventListener("input", () => { dailyEdits = true; });
+  }
+
   async function loadDramaBatches() {
     try {
       const r = await fetch("/api/dramahub/batches");
@@ -10593,10 +10934,11 @@
       const d = await r.json();
       document.getElementById("dh24hCountBadge").textContent = `24h qua: ${d.posts_last_24h || 0} bài đã đăng`;
       const dc = d.daily_config || {};
-      if (dc.daily_times && dc.daily_times.length) {
-        document.getElementById("dhDailyTimesInput").value = dc.daily_times.join(", ");
+      if (!dailyEdits) {
+        if (dc.daily_times?.length) dailyTimes.value = dc.daily_times.join(", ");
+        dailyEnabled.checked = Boolean(dc.enabled);
+        dailyPlatforms.forEach(input => { input.checked = (dc.platforms || []).includes(input.value); });
       }
-      document.getElementById("dhDailyEnableCheck").checked = Boolean(dc.enabled);
 
       const box = document.getElementById("dhBatchesList");
       const list = d.batches || [];
@@ -10616,7 +10958,7 @@
             <strong style="font-size:13.5px;color:#f8fafc;">🎬 ${escapeHtml(b.series_title)} → ${(b.platforms || []).join(" + ").toUpperCase()}</strong>
             <div class="small-note" style="color:#cbd5e1;">Còn ${waitCnt} tập chờ lên sóng</div>
             <div style="display:flex;gap:6px;flex-wrap:wrap;">
-              ${waitCnt > 0 ? `<button type="button" class="btn-ghost-sm dh-b-act" data-act="post_next_now" style="border-color:#34d399;color:#6ee7b7;">⚡ Đăng Tập Kế Tiếp Ngay</button>` : ""}
+              ${b.status === "running" && waitCnt > 0 && !(b.items || []).some(x => x.status === "posting") ? `<button type="button" class="btn-ghost-sm dh-b-act" data-act="post_next_now" style="border-color:#34d399;color:#6ee7b7;">⚡ Đăng Tập Kế Tiếp Ngay</button>` : ""}
               ${b.status === "running" ? `<button type="button" class="btn-ghost-sm dh-b-act" data-act="pause">⏸️ Tạm dừng</button>` : ""}
               ${b.status === "paused" ? `<button type="button" class="btn-ghost-sm dh-b-act" data-act="resume">▶️ Tiếp tục</button>` : ""}
               ${b.status !== "cancelled" && b.status !== "completed" ? `<button type="button" class="btn-ghost-sm dh-b-act" data-act="cancel" style="color:#fca5a5;">✖ Huỷ loạt</button>` : ""}
@@ -10628,14 +10970,20 @@
       box.querySelectorAll(".dh-b-act").forEach((btn) => {
         const bid = btn.closest(".dl-card").dataset.bid;
         btn.addEventListener("click", async () => {
-          const cr = await fetch(`/api/dramahub/batches/${encodeURIComponent(bid)}/control`, {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ action: btn.dataset.act }),
-          });
-          if (cr.ok) {
+          const controls = btn.closest(".dl-card").querySelectorAll(".dh-b-act");
+          controls.forEach(b => b.disabled = true);
+          try {
+            await checkedRequest(`/api/dramahub/batches/${encodeURIComponent(bid)}/control`, {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ action: btn.dataset.act }),
+            });
             showAppToast("✓ Đã cập nhật trạng thái loạt đăng!");
-            setTimeout(loadDramaBatches, 600);
+          } catch (err) {
+            showAppToast(err.message, true);
+          } finally {
+            await loadDramaBatches();
+            controls.forEach(b => b.disabled = false);
           }
         });
       });
@@ -10678,24 +11026,24 @@
   });
 
   document.getElementById("dhSaveDailyAutopostBtn").addEventListener("click", async () => {
-    const times = document
-      .getElementById("dhDailyTimesInput")
-      .value.split(",")
-      .map((s) => s.trim())
-      .filter(Boolean);
-    const plats = collectDramaPubPlatforms();
-    const r = await fetch("/api/dramahub/daily-autopost", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        enabled: document.getElementById("dhDailyEnableCheck").checked,
-        daily_times: times,
-        platforms: plats.length ? plats : ["facebook"],
-      }),
-    });
-    if (r.ok) {
+    const times = dailyTimes.value.split(",").map(s => s.trim()).filter(Boolean);
+    const plats = Array.from(dailyPlatforms).filter(input => input.checked).map(input => input.value);
+    const enabled = dailyEnabled.checked;
+    if (enabled && !plats.length) return showAppToast("Chọn ít nhất một nền tảng trước khi bật lịch đăng.", true);
+    if (enabled && (!times.length || times.some(t => !/^([01]\d|2[0-3]):[0-5]\d$/.test(t)))) {
+      return showAppToast("Kiểm tra giờ đăng. Mỗi giờ phải có dạng HH:MM, ví dụ 09:30.", true);
+    }
+    try {
+      await checkedRequest("/api/dramahub/daily-autopost", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ enabled, daily_times: times, platforms: plats }),
+      });
+      dailyEdits = false;
       await loadDramaBatches();
       showAppToast("⏰ Đã lưu Lịch Giờ Vàng tự động đăng hàng ngày!");
+    } catch (err) {
+      showAppToast(err.message, true);
     }
   });
 
@@ -10768,5 +11116,5 @@
     loadDramaBatches();
   }
 
-  boot();
+  boot().catch(err => showAppToast(`Không thể khởi động NovaCut. ${err.message}`, true));
 })();

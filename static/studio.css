@@ -1,0 +1,156 @@
+/* Shared shell. The project and editing tools keep their original controls. */
+:root {
+  --bg-dark: #0b1020;
+  --card-bg: #141d30;
+  --card-border: #26344d;
+  --text-muted: #a6b5cc;
+  --studio-accent: #7dd3fc;
+  --studio-hover: #202e46;
+  --studio-active: #173653;
+  --radius-lg: 16px;
+  --radius-md: 10px;
+}
+body { background: radial-gradient(ellipse at 25% 0, #14223b 0, transparent 750px), var(--bg-dark); }
+.bg-glow { display: none; }
+.main-grid { gap: 16px; margin-top: 20px; }
+.topbar { background: rgb(11 16 32 / 96%); border-color: var(--card-border); }
+.topbar-inner, .studio-actions, .creator-tabs, .super-nav, .studio-brand button, .studio-menu summary {
+  display: flex;
+  align-items: center;
+}
+.topbar-inner { min-height: 68px; padding-block: 12px; gap: 12px; }
+.studio-actions { gap: 10px; }
+.super-nav { gap: 4px; }
+.topbar button, .studio-menu summary, .creator-tabs button {
+  font: inherit;
+  cursor: pointer;
+  border-radius: 9px;
+  color: var(--text-muted);
+  border: 1px solid transparent;
+  font-size: 13px;
+  font-weight: 560;
+  transition: background-color .14s ease, color .14s ease;
+  min-height: 36px;
+  padding: 7px 12px;
+  background: transparent;
+  white-space: nowrap;
+  box-shadow: none;
+}
+.studio-brand { line-height: 1.25; }
+.studio-brand button { gap: 9px; color: var(--text-main); font-size: 18px; font-weight: 750; letter-spacing: -.6px; padding: 0; }
+.studio-brand-sub { color: var(--text-muted); font-weight: 480; }
+.topbar .btn-hub-pill, #studioSettings summary { border-color: #304363; color: #d9eafa; }
+.studio-actions .nav-history-bar { flex-wrap: nowrap; gap: 1px; }
+.studio-actions .btn-back-nav { font-size: 19px; padding: 2px 6px; width: 32px; }
+.studio-actions .btn-back-nav:disabled { cursor: default; }
+.topbar :is(button, summary):not(:disabled):hover, .creator-tabs button:hover, .studio-menu[open] summary {
+  color: var(--text-main);
+  background: var(--studio-hover);
+  box-shadow: none;
+  transform: none;
+}
+.topbar .super-nav .ws-btn.active, .super-nav .studio-menu.is-current summary {
+  color: #b8e9ff;
+  background: var(--studio-active);
+  border-color: #2d516d;
+}
+.studio-menu { position: relative; }
+.studio-menu:not([open]) > .studio-list { display: none; }
+.studio-menu summary { gap: 8px; list-style: none; user-select: none; }
+.studio-menu summary::-webkit-details-marker { display: none; }
+#studioTools summary::after {
+  content: "";
+  width: 6px;
+  height: 6px;
+  border: solid currentColor;
+  border-width: 0 1.5px 1.5px 0;
+  transform: translateY(-2px) rotate(45deg);
+}
+#studioTools[open] summary::after { transform: translateY(2px) rotate(225deg); }
+#studioSettings summary { padding: 8px; }
+.studio-list {
+  position: absolute;
+  right: 0;
+  top: calc(100% + 9px);
+  display: grid;
+  min-width: 238px;
+  max-width: calc(100vw - 28px);
+  max-height: min(65dvh, 480px);
+  overflow: auto;
+  z-index: 2;
+  padding: 6px;
+  background: #152138;
+  border: 1px solid #324361;
+  border-radius: 13px;
+  box-shadow: 0 15px 35px rgb(0 0 0 / 36%);
+}
+.studio-list button { display: flex; align-items: center; gap: 14px; justify-content: space-between; color: #e0eaf8; text-align: left; }
+.studio-list kbd, #capcutVerBadge { color: var(--text-muted); font-size: 11px; }
+.studio-list strong { font-size: 13px; padding: 6px 12px 0; }
+.studio-list hr { margin: 6px 0; border: 0; border-top: 1px solid #334155; }
+.studio-list .folder-path { white-space: normal; overflow-wrap: anywhere; padding: 4px 12px 9px; width: min(282px, calc(100vw - 44px)); }
+.creator-tabs { gap: 4px; margin-bottom: 16px; overflow-x: auto; padding: 0 1px 1px; border-bottom: 1px solid var(--card-border); }
+.creator-tabs button { position: relative; min-height: 42px; padding: 10px 15px; border-radius: 7px 7px 0 0; }
+.creator-tabs button.active { color: var(--studio-accent); background: none; }
+.creator-tabs button.active::after {
+  content: "";
+  position: absolute;
+  bottom: -2px;
+  inset-inline: 8px;
+  height: 3px;
+  border-radius: 3px;
+  background: #38bdf8;
+}
+.topbar :is(button,summary):focus-visible, .creator-tabs button:focus-visible { outline: 2px solid var(--studio-accent); outline-offset: -2px; }
+#ws-creator:not([data-tab="c-dance"]):not([data-tab="c-cooking"]):not([data-tab="c-mc"]) #topGpuQuickBar,
+#ws-creator:is([data-tab="c-muse"], [data-tab="c-plan"]) :is(#aiCreatorHistoryCard,#aiCreatorResultCard) {
+  display: none !important;
+}
+.ws-pane { scroll-margin-top: 85px; min-width: 0; }
+.card { box-shadow: 0 10px 30px rgb(0 0 0 / 12%); }
+.ws-pane .dl-hero-head { gap: 8px; }
+.ws-pane .dl-hero-head :is(h2,h3) { font-size: 20px; letter-spacing: -.45px; font-weight: 670; }
+.ws-pane .dl-hero-head .field-hint { color: var(--text-muted); margin-top: 3px; }
+#ws-downloader .platform-badges { display: none; }
+.input-tabs .tab-btn.active { background: var(--studio-active); border-color: #2d516d; color: #c9eeff; box-shadow: none; }
+@media (max-width: 1020px) {
+  .studio-brand-sub { display: none; }
+  .studio-actions { gap: 6px; }
+  .super-nav .ws-btn, #studioTools summary { padding-inline: 9px; }
+}
+@media (max-width: 865px) {
+  .topbar-inner { gap: 7px; padding-block: 9px; }
+  .super-nav { order: 3; width: 100%; justify-content: center; }
+  .studio-brand-sub { display: inline; }
+  .main-grid { margin-top: 12px; }
+  .creator-tabs { display: grid; grid-template-columns: repeat(4, minmax(0,1fr)); gap: 2px; padding: 0; margin-bottom: 12px; border: none; }
+  .creator-tabs button { min-height: 36px; padding: 6px 3px; white-space: normal; border-radius: 8px; }
+  .creator-tabs button.active { background: var(--studio-active); }
+  .creator-tabs button.active::after { display: none; }
+  .ws-pane { scroll-margin-top: 120px; }
+}
+@media (max-width: 600px) {
+  .container { padding-inline: 14px; }
+  .topbar .super-nav { gap: 0; justify-content: space-between; }
+  .studio-brand-sub { display: none; }
+  .topbar .studio-brand button { font-size: 16px; gap: 6px; }
+  .topbar .studio-brand svg { width: 25px; height: 25px; }
+  .topbar .super-nav .ws-btn, #studioTools summary, .creator-tabs button, .topbar .btn-hub-pill { font-size: 12px; padding-inline: 6px; }
+  .topbar .studio-list .ws-btn { padding-inline: 10px; font-size: 14px; min-height: 42px; }
+  #studioToolsLabel { overflow: hidden; max-width: 70px; text-overflow: ellipsis; }
+  .studio-actions .btn-back-nav { width: 27px; }
+  .card { padding: 15px; }
+  #ws-translator #trConfigCard > .input-tabs { grid-template-columns: repeat(3,minmax(0,1fr)); }
+  #ws-translator #trConfigCard > .input-tabs .tab-btn { padding: 6px; min-height: 36px; font-size: 12px; }
+  #ws-tts > .input-tabs, #ws-dramahub > .input-tabs { grid-template-columns: 1fr 1fr; }
+}
+@media (max-width: 365px) {
+  .topbar .super-nav > .ws-btn, #studioTools summary { font-size: 11px; padding-inline: 3px; gap: 5px; }
+  .studio-actions { gap: 3px; }
+  .topbar .studio-brand svg { display: none; }
+  #studioToolsLabel { max-width: 45px; }
+}
+@media (max-height: 540px) { .topbar { position: relative; } }
+.studio-cadence { margin-top: 12px; }
+.studio-cadence summary { color: var(--studio-accent); font-size: 14px; cursor: pointer; }
+.studio-cadence[open] summary { margin-bottom: 10px; }
