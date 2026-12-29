@@ -20,7 +20,7 @@ Tổ hợp sản xuất, tải, phiên dịch lồng tiếng, đọc kịch bả
 
 Bản này nhắm tới máy tính 64-bit. Chưa xác nhận Windows 7/8/8.1, Windows 32-bit, Windows ARM hoặc mọi cấu hình GPU. Trên Linux, hộp chọn tệp cần Zenity, KDialog hoặc Tk. Khi không mở được hộp thoại, hãy chọn video bằng trình duyệt và nhập đường dẫn thư mục lưu.
 
-**Phạm vi cài đặt.** Bạn có thể mở giao diện và dùng các công cụ dựng video trên máy mà không cần khóa AI. Muse cần Gateway và tài khoản. Mô hình giọng nói, Whisper và các công cụ bổ sung tải khi cần. Dịch vụ bên ngoài có thể yêu cầu mạng, hạn mức hoặc phí. Nhận dạng bằng MLX chỉ dành cho Apple Silicon và quét chữ bằng Apple Vision cần macOS. Các máy khác dùng Faster-Whisper để nhận dạng lời nói. CapCut trên Windows và Linux nhận gói ZIP để chuyển thủ công, không tự đưa bản nháp vào ứng dụng.
+**Phạm vi cài đặt.** Bạn có thể mở giao diện và dùng các công cụ dựng video trên máy mà không cần khóa AI. Chế độ Muse tự động cần Gateway. Chế độ tài khoản web chỉ cần đăng nhập trên trang của dịch vụ để tạo và tải clip. Mô hình giọng nói, Whisper và các công cụ bổ sung tải khi cần. Dịch vụ bên ngoài có thể yêu cầu mạng, hạn mức hoặc phí. Nhận dạng bằng MLX chỉ dành cho Apple Silicon và quét chữ bằng Apple Vision cần macOS. Các máy khác dùng Faster-Whisper để nhận dạng lời nói. CapCut trên Windows và Linux nhận gói ZIP để chuyển thủ công, không tự đưa bản nháp vào ứng dụng.
 
 **Dữ liệu cá nhân.** Video xuất mặc định ở `Output_Files`. Giữ riêng `.env`, `workspace`, `.runtime` và thư mục thành phẩm. Khi cập nhật hãy sao lưu dự án, không chép môi trường `.venv` giữa các máy. Chỉ chạy NovaCut trên máy cá nhân tin cậy. Địa chỉ máy chủ mặc định là `127.0.0.1`.
 
@@ -28,26 +28,46 @@ Bản này nhắm tới máy tính 64-bit. Chưa xác nhận Windows 7/8/8.1, Wi
 
 Mở **Tạo phim AI → Từ ý tưởng**. Bấm logo NovaCut để về đây từ bất kỳ phòng nào. Các phòng còn lại nằm trong **Công cụ**.
 
+### Chọn thời lượng và nối cảnh
+
+Trong **Thời lượng phim**, chọn **30 giây**, **1 phút**, **2 phút** hoặc **3 phút**. NovaCut chia kịch bản thành 6, 12, 24 hoặc 36 cảnh tương ứng, mỗi cảnh dài 5 giây trên phim hoàn chỉnh. Chọn **Tự chỉnh** nếu muốn tự đặt số cảnh và thời lượng từng cảnh.
+
+Khi viết kịch bản, hãy mô tả rõ ngoại hình, trang phục, địa điểm và mục tiêu của nhân vật. NovaCut dùng đoạn kết của cảnh trước để viết phần mở đầu cảnh sau. Bạn có thể xem và sửa lại kịch bản trước khi tạo video.
+
+Với bốn mốc thời lượng có sẵn, **Muse Pool · API** và **Veo 3.1 · API có phí** chạy từng cảnh theo thứ tự. NovaCut gửi khung hình cuối làm ảnh mở đầu cho cảnh kế tiếp. Nếu một cảnh lỗi hoặc thiếu thời lượng, hãy kiểm tra trạng thái bên dịch vụ trước khi bấm thử lại để tránh mất thêm lượt. Hình ảnh do AI tạo vẫn có thể thay đổi giữa các cảnh.
+
+Muse nhận yêu cầu 5 giây mỗi cảnh. Với Veo, NovaCut yêu cầu 6 giây mỗi cảnh rồi điều chỉnh tốc độ để giữ trọn chuyển động trong 5 giây. Ví dụ, phim 3 phút cần 36 clip Veo, tương đương 216 giây tạo video trước khi ghép. Kiểm tra hạn mức hoặc chi phí trước khi xác nhận.
+
+### Dùng tài khoản Muse hoặc Google Flow mà không cần API video
+
+1. Chọn **Muse · Tài khoản web** hoặc **Veo · Google Flow trên web** ở **Cách dựng**. Bấm **Viết kịch bản cho Muse** hoặc **Viết kịch bản cho Google Flow**. Nếu đã có kịch bản, mở lại và chọn **Dùng tài khoản web**.
+2. Bấm **Đăng nhập Muse** hoặc **Đăng nhập Google Flow**. Đăng nhập tại [Muse](https://muse.ai/) hoặc [Google Flow](https://flow.google.com/) trong trình duyệt. Phiên đăng nhập ở lại trên trang của dịch vụ. NovaCut không yêu cầu mật khẩu hay cookie.
+3. Chọn cảnh, bấm **Sao chép mô tả**, dán trên trang vừa mở rồi tự tạo và tải clip về. Tính năng tạo video và số lượt dùng tùy tài khoản. Sau khi **Nhập clip** vào NovaCut, bấm **Tải ảnh cuối để tạo cảnh tiếp** và dùng ảnh này làm khung đầu trên trang tạo video nếu có hỗ trợ.
+4. Nếu đã có nhiều clip, đặt tên theo thứ tự như `01.mp4`, `02.mp4` rồi chọn **Nhập nhiều cảnh**. NovaCut xếp theo tên tệp từ cảnh đang chọn. **Chia một video dài** chia đều video thành toàn bộ số cảnh của kịch bản, phù hợp với video đã chia nhịp đều. NovaCut lưu clip trên máy theo kịch bản.
+5. Xem trước các cảnh rồi bấm **Ghép và xuất phim**. Tải MP4 và phụ đề khi hoàn tất. Chọn **Viết trên máy** nếu muốn dùng kịch bản có sẵn. Các giọng Microsoft Edge cần Internet.
+
+NovaCut nhận MP4 hoặc MOV, tối đa 512 MiB cho mỗi clip và 2 GiB cho một video cần chia. Với bốn mốc thời lượng có sẵn, mỗi cảnh nhập phải dài từ 2,5 đến 120 giây. Nên dùng clip gần 5 giây và cùng tỉ lệ khung hình để chuyển động tự nhiên.
+
 ### Hoạt hình tiếng Đức có phụ đề Đức – Việt
 
 1. Nhập ý tưởng, chẳng hạn “Gọi món ở quán cà phê”. Trong **Hoạt hình tiếng Đức**, chọn **A1**, **A2**, **B1**, **B2** hoặc **C1**.
 2. Giữ **Hoạt hình 2D trên máy** rồi bấm **Tạo hoạt hình tiếng Đức** theo trình độ đã chọn. NovaCut chia cảnh, phân vai nữ Katja và nam Conrad, tạo giọng Đức qua Microsoft Edge, dựng chuyển động theo lời và chèn hai dòng phụ đề. Cần Internet để gửi lời thoại đến Microsoft Edge và nhận âm thanh.
-3. Xem kết quả ngay dưới ô ý tưởng. Chọn **Tải MP4** hoặc **Tải phụ đề Đức – Việt .srt**. Phim 2D tự rút ngắn mỗi cảnh theo câu nói. Thời gian trong SRT xuất cùng phim khớp với bản dựng cuối.
+3. Xem kết quả ngay dưới ô ý tưởng. Chọn **Tải MP4** hoặc **Tải phụ đề Đức – Việt .srt**. Ở chế độ **Tự chỉnh**, phim 2D tự rút ngắn mỗi cảnh theo câu nói. Thời gian trong SRT xuất cùng phim khớp với bản dựng cuối.
 
-**Viết trên máy** dùng 45 hội thoại soạn sẵn, gồm 5 trình độ cho 9 chủ đề. Bạn có thể chọn làm quen, gọi món ở quán cà phê, đi siêu thị, hỏi đường, bị lạc ở Berlin, mua vé tàu, đặt phòng khách sạn, thuê nhà hoặc phỏng vấn xin việc. Mỗi phim mẫu có 2–6 lượt thoại, mỗi cảnh một lượt. Đặt **Giây mỗi cảnh** từ 4 trở lên. Chọn 6 cảnh để nghe trọn hội thoại.
+**Viết trên máy** có 9 chủ đề ở 5 trình độ. Bạn có thể chọn làm quen, gọi món ở quán cà phê, đi siêu thị, hỏi đường, bị lạc ở Berlin, mua vé tàu, đặt phòng khách sạn, thuê nhà hoặc phỏng vấn xin việc. Bốn mốc thời lượng dùng các phiên bản hội thoại từ 6 đến 36 lượt, mỗi cảnh một lượt. Với **Tự chỉnh**, dùng mẫu ngắn 2–6 lượt và đặt **Giây mỗi cảnh** từ 4 trở lên.
 
 **Ý tưởng riêng** cần mô hình viết kịch bản. Trong **Cách viết**, chọn Ollama đã cài mô hình hỗ trợ tiếng Đức và tiếng Việt hoặc dịch vụ AI đã kết nối. Bạn có thể bấm **Viết kịch bản trước**, sửa từng câu thoại và bản dịch, lưu cảnh rồi bấm **Tạo phim từ kịch bản này**.
 
-**Hoạt hình 2D trên máy** dùng hai nhân vật và các bối cảnh có sẵn, không cần Muse hay Google Cloud. Muốn tạo hình ảnh riêng theo kịch bản, chọn **Hoạt hình AI qua Muse** hoặc **Google Veo 3.1**. Muse dùng hạn mức ở Gateway. Veo tính phí trên dự án Google Cloud đã chọn.
+**Hoạt hình 2D trên máy** dùng hai nhân vật và các bối cảnh có sẵn, không cần Muse hay Google Cloud. Muốn NovaCut tự tạo hình ảnh qua dịch vụ, chọn **Muse Pool · API** hoặc **Veo 3.1 · API có phí**. Muse dùng hạn mức ở Gateway. Veo tính phí trên dự án Google Cloud đã chọn.
 
 ### Làm phim và tạo video theo lô bằng Google Veo 3.1
 
-Bạn có thể chọn Veo cho phim thường và hoạt hình tiếng Đức. NovaCut dùng Google Cloud ở vùng `us-central1`. Chuẩn bị dự án có thanh toán, bật Vertex AI API (`aiplatform.googleapis.com`) và dùng tài khoản có quyền tạo video. Xem [hướng dẫn của Google](https://docs.cloud.google.com/gemini/platform/models/video/generate-videos-from-text) và [bảng giá Veo](https://cloud.google.com/model-garden/pricing#veo) trước khi chạy.
+Bạn có thể chọn Veo cho phim thường và hoạt hình tiếng Đức. Chế độ API tự động dùng Google Cloud ở vùng `us-central1`. Chuẩn bị dự án có thanh toán, bật Vertex AI API (`aiplatform.googleapis.com`) và dùng tài khoản có quyền tạo video. Xem [hướng dẫn của Google](https://docs.cloud.google.com/gemini/platform/models/video/generate-videos-from-text) và [bảng giá Veo](https://cloud.google.com/model-garden/pricing#veo) trước khi chạy.
 
 1. Cài [Google Cloud CLI](https://cloud.google.com/sdk/docs/install), chạy `gcloud auth login` rồi mở lại NovaCut. Nếu không cài CLI, bạn có thể nhập mã truy cập OAuth 2.0 ngắn hạn của Google Cloud cho phiên hiện tại. Giữ riêng mã này. Khóa Gemini API và khóa Muse không dùng được cho Veo.
-2. Mở **Tạo phim AI → Từ ý tưởng**. Chọn **Google Veo 3.1** tại **Cách dựng** rồi mở **Cài đặt Veo 3.1**. Nhập **Project ID**, chọn **Fast** hoặc **Standard** và số video chạy cùng lúc từ 1 đến 4. Lần đầu nên chọn 1. Có thể điền sẵn mã dự án bằng biến `NOVACUT_VEO_PROJECT` trong `.env`. Nếu đã đăng nhập bằng CLI, để trống ô mã truy cập.
+2. Mở **Tạo phim AI → Từ ý tưởng**. Chọn **Veo 3.1 · API có phí** tại **Cách dựng** rồi mở **Cài đặt Veo 3.1**. Nhập **Project ID**, chọn **Fast** hoặc **Standard** và số video chạy cùng lúc từ 1 đến 4. Lần đầu nên chọn 1. Có thể điền sẵn mã dự án bằng biến `NOVACUT_VEO_PROJECT` trong `.env`. Nếu đã đăng nhập bằng CLI, để trống ô mã truy cập.
 3. Bấm **Kiểm tra cấu hình**. Bước này kiểm tra thông tin cục bộ hoặc lấy mã từ CLI, không tạo video. Quyền dùng mô hình, hạn mức và thanh toán do Google Cloud kiểm tra khi nhận yêu cầu thật.
-4. Nhập ý tưởng và chọn **4, 6 hoặc 8 giây mỗi cảnh**, khung dọc **9:16** hoặc ngang **16:9**. Nếu học tiếng Đức, chọn trình độ trước rồi chọn lại Veo trong **Cách dựng** của chế độ tiếng Đức. Có thể xem và sửa kịch bản trước. Kiểm tra dự án, số cảnh và tổng thời lượng trên hộp xác nhận phí trước khi gửi.
+4. Nhập ý tưởng và chọn thời lượng phim hoặc **Tự chỉnh** với **4, 6 hoặc 8 giây mỗi cảnh**, khung dọc **9:16** hoặc ngang **16:9**. Nếu học tiếng Đức, chọn trình độ trước rồi chọn lại Veo trong **Cách dựng** của chế độ tiếng Đức. Có thể xem và sửa kịch bản trước. Kiểm tra dự án, số cảnh và tổng thời lượng trên hộp xác nhận phí trước khi gửi.
 5. Để tạo nhiều video từ danh sách mô tả, mở **Tạo phim AI → Muse & Veo 3.1**, chọn **Dịch vụ → Google Veo 3.1**, mỗi dòng một prompt. Tải từng MP4 từ lịch sử. Chọn một bản mỗi cảnh để ghép phim theo đúng thứ tự. Các công cụ kể chuyện, nhảy tiêu chuẩn, nấu ăn và MC cũng dùng chung phần cài đặt Veo.
 
 **Âm thanh và dữ liệu.** NovaCut yêu cầu hình 720p không có tiếng gốc. Muốn có giọng đọc và phụ đề, dùng **Từ ý tưởng**. Prompt hình ảnh có dấu tiếng Việt được dịch sang tiếng Anh bằng Google Translate trước khi gửi đến Google Cloud. Có thể nhập trực tiếp prompt tiếng Anh. Công cụ dùng ảnh mở đầu cũng gửi ảnh đã chọn cho Google Cloud. Giọng lồng tiếng được tạo ở bước ghép, riêng với Veo.
@@ -63,11 +83,11 @@ Bạn có thể chọn Veo cho phim thường và hoạt hình tiếng Đức. N
 
 **Tuỳ chỉnh nội dung, hình ảnh và giọng đọc** cho phép đặt người xem và mục đích cụ thể, khóa nhân vật, bối cảnh, phong cách, chọn giọng và bật hoặc tắt phụ đề. Mặc định giọng Hoài My đọc lời dẫn bằng tiếng Việt qua Microsoft Edge, cần Internet và gửi phần lời dẫn đến dịch vụ này. Khi đọc, NovaCut hạ âm thanh gốc, sau đó đưa âm lượng trở về mức ban đầu. Chọn **Giữ tiếng gốc** để bỏ lồng tiếng. Bạn vẫn có thể bật phụ đề riêng.
 
-Phụ đề trên phim và bản **SRT** đi kèm dùng thời lượng thật của clip đã tải. Khi có giọng đọc, NovaCut căn từng cụm từ theo thời lượng lời đọc và khoảng ngắt. Bản SRT trong trình sửa kịch bản trước khi chạy Muse dùng thời lượng dự kiến. Ở bước gửi lô, NovaCut lưu một bản lời dẫn đi cùng các cảnh để việc sửa kịch bản sau này không làm lệch lời đọc của phim đang chạy.
+Phụ đề trên phim và bản **SRT** đi kèm dùng thời lượng từng cảnh sau khi ghép. Khi có giọng đọc, NovaCut căn từng cụm từ theo thời lượng lời đọc và khoảng ngắt. Bản SRT trong trình sửa kịch bản trước khi chạy Muse dùng thời lượng dự kiến. Ở bước gửi lô, NovaCut lưu một bản lời dẫn đi cùng các cảnh để việc sửa kịch bản sau này không làm lệch lời đọc của phim đang chạy.
 
 Bạn có thể đóng tab trong lúc chạy. Giữ máy, NovaCut và Gateway hoạt động. **Tạm dừng** ngừng gửi thêm cảnh và chờ phần đang xử lý. Mở lại **Từ ý tưởng** để xem tiến độ. Sau khi khởi động lại NovaCut, bấm **Tiếp tục** để xử lý phần còn lại. Nếu đã nhập khóa trực tiếp ở Muse Pool, bạn cần nhập lại khi mở phiên mới.
 
-**Thử lại cảnh lỗi** chỉ xử lý cảnh lỗi hoặc thiếu thời lượng và có thể dùng thêm hạn mức. Nếu đã tải đủ cảnh và chỉ gặp lỗi khi ghép, đổi giọng, chọn giữ tiếng gốc hoặc tắt phụ đề rồi bấm **Ghép lại phim**. Thao tác này không dùng thêm lượt Muse. Nếu giọng đọc quá dài, NovaCut báo cảnh cần kiểm tra để tránh cắt mất lời.
+**Thử lại cảnh lỗi** xử lý cảnh lỗi, cảnh thiếu thời lượng và các cảnh đang chờ nối tiếp. Thao tác này có thể dùng thêm hạn mức. Nếu đã tải đủ cảnh và chỉ gặp lỗi khi ghép, đổi giọng, chọn giữ tiếng gốc hoặc tắt phụ đề rồi bấm **Ghép lại phim**. Thao tác này không dùng thêm lượt Muse. Nếu giọng đọc quá dài, NovaCut báo cảnh cần kiểm tra để tránh cắt mất lời.
 
 ### Tùy chọn chạy trên máy
 
@@ -75,7 +95,7 @@ Bạn có thể đóng tab trong lúc chạy. Giữ máy, NovaCut và Gateway ho
 - **Linh** dùng giọng tiếng Việt của macOS. NovaCut thử tạo một câu ngắn trên máy trước khi gửi cảnh. Nếu macOS chưa cài giọng hoặc không tạo được âm thanh, hãy chọn giọng khác.
 - **VieNeu** dùng giọng Hải Đăng nếu đã cài v3 Turbo ngoại tuyến. Trên máy mới, nút **Cài đặt** dùng v3 Nano với giọng Minh Quân.
 - **Piper** đọc bằng giọng tiếng Việt `vi_VN-vais1000-medium` trên máy. Với bản cài riêng, cần tệp `.onnx` và `.onnx.json` cùng tên. Giọng cục bộ không tự chuyển sang nhà cung cấp trực tuyến nếu gặp lỗi.
-- Chỉ các cảnh dựng qua Muse cần Muse Gateway. Khi chọn giọng Microsoft Edge hoặc dịch vụ AI trực tuyến, dữ liệu tương ứng được gửi đến nhà cung cấp đã chọn.
+- Chỉ chế độ **Muse Pool · API** cần Muse Gateway. Khi chọn giọng Microsoft Edge hoặc dịch vụ AI trực tuyến, dữ liệu tương ứng được gửi đến nhà cung cấp đã chọn.
 
 ### Công cụ GitHub
 

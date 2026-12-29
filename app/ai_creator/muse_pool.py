@@ -9,6 +9,7 @@ import logging
 import shutil
 import sqlite3
 import time
+import tempfile
 import uuid
 from collections import deque
 from collections.abc import Callable
@@ -17,6 +18,7 @@ from typing import Annotated, Literal
 
 from pydantic import BaseModel, Field, StringConstraints, model_validator
 
+from .film_continuity import last_frame
 from .muse_gateway import MAX_VIDEO_BYTES, MuseError, MuseGateway, normalize_base_url
 from .veo_config import english_prompt
 from .veo_gateway import AmbiguousSubmission, VeoGateway, is_veo
@@ -30,6 +32,8 @@ Gateway = MuseGateway | VeoGateway
 
 
 def renderer_for(base: str) -> str:
+    if base.startswith("web:"):
+        return "web"
     if base == LOCAL_SOURCE:
         return "local"
     return "veo3" if is_veo(base) else "muse"
@@ -37,6 +41,7 @@ def renderer_for(base: str) -> str:
 
 class BatchOptions(BaseModel):
     prompts: list[Prompt] = Field(min_length=1, max_length=1000)
+    target_seconds: int | None = Field(default=None, strict=True)
     copies: int = Field(default=1, ge=1, le=1000, strict=True)
     model: str = Field(default="muse-video", min_length=1, max_length=256)
     duration: int = Field(default=8, ge=1, le=60, strict=True)
@@ -57,6 +62,8 @@ class QueueError(Exception):
 
 
 def _target(batch: dict, index: int) -> Path:
+    if batch["base_url"].startswith("web:"):
+        return Path(batch["output_dir"]) / f"scene_{index:04d}.mp4"
     prefix = {"local": "Deutsch", "muse": "Muse", "veo3": "Veo"}[renderer_for(batch["base_url"])]
     return Path(batch["output_dir"]) / f"{prefix}_{batch['id']}_{index:04d}.mp4"
 
@@ -78,7 +85,7 @@ class MuseQueue:
             CREATE TABLE IF NOT EXISTS batches (
                 id TEXT PRIMARY KEY, created_at REAL, base_url TEXT, model TEXT,
                 duration INTEGER, ratio TEXT, concurrency INTEGER, output_dir TEXT,
-                status TEXT, message TEXT DEFAULT '', retry_at REAL DEFAULT 0
+                status TEXT, message TEXT DEFAULT '', retry_at REAL DEFAULT 0, target_seconds INTEGER
             );
             CREATE TABLE IF NOT EXISTS items (
                 batch_id TEXT, idx INTEGER, prompt TEXT, status TEXT DEFAULT 'queued',
@@ -88,6 +95,9 @@ class MuseQueue:
             );
         """)
         with self.db:
+            columns = {row[1] for row in self.db.execute("PRAGMA table_info(batches)")}
+            if "target_seconds" not in columns:
+                self.db.execute("ALTER TABLE batches ADD COLUMN target_seconds INTEGER")
             # Unlike Muse, a Veo submission has no idempotency key. An interrupted
             # POST without an operation ID requires explicit retry, even on reboot.
             self.db.execute("""
@@ -95,6 +105,7 @@ class MuseQueue:
                 WHERE status IN ('running','queued') AND rerender=1 AND task_id IS NULL
                 AND batch_id IN (SELECT id FROM batches WHERE base_url LIKE 'veo:%')
             """, (str(AmbiguousSubmission()),))
+            self._resolve_dependencies()
             self.db.execute("UPDATE items SET status='queued' WHERE status='running'")
             self.db.execute("""
                 UPDATE batches SET status='paused', message='NovaCut đã khởi động lại. Bấm Tiếp tục để kiểm tra các tác vụ cũ.'
@@ -172,14 +183,19 @@ class MuseQueue:
 
     def _create(self, opts: BatchOptions, base_url: str, folder: Path,
                 on_create: Callable[[str], None] | None = None) -> str:
+        if opts.target_seconds is not None and (
+            opts.target_seconds not in (30, 60, 120, 180) or len(opts.prompts) * 5 != opts.target_seconds
+            or opts.copies != 1 or opts.concurrency != 1
+        ):
+            raise QueueError("Số cảnh hoặc thời lượng của phim liền mạch không phù hợp.", 400)
         request_id = getattr(opts, "request_id", None) if is_veo(base_url) else None
         batch_id = request_id or uuid.uuid4().hex[:16]
         with self.db:
             self.db.execute("""
                 INSERT INTO batches (id, created_at, base_url, model, duration, ratio,
-                    concurrency, output_dir, status) VALUES (?,?,?,?,?,?,?,?,'running')
+                    concurrency, output_dir, target_seconds, status) VALUES (?,?,?,?,?,?,?,?,?,'running')
             """, (batch_id, time.time(), base_url, opts.model, opts.duration, opts.ratio,
-                  opts.concurrency, str(folder.resolve())))
+                  opts.concurrency, str(folder.resolve()), opts.target_seconds))
             self.db.executemany("INSERT INTO items (batch_id, idx, prompt) VALUES (?,?,?)", (
                 (batch_id, idx, prompt) for idx, prompt in enumerate(
                     (p for p in opts.prompts for _ in range(opts.copies)), start=1
@@ -256,7 +272,7 @@ class MuseQueue:
             if batch_id is None:
                 batch_id = self._create(options, base_url, folder, on_create)
             else:
-                self._restart(batch_id, retry, include_partial)
+                self._restart(batch_id, retry, include_partial or bool(batch["target_seconds"]))
             self._consecutive_failures = 0
             self._paused = False
             self._backoff = 0
@@ -276,7 +292,27 @@ class MuseQueue:
             self.db.execute(f"UPDATE items SET {setters} WHERE batch_id=? AND idx=?",
                             (*fields.values(), batch_id, idx))
 
-    async def _run(self, factory: Callable[[], MuseGateway] | None, batch: dict) -> None:
+    def _resolve_dependencies(self, bid: str | None = None):
+        # A power loss can occur between a terminal error and blocking its
+        # dependents. Never continue past an uncertain payment or partial shot.
+        self.db.execute("""
+            UPDATE items AS next SET status='failed', error='Chờ cảnh trước hoàn tất trước khi nối tiếp.'
+            WHERE (? IS NULL OR next.batch_id=?) AND next.status='queued' AND next.task_id IS NULL
+              AND next.batch_id IN (SELECT id FROM batches WHERE target_seconds IS NOT NULL)
+              AND EXISTS (SELECT 1 FROM items AS prior WHERE prior.batch_id=next.batch_id
+                          AND prior.idx<next.idx AND prior.status IN ('failed','partial'))
+        """, (bid, bid))
+
+    def _block_dependents(self, bid: str, idx: int):
+        # No separate paid prompts may run without the preceding frame. Explicit
+        # retry requeues the failed scene and only the remaining unsent scenes.
+        with self.db:
+            self.db.execute("""
+                UPDATE items SET status='failed', error=?
+                WHERE batch_id=? AND idx>? AND status='queued' AND task_id IS NULL
+            """, (f"Chờ cảnh {idx} hoàn tất trước khi nối tiếp.", bid, idx))
+
+    async def _run(self, factory: Callable[[], Gateway] | None, batch: dict) -> None:
         bid = batch["id"]
         pending = deque(row[0] for row in self.db.execute("""
             SELECT idx FROM items WHERE batch_id=? AND status='queued' ORDER BY task_id IS NULL, idx
@@ -299,6 +335,11 @@ class MuseQueue:
                         self._update(bid, idx, status="succeeded")
                     else:
                         await self._process(gateway, batch, item)
+                        if batch["target_seconds"] and self.db.execute(
+                            "SELECT partial FROM items WHERE batch_id=? AND idx=?", (bid, idx)
+                        ).fetchone()[0]:
+                            self._block_dependents(bid, idx)
+                            return
                 except QueueError as exc:
                     self._update(bid, idx, status="queued", error=str(exc))
                     if not self._paused:
@@ -311,6 +352,9 @@ class MuseQueue:
                             self.pause(bid, f"Tạm dừng. {exc}")
                         return
                     self._update(bid, idx, status="failed", error=str(exc))
+                    if batch["target_seconds"]:
+                        self._block_dependents(bid, idx)
+                        return
                     self._consecutive_failures += 1
                     if self._consecutive_failures >= 5 and not self._paused:
                         self.pause(bid, "Tạm dừng sau 5 lỗi liên tiếp. Kiểm tra Gateway trước khi tiếp tục.")
@@ -341,6 +385,8 @@ class MuseQueue:
                         UPDATE items SET status='failed', error=?
                         WHERE batch_id=? AND status IN ('running','queued') AND rerender=1 AND task_id IS NULL
                     """, (str(AmbiguousSubmission()), bid))
+                if batch["target_seconds"]:
+                    self._resolve_dependencies(bid)
                 self.db.execute("UPDATE items SET status='queued' WHERE batch_id=? AND status='running'", (bid,))
                 if not self.db.execute("SELECT 1 FROM items WHERE batch_id=? AND status='queued'", (bid,)).fetchone():
                     self.db.execute("UPDATE batches SET status='completed', message='' WHERE id=?", (bid,))
@@ -389,6 +435,18 @@ class MuseQueue:
                 self._downloads.notify_all()
 
     async def _process(self, gateway: Gateway, batch: dict, item: sqlite3.Row) -> None:
+        if not batch["target_seconds"] or item["idx"] == 1 or item["task_id"] or item["media_path"]:
+            return await self._render(gateway, batch, item)
+        with tempfile.TemporaryDirectory(prefix=".next-", dir=batch["output_dir"]) as temp:
+            reference = Path(temp) / "first.jpg"
+            try:
+                previous = self.media(batch["id"], item["idx"] - 1)
+                await last_frame(previous, reference)
+            except (OSError, TimeoutError, ValueError, QueueError):
+                raise QueueError(f"Chưa trích được khung cuối cảnh {item['idx'] - 1}. Kiểm tra video đã lưu.") from None
+            await self._render(gateway, batch, item, init_image_path=reference)
+
+    async def _render(self, gateway: Gateway, batch: dict, item: sqlite3.Row, **reference) -> None:
         bid, idx = batch["id"], item["idx"]
         target = _target(batch, idx)
         task_id = item["task_id"]
@@ -414,7 +472,7 @@ class MuseQueue:
             try:
                 result = await gateway.submit(
                     prompt=prompt, model=batch["model"], duration=batch["duration"], ratio=batch["ratio"],
-                    idempotency_key=f"novacut-{bid}-{idx}-{item['attempt']}",
+                    idempotency_key=f"novacut-{bid}-{idx}-{item['attempt']}", **reference,
                 )
             except AmbiguousSubmission:
                 raise
@@ -428,7 +486,7 @@ class MuseQueue:
             result = await self._request(
                 bid, gateway.submit, submitting=True, prompt=item["prompt"], model=batch["model"],
                 duration=batch["duration"], ratio=batch["ratio"],
-                idempotency_key=f"novacut-{bid}-{idx}-{item['attempt']}",
+                idempotency_key=f"novacut-{bid}-{idx}-{item['attempt']}", **reference,
             )
             task_id = result["id"]
             self._update(bid, idx, task_id=task_id)

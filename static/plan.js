@@ -21,6 +21,11 @@
   const filmLabel = data => data.status !== "checking" ? movieLabels[data.status] :
     data.renderer === "local" ? "Kiểm tra công cụ" : data.renderer === "veo3" ? "Kiểm tra Veo 3.1" : movieLabels.checking;
   const chosenRenderer = () => $("GermanLevel").value ? $("Renderer").value : $("VideoRenderer").value;
+  const isWeb = renderer => renderer === "flow_web" || renderer === "muse_web";
+  const webService = renderer => renderer === "flow_web" ? "Google Flow" : "Muse";
+  const targetSeconds = () => [30, 60, 120, 180].includes(Number($("Target").value)) ? Number($("Target").value) : 0;
+  const clipSeconds = (renderer, duration, target) => target && renderer === "veo3" ? 6 : duration;
+  let customTiming;
   let transferEngine = "muse";
   const voices = {
     [defaultVoice]: "Hoài My · Nữ",
@@ -45,7 +50,7 @@
     const none = Array.from(control.options).find(option => option.value === "none");
     if (none) none.textContent = veo ? "Không âm thanh" : voices.none;
     if (voice === "none" && veo) return "Phim Veo sẽ không có âm thanh. Chọn giọng đọc để lồng tiếng.";
-    if (voice === "none") return "Phim giữ âm thanh gốc của các cảnh Muse.";
+    if (voice === "none") return "Phim giữ âm thanh gốc của các cảnh.";
     if (voice.startsWith("vi-VN-")) return "Khi tạo phim, NovaCut gửi lời dẫn đến Microsoft Edge để đọc bằng tiếng Việt.";
     if (!localVoices.includes(voice)) return "Giọng này chưa sẵn sàng. Hãy kiểm tra cài đặt hoặc chọn giọng khác.";
     return voice === "vieneu" ? "VieNeu đọc lời dẫn trên máy. Lần đầu sử dụng có thể cần tải mô hình." : "Lời dẫn được đọc trên máy.";
@@ -136,33 +141,91 @@
     showNotes("Draft", draft);
   }
 
-  function renderCost(renderer, count, duration) {
+  function renderCost(renderer, count, duration, target) {
+    if (isWeb(renderer)) {
+      return `Bạn tự tạo video trên ${webService(renderer)}, rồi nhập một video dài hoặc mỗi cảnh một clip vào NovaCut. ` +
+        "Không cần API video. Trang web có thể trừ hạn mức của tài khoản.";
+    }
     if (renderer === "veo3") {
       pool.prepareVeo();
-      return `${pool.veoSummary()}. Google Cloud tính phí cho ${fmt(count)} video × ${duration} giây. ` +
-        "Veo tạo cảnh 720p, dài 4, 6 hoặc 8 giây, không có âm thanh gốc. NovaCut dịch prompt tiếng Việt bằng Google Translate trước khi gửi đến Google Cloud.";
+      const billable = clipSeconds(renderer, duration, target);
+      return `${pool.veoSummary(!!target)}. Google Cloud tính phí cho ${fmt(count)} video × ${billable} giây (${fmt(count * billable)} giây). ` +
+        (target ? "Mỗi cảnh 6 giây sẽ được co về 5 giây khi ghép phim. " : "Chọn 4, 6 hoặc 8 giây mỗi cảnh. ") +
+        "Veo tạo video 720p không có âm thanh gốc. NovaCut dịch prompt tiếng Việt bằng Google Translate trước khi gửi đến Google Cloud.";
     }
     return renderer === "local" ? "Dựng 2D trên máy với hai nhân vật cố định và bối cảnh vẽ sẵn. Không cần tài khoản Muse." :
       `Tạo phim sẽ dùng hạn mức Muse cho ${fmt(count)} video × ${duration} giây.`;
   }
 
-  function describeDraftFilm() {
-    const {count, duration, ratio} = draft.brief;
+  function timingInfo(renderer, target) {
+    if (!target) return "";
+    const length = `${target / 5} cảnh × 5 giây = ${timeLabel(target)}. `;
+    if (renderer === "local") return length + "Mỗi cảnh có một lượt thoại.";
+    if (isWeb(renderer)) return length + "Bạn có thể dùng khung cuối cảnh trước để bắt đầu cảnh tiếp theo.";
+    return length + "Tạo lần lượt từng cảnh, dùng khung cuối cảnh trước để nối cảnh sau.";
+  }
+
+  function draftTracks() {
+    return germanDraft() ? {voice: germanVoice, subtitles: true} :
+      {voice: $("DraftVoice").value, subtitles: $("DraftSubtitles").checked};
+  }
+
+  function closeWeb() {
+    if (!$("WebFilm").hidden) window.NovaWebFilm?.close();
+    $("WebFilm").hidden = true;
+  }
+
+  function openWeb(scroll = true) {
     const renderer = $("DraftRenderer").value;
-    const error = renderer === "veo3" && pool.veoFormatError(duration, ratio);
+    if (!isWeb(renderer) || !draft || dirty || draft.shots.length !== draft.brief.count) return;
+    if (!window.NovaWebFilm?.open) return tell("Chưa tải được công cụ làm phim trên web. Hãy tải lại NovaCut.", true);
+    $("WebFilm").hidden = false;
+    window.NovaWebFilm.open(draft, renderer, draftTracks());
+    if (scroll) $("WebFilm").scrollIntoView({block: "nearest"});
+  }
+
+  function describeDraftFilm() {
+    const {count, duration, ratio, target_seconds: target} = draft.brief;
+    const renderer = $("DraftRenderer").value;
+    const web = isWeb(renderer), german = germanDraft();
+    const error = renderer === "veo3" && pool.veoFormatError(clipSeconds(renderer, duration, target), ratio);
+    $("DraftFilm").hidden = !german && !target && !web;
+    $("DraftVoiceFields").hidden = german || $("DraftFilm").hidden;
+    $("DraftVoiceInfo").textContent = voiceInfo($("DraftVoice"), renderer === "veo3");
+    $("UseWeb").hidden = web;
+    $("Muse").hidden = german || !!target || web;
+    $("DraftAuto").textContent = web ? "Dùng tài khoản web" : "Tạo phim từ kịch bản này";
     $("DraftVeo").hidden = renderer !== "veo3";
     $("DraftCost").textContent = error ? error + " Chọn Sửa ý tưởng để điều chỉnh." :
-      renderCost(renderer, count, duration) + " " + germanSpeech;
+      [timingInfo(renderer, target), renderCost(renderer, count, duration, target), german && germanSpeech].filter(Boolean).join(" ");
   }
-  $("DraftRenderer").onchange = describeDraftFilm;
+  $("DraftRenderer").onchange = () => {
+    transferEngine = $("DraftRenderer").value;
+    if (!isWeb(transferEngine)) closeWeb();
+    describeDraftFilm();
+    controls();
+    if (isWeb(transferEngine)) openWeb();
+  };
+  $("UseWeb").onclick = () => {
+    if ($("UseWeb").disabled || !draft) return;
+    $("DraftRenderer").value = transferEngine === "veo3" ? "flow_web" : "muse_web";
+    $("DraftRenderer").onchange();
+  };
+  $("DraftVoice").onchange = $("DraftSubtitles").onchange = () => {
+    describeDraftFilm();
+    if (!$("WebFilm").hidden) openWeb(false);
+  };
   document.addEventListener("novacut:veo", () => {
     describe();
-    if (germanDraft()) describeDraftFilm();
+    if (draft) describeDraftFilm();
   });
 
   function labelAuto() {
     const level = $("GermanLevel").value;
+    const web = isWeb(chosenRenderer());
+    $("Auto").disabled = pending || working() || busy || (!web && (!film || offline));
     $("Auto").textContent = working() ? filmLabel(film) + "…" : pending ? "Đang xử lý…" :
+      web ? "Viết kịch bản cho " + webService(chosenRenderer()) :
       level ? "Tạo hoạt hình tiếng Đức " + level : "Tạo phim tự động";
   }
 
@@ -172,36 +235,49 @@
       const usage = valid ? "Dự kiến " + fmt(Math.ceil(count / chunk)) + " lượt gọi AI. " : "";
       return `Gửi ý tưởng và chi tiết cảnh đến ${providers[provider]}. ${usage}Có thể tính phí.`;
     }
-    if (level) return "Viết trên máy có 9 chủ đề mẫu, mỗi chủ đề từ 2 đến 6 cảnh. Với ý tưởng khác, hãy chọn AI ở mục Cách viết.";
+    if (level) return "Viết trên máy có 9 chủ đề mẫu" + (targetSeconds() ? "." : ", mỗi chủ đề từ 2 đến 6 cảnh.") +
+      " Với ý tưởng khác, hãy chọn AI ở mục Cách viết.";
     return count > 20 ? "Với phim dài, hãy viết các mốc truyện trên từng dòng hoặc dùng AI để tránh lặp cảnh." :
       "Chia cảnh theo mẫu trên máy. Chọn AI để phát triển thêm cốt truyện.";
   }
 
   function describe() {
+    const target = targetSeconds();
+    if (target) {
+      customTiming ??= {count: $("Count").value, duration: $("Duration").value};
+      $("Count").value = String(target / 5);
+      $("Duration").value = "5";
+    } else if (customTiming) {
+      $("Count").value = customTiming.count;
+      $("Duration").value = customTiming.duration;
+      customTiming = null;
+    }
+    $("Count").disabled = $("Duration").disabled = !!target;
     const count = Number($("Count").value), duration = Number($("Duration").value);
     const provider = $("Provider").value;
     const level = $("GermanLevel").value;
-    const renderer = chosenRenderer(), veo = renderer === "veo3";
-    const minCount = level ? 2 : 1, maxCount = level && provider === "local" ? 6 : 1000;
+    const renderer = chosenRenderer(), veo = renderer === "veo3", web = isWeb(renderer);
+    const minCount = level ? 2 : 1, maxCount = level && provider === "local" && !target ? 6 : 1000;
     const minDuration = level || veo ? 4 : 1;
     $("Count").min = minCount;
     $("Count").max = maxCount;
     $("Duration").min = minDuration;
     $("Duration").max = veo ? 8 : 60;
-    $("Duration").step = veo ? 2 : 1;
+    $("Duration").step = veo && !target ? 2 : 1;
     for (const opt of $("Ratio").options) opt.disabled = veo && !["9:16", "16:9"].includes(opt.value);
-    const formatError = veo && pool.veoFormatError(duration, $("Ratio").value);
+    const formatError = veo && pool.veoFormatError(clipSeconds(renderer, duration, target), $("Ratio").value);
     const valid = count >= minCount && count <= maxCount && duration >= minDuration && duration <= 60
       && Number.isInteger(count) && Number.isInteger(duration);
     const voice = $("Voice").value;
     $("RendererField").hidden = $("Topic").hidden = !level;
     $("VideoField").hidden = $("VoiceFields").hidden = !!level;
     $("Example").hidden = !!level || !!parent;
-    $("Setup").hidden = renderer === "local";
+    $("Setup").hidden = renderer === "local" || web;
     $("Setup").textContent = veo ? "Cài đặt Veo 3.1" : "Cài đặt Muse";
     $("Idea").placeholder = level ? "Ví dụ, hai người bạn mua vé tàu đi Berlin." : ideaHint;
     $("GermanTip").textContent = level ? `Hội thoại ${level}, mỗi cảnh một lượt thoại. ` +
-      (renderer === "local" ? "Thời lượng mỗi cảnh tự rút ngắn theo câu thoại." :
+      (web ? `Tạo hình ảnh trên ${webService(renderer)}, lồng tiếng và ghép phim trong NovaCut.` :
+        renderer === "local" ? (target ? "Hoạt hình 2D trên máy." : "Thời lượng mỗi cảnh tự rút ngắn theo câu thoại.") :
         `${veo ? "Veo 3.1" : "Muse"} tạo hình ảnh riêng theo kịch bản.`) :
       "Chọn trình độ A1 đến C1 để tạo hoạt hình có hội thoại nam nữ và phụ đề Đức – Việt.";
     $("SettingsTitle").textContent = level ? "Tuỳ chỉnh nội dung và hình ảnh" : "Tuỳ chỉnh nội dung, hình ảnh và giọng đọc";
@@ -209,16 +285,21 @@
     $("Format").textContent = level ? "Katja và Conrad · Phụ đề Đức – Việt" :
       `${voiceLabel} · ${$("Subtitles").checked ? "Có phụ đề" : "Không phụ đề"}`;
     $("VoiceInfo").textContent = level ? germanSpeech : voiceInfo($("Voice"), veo);
-    $("Length").textContent = formatError || (valid ? `${fmt(count)} cảnh · ${renderer === "local" ? "tối đa" : "khoảng"} ${timeLabel(count * duration)}` :
+    $("Timing").hidden = !target;
+    $("Timing").textContent = timingInfo(renderer, target);
+    $("Length").textContent = formatError || (valid ? `${fmt(count)} cảnh · ${target ? "" : renderer === "local" ? "tối đa " : "khoảng "}${timeLabel(count * duration)}` :
       `${minCount}–${fmt(maxCount)} cảnh, ${veo ? "4, 6 hoặc 8" : minDuration + "–60"} giây mỗi cảnh`);
-    $("Generate").textContent = level ? "Viết kịch bản trước" : valid ? `Chỉ tạo ${fmt(count)} prompt` : "Chỉ tạo prompt";
+    $("Generate").hidden = web;
+    $("Generate").textContent = level || target ? "Viết kịch bản trước" : valid ? `Chỉ tạo ${fmt(count)} prompt` : "Chỉ tạo prompt";
     labelAuto();
-    $("Cost").textContent = valid && !formatError ? renderCost(renderer, count, duration) : "";
+    $("Cost").textContent = valid && !formatError ? renderCost(renderer, count, duration, target) : "";
     $("Mode").textContent = writingInfo(provider, level, valid, count);
     $("Connect").hidden = provider !== "local" || $("Provider").options.length > 1;
-    if (!draft && !parent) $("Intro").textContent = level ?
+    if (!draft && !parent) $("Intro").textContent = web ?
+      `NovaCut viết kịch bản. Bạn tạo clip trên ${webService(renderer)} rồi nhập về đây để ghép và xuất phim.` : level ?
       "Nhập ý tưởng hoặc chọn chủ đề mẫu. NovaCut viết hội thoại, dựng hoạt hình, lồng tiếng và xuất MP4." : intro;
   }
+  $("Target").onchange = describe;
 
   // Keep writer choices separate. Entering German mode may prefer an available
   // local model, but must never silently pick a paid provider from the list.
@@ -268,9 +349,12 @@
     const locked = busy || !!(running && draft && draft.id === film?.plan_id);
     $("Fields").disabled = busy || running;
     $("New").disabled = $("History").disabled = busy || running;
-    $("Auto").disabled = !film || running || busy || offline;
     labelAuto();
-    $("DraftAuto").disabled = $("Auto").disabled || dirty || incomplete;
+    $("DraftAuto").disabled = running || busy || dirty || incomplete ||
+      (!isWeb($("DraftRenderer").value) && (!film || offline));
+    $("UseWeb").disabled = running || busy || dirty || incomplete;
+    $("WebFilm").inert = busy || dirty || incomplete;
+    $("DraftVoice").disabled = $("DraftSubtitles").disabled = busy || running;
     $("DraftRenderer").disabled = busy || running;
     $("Films").disabled = running || busy || offline;
     $("Rejoin").disabled = running || busy || dirty || offline;
@@ -311,6 +395,11 @@
   function compose(mode = "new") {
     if (busy || !canLeave()) return;
     const source = draft;
+    closeWeb();
+    if (source && !germanDraft() && !$("DraftVoiceFields").hidden) {
+      setVoices($("Voice"), $("DraftVoice").value);
+      $("Subtitles").checked = $("DraftSubtitles").checked;
+    }
     parent = mode === "continue" ? source : null;
     draft = null;
     dirty = false;
@@ -326,6 +415,8 @@
     inGerman = !!$("GermanLevel").value;
     $("Renderer").value = inGerman ? $("DraftRenderer").value : "local";
     $("VideoRenderer").value = mode === "new" || inGerman ? "muse" : transferEngine;
+    $("Target").value = mode === "new" ? "" : String(source.brief.target_seconds || "");
+    customTiming = targetSeconds() ? {count: "6", duration: "8"} : null;
     $("Locks").open = mode === "revise";
     $("Idea").value = mode === "revise" ? source.brief.idea : "";
     for (const name of ["Audience", "Purpose", "Character", "Style", "Setting", "Count", "Duration", "Ratio"]) {
@@ -393,8 +484,9 @@
   }
 
   function show(plan, renderer = "local") {
+    closeWeb();
     draft = plan;
-    transferEngine = renderer === "veo3" ? "veo3" : "muse";
+    transferEngine = renderer === "local" && !germanDraft() ? "muse" : renderer;
     parent = null;
     $("Form").hidden = true;
     $("Result").hidden = $("New").hidden = false;
@@ -404,13 +496,15 @@
     $("Intro").textContent = (german ? "Hoạt hình tiếng Đức " + b.german_level + " · " : "") +
       `${fmt(b.count)} cảnh × ${b.duration} giây · ${timeLabel(b.count * b.duration)} dự kiến · ${b.ratio} · ${providers[draft.provider]}`;
     $("Story").hidden = german || !["9:16","16:9"].includes(b.ratio) || b.count > 20 || b.count < 2;
-    $("TranslationField").hidden = $("Dialogue").hidden = $("DraftFilm").hidden = !german;
-    $("Muse").hidden = german;
+    $("TranslationField").hidden = $("Dialogue").hidden = !german;
     $("Srt").textContent = german ? "Tải SRT Đức – Việt dự kiến" : "Tải SRT dự kiến";
-    if (german) {
-      $("DraftRenderer").value = renderer;
-      describeDraftFilm();
+    for (const option of $("DraftRenderer").options) {
+      option.disabled = option.hidden = !german && (option.value === "local" || (!b.target_seconds && !isWeb(option.value)));
     }
+    $("DraftRenderer").value = transferEngine;
+    setVoices($("DraftVoice"), $("Voice").value);
+    $("DraftSubtitles").checked = $("Subtitles").checked;
+    describeDraftFilm();
     $("Original").textContent = b.idea;
     $("Anchors").textContent = [b.character, b.setting, b.style].filter(Boolean).join(" · ");
     showNotes("Draft", draft);
@@ -436,6 +530,7 @@
       }
       tell(draft.shots.length < draft.brief.count ? "Đã tạm dừng. Mở lại kịch bản đã lưu để viết tiếp bất cứ lúc nào." :
         "Đã lưu trên máy. Kiểm tra các cảnh trước khi tạo video.");
+      if (isWeb(transferEngine)) openWeb();
     } finally {
       history();
     }
@@ -470,6 +565,10 @@
       localVoices = data.local_voices || [];
       if (requested && !localVoices.includes(requested)) throw new Error();
       setVoices($("Voice"), requested || $("Voice").value);
+      if (draft && !germanDraft()) {
+        setVoices($("DraftVoice"), requested || $("DraftVoice").value);
+        $("DraftVoice").onchange();
+      }
       if (!$("Rejoin").hidden) {
         setVoices($("RejoinVoice"), $("RejoinVoice").value);
         describeRejoin();
@@ -487,8 +586,11 @@
     }
   });
   function planRequest() {
+    const target = targetSeconds();
     const brief = {
-      idea: $("Idea").value.trim(), count: Number($("Count").value), duration: Number($("Duration").value),
+      idea: $("Idea").value.trim(),
+      ...(target ? {target_seconds: target, count: target / 5, duration: 5} :
+        {count: Number($("Count").value), duration: Number($("Duration").value)}),
       ratio: $("Ratio").value, style: $("Style").value.trim(), character: $("Character").value.trim(),
       setting: $("Setting").value.trim(),
       audience: $("Audience").value.trim(), purpose: $("Purpose").value.trim(),
@@ -499,18 +601,20 @@
   $("Form").onsubmit = event => {
     event.preventDefault();
     if ($("Fields").disabled) return;
-    const body = planRequest();
+    return writePlan(planRequest(), chosenRenderer());
+  };
+  function writePlan(body, renderer) {
     const {brief, provider} = body;
     if (!brief.idea) return tell("Hãy nhập ý tưởng trước khi tạo prompt.", true);
     if (!["local", "ollama"].includes(provider) && brief.count > chunk &&
         !confirm(`Dùng ${providers[provider]} để viết ${brief.count} cảnh với khoảng ${Math.ceil(brief.count / chunk)} lượt gọi AI? Có thể phát sinh chi phí.`)) return;
-    run(async () => {
+    return run(async () => {
       tell(provider === "local" ? "Đang chia cảnh trên máy…" : "Đang viết nhóm cảnh đầu tiên…");
       const plan = await request("", "POST", body);
-      show(plan, chosenRenderer());
+      show(plan, renderer);
       await generateRest();
     });
-  };
+  }
   $("Pause").onclick = () => { pause = true; $("Pause").disabled = true; tell("Đang hoàn tất nhóm hiện tại…"); };
   $("Resume").onclick = () => run(generateRest);
   function openPlan(id, renderer) {
@@ -540,6 +644,7 @@
       draft.shots.splice(body.index - 1, data.shots.length, ...data.shots);
       updateNotes(data);
       choose(body.index - 1, true);
+      if (!$("WebFilm").hidden) openWeb(false);
       tell(data.shots.length === 2 ? "Đã lưu và cập nhật khung mở đầu cảnh kế tiếp." : "Đã lưu cảnh.");
     });
   };
@@ -570,6 +675,7 @@
   $("Dialogue").onclick = () => download(dialogueText(draft), "de-vi.txt");
   $("Srt").onclick = () => download(subtitles(draft), "srt");
   $("Muse").onclick = () => {
+    if (isWeb(transferEngine) || draft.brief.target_seconds || germanDraft()) return;
     const target = document.getElementById("musePrompts");
     const prompts = promptText(draft);
     if (target.value.trim() && target.value.trim() !== prompts && !confirm("Thay danh sách prompt đang nhập ở Muse & Veo 3.1? Các lô đã tạo vẫn được giữ.")) return;
@@ -626,7 +732,8 @@
       run(async () => show(await request("/" + encodeURIComponent(data.plan_id)), data.renderer));
     }
     $("Film").dataset.status = data.status;
-    $("FilmTitle").textContent = [filmLabel(data), veo && "Veo 3.1", german && "Đức – Việt", data.title].filter(Boolean).join(" · ");
+    $("FilmTitle").textContent = [filmLabel(data), veo && "Veo 3.1", german && "Đức – Việt",
+      data.target_seconds && timeLabel(data.target_seconds), data.title].filter(Boolean).join(" · ");
     $("FilmMuse").hidden = local;
     $("FilmMuse").textContent = veo ? "Mở hàng đợi Veo" : "Mở Muse Pool";
     $("FilmVeo").hidden = !veo;
@@ -725,16 +832,20 @@
 
   function startFilm(plan, renderer, saved) {
     tell();
+    if (isWeb(renderer)) return saved ? openWeb() : writePlan(plan, renderer);
     try {
       const german = !!plan.brief.german_level;
-      const options = renderer === "local" ? {} : renderer === "veo3" ? pool.veoOptions(plan.brief) : pool.filmOptions();
+      const {duration, target_seconds: target} = plan.brief;
+      const options = renderer === "local" ? {} : renderer === "veo3"
+        ? pool.veoOptions({...plan.brief, duration: clipSeconds(renderer, duration, target)})
+        : pool.filmOptions(null, !!target);
       if (!options) return;
       const id = Array.from(crypto.getRandomValues(new Uint8Array(16)), b => b.toString(16).padStart(2, "0")).join("");
       return syncFilm(id, "create", {
         request_id: id, plan,
         ...(saved ? {plan_id: saved.id, revision: saved.revision} : {}),
         ...options,
-        ...(german ? {renderer, voice: germanVoice, subtitles: true} :
+        ...(german ? {renderer, voice: germanVoice, subtitles: true} : saved ? draftTracks() :
           {voice: $("Voice").value, subtitles: $("Subtitles").checked}),
       });
     } catch (err) { filmError(err.message); }
@@ -747,8 +858,9 @@
     return startFilm(plan, chosenRenderer());
   };
   $("DraftAuto").onclick = () => {
-    if ($("DraftAuto").disabled || !germanDraft()) return;
-    return startFilm({brief: draft.brief, provider: draft.provider}, $("DraftRenderer").value, draft);
+    if ($("DraftAuto").disabled || !draft || $("DraftFilm").hidden) return;
+    const {target_seconds, ...custom} = draft.brief;
+    return startFilm({brief: target_seconds ? draft.brief : custom, provider: draft.provider}, $("DraftRenderer").value, draft);
   };
   function continueFilm(action) {
     const local = film.renderer === "local";
@@ -776,7 +888,10 @@
     document.querySelector('[data-ctab="c-muse"]').click();
     document.getElementById("museTitle").scrollIntoView({block: "center"});
   }
-  $("Setup").onclick = () => chosenRenderer() === "veo3" ? pool.configureVeo() : openQueue("muse");
+  $("Setup").onclick = () => {
+    if (chosenRenderer() === "veo3") pool.configureVeo();
+    else if (chosenRenderer() === "muse") openQueue("muse");
+  };
   $("FilmVeo").onclick = $("DraftVeo").onclick = () => pool.configureVeo();
   $("FilmMuse").onclick = () => openQueue(film.renderer || "muse", film.batch_id);
 

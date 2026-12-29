@@ -217,7 +217,7 @@ def begin_plan(req: CreatePlan, plan_id: str) -> Draft:
             raise HTTPException(422, "Tập tiếp theo cần giữ nguyên chế độ và trình độ của phim trước.")
         previous = src.shots[-1]
         brief = src.brief.model_copy(
-            update=brief.model_dump(include={"idea", "count", "duration", "audience", "purpose"})
+            update=brief.model_dump(include={"idea", "count", "duration", "target_seconds", "audience", "purpose"})
         )
     draft = Draft(
         id=plan_id,

@@ -13,7 +13,7 @@ from PIL import Image, ImageDraw
 
 from ..config import ensure_ffmpeg
 from ..frame_designer import load_system_font
-from .film_dub import GERMAN_VOICES, RATE, _fit_voice
+from .film_dub import GERMAN_VOICES, RATE, TIMED_SCENE_SECONDS, _fit_voice, _place_turn
 from .muse_pool import QueueError
 
 FPS = 15
@@ -127,14 +127,22 @@ def _face(p, woman, blink, mouth, brow):
             p.path("#f47b81", (19,39+m), (28,30+m,39,39+m), (28,44+m,19,39+m))
 
 
-def _actor(draw, x, y, scale, woman, active, t, mouth, phase, index):
+def _actor(draw, x, y, scale, woman, active, t, mouth, phase, index, focus=None):
     sign = 1 if woman else -1
     tick = t + (0 if woman else .82)
     beat = sin(2*pi*phase)
     gesture = (sin(pi*phase)**2 * (.80 + .2*sin(6*pi*phase))) if active else 0
-    tilt = .032*sin(tick*3) + (.055*beat if active else -.032*cos(tick*6))
+    # Timed turns come to the same listening pose at both ends. Breathing,
+    # gaze and blinking run on the film clock, even after resuming a batch.
+    emphasis = (1. if focus is None else focus) if active else 0.
+    tilt = .032*sin(tick*3) + .055*beat*emphasis - .032*cos(tick*6)*(1-emphasis)
     sway = 6*sin(tick*2.4) + 9*gesture
-    lift = 3*cos(tick*3.14) + (3*sin(tick*8) if not active else 5*beat)
+    lift = 3*cos(tick*3.14) + 3*sin(tick*8)*(1-emphasis) + 5*beat*emphasis
+    if focus is not None and not active:
+        # A small acknowledging nod timed to the other person's last words.
+        nod = sin(pi * min(1., max(0., (phase - .65) / .35))) ** 2
+        tilt += .065 * nod
+        lift += scale * 5 * nod
     p = Pen(draw, x+sign*sway*.4, y+lift*.4, scale, sign)
     jacket, dark, light, skin, shade = (
         ("#e76540", "#b13c36", "#ff9a5a", "#ffcca6", "#dc8165") if woman else
@@ -160,7 +168,8 @@ def _actor(draw, x, y, scale, woman, active, t, mouth, phase, index):
         for i in range(4):
             p.oval(27,166+38*i,3,3,PEARL)
     face = Pen(draw, x+sign*sway, y+lift, scale, sign, tilt)
-    blink = min(1., abs(((tick + index*.35) % 3.25) - 1.7) * 12)
+    blink_clock = tick + (index*.35 if focus is None else .32*sin(tick*.84))
+    blink = min(1., abs((blink_clock % 3.25) - 1.7) * 12)
     _face(face, woman, blink, mouth if active else 0., gesture*6)
     # Bend the arm at the elbow; the hand follows the forearm as it opens.
     shoulder = (-57,158)
@@ -306,20 +315,38 @@ def _frames(payload, size, audio):
     loud = max(.025, float(np.quantile(energy, .92)))
     idx = payload["index"]
     who = 1 if payload["speaker"] == "female" else -1
+    timed = payload.get("target_seconds") is not None
+    if timed:
+        spoken = np.flatnonzero(energy > loud * .04)
+        first = max(0, int(spoken[0]) - 3) if len(spoken) else 0
+        last = min(len(energy), int(spoken[-1]) + 7) if len(spoken) else len(energy)
     for i, amp in enumerate(energy):
         frame = base.copy()
         draw = ImageDraw.Draw(frame)
-        phase = i / max(1,len(energy)-1)
         time = i / FPS
         opening = min(1.,float(amp)/loud)**.67
-        scale = min(w/630,h/650) * (1 + .03*sin(phase*pi/2)**2)
+        if timed:
+            phase = min(1., max(0., (i - first) / (last - first)))
+            focus = sin(pi/2 * min(1., time/.85, (TIMED_SCENE_SECONDS-time)/.85)) ** 2
+            time += (idx - 1) * TIMED_SCENE_SECONDS
+            scale = min(w/630,h/650) * (1 + .026*sin(time*pi/13)**2)
+        else:
+            focus = None
+            phase = i / max(1,len(energy)-1)
+            scale = min(w/630,h/650) * (1 + .03*sin(phase*pi/2)**2)
         for side in (1,-1):
             active = side == who
-            zoom = 1.07 if active else .94
+            if timed:
+                weight = focus if active else -focus
+                zoom = 1.005 + .04 * weight
+                anchor = 207.5 + 6 * weight
+            else:
+                zoom = 1.07 if active else .94
+                anchor = 216 if active else 199
             spread = min(w*.24,scale*175)
             x = w/2 - side*spread
-            y = h*.68 - (216 if active else 199)*scale
-            _actor(draw,x,y,scale*zoom,side==1,active,time,opening,phase,idx)
+            y = h*.68 - anchor*scale
+            _actor(draw,x,y,scale*zoom,side==1,active,time,opening,phase,idx,focus)
         _foreground(draw,w,h,topic,scale,time)
         yield frame.tobytes()
 
@@ -328,6 +355,9 @@ async def render_scene(payload: dict, target: Path, ratio: str, duration: int):
     """Render one bounded scene. Publish only after FFmpeg has closed its MP4."""
     ffmpeg = (await asyncio.to_thread(ensure_ffmpeg))[0]
     voice = GERMAN_VOICES[payload["speaker"]]
+    timed = payload.get("target_seconds") is not None
+    if timed:
+        duration = TIMED_SCENE_SECONDS
     w,h = SIZES[ratio]
     # Downsample drawn edges in the encoder. Never hold a full scene in memory.
     width, height = w*3//2, h*3//2
@@ -338,9 +368,11 @@ async def render_scene(payload: dict, target: Path, ratio: str, duration: int):
         except TimeoutError:
             raise QueueError("Chưa kết nối được giọng Đức. Kiểm tra mạng rồi bấm Tiếp tục.") from None
         step = RATE//FPS
-        frames = max(2*FPS, math.ceil((len(samples)+RATE//2)/step))
+        frames = duration*FPS if timed else max(2*FPS, math.ceil((len(samples)+RATE//2)/step))
         audio = np.zeros(frames*step, dtype=np.float32)
-        start = RATE//8
+        if timed:
+            samples = _place_turn(samples, len(audio))
+        start = 0 if timed else RATE//8
         audio[start:start+len(samples)] = samples
         await asyncio.to_thread(sf.write, scratch/"audio.wav", audio, RATE)
         movie = scratch/"scene.mp4"

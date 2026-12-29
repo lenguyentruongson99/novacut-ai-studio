@@ -4,6 +4,7 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+import math
 import shutil
 import tempfile
 import uuid
@@ -38,10 +39,10 @@ async def _run(*args: str, timeout: int) -> bytes:
     return stdout
 
 
-async def _probe(ffprobe: str, source: Path) -> tuple[int, int, float, bool]:
+async def _streams(ffprobe: str, source: Path) -> tuple[dict, dict | None, dict]:
     raw = await _run(
         ffprobe, "-v", "error", "-protocol_whitelist", "file", "-f", "mov",
-        "-show_entries", "stream=codec_type,width,height,duration:stream_disposition=attached_pic:format=duration",
+        "-show_entries", "stream=codec_type,width,height,duration,nb_frames:stream_disposition=attached_pic:format=duration",
         "-of", "json", str(source), timeout=30,
     )
     info = json.loads(raw)
@@ -50,8 +51,14 @@ async def _probe(ffprobe: str, source: Path) -> tuple[int, int, float, bool]:
                   and not s.get("disposition", {}).get("attached_pic")), None)
     if not video or not video.get("width") or not video.get("height"):
         raise ValueError("Thiếu luồng hình.")
-    duration = float(video.get("duration") or info["format"]["duration"])
-    return video["width"], video["height"], duration, any(s["codec_type"] == "audio" for s in streams)
+    audio = next((s for s in streams if s["codec_type"] == "audio"), None)
+    return video, audio, info["format"]
+
+
+async def _probe(ffprobe: str, source: Path) -> tuple[int, int, float, bool]:
+    video, audio, container = await _streams(ffprobe, source)
+    duration = float(video.get("duration") or container["duration"])
+    return video["width"], video["height"], duration, audio is not None
 
 
 def _canvas(ratio: str, width: int, height: int) -> tuple[int, int]:
@@ -68,24 +75,56 @@ def _timestamp(seconds: float) -> str:
 
 
 async def _normalize(ffmpeg: str, src: Path, dst: Path, size: tuple[int, int],
-                     duration: float, has_audio: bool) -> float:
+                     duration: float, has_audio: bool, *, target: int | None = None,
+                     audio_seconds: float | None = None) -> float:
     # 30 fps gives exactly 1,600 samples/frame. Keep PCM until the final mux so AAC
     # encoder delay and padding cannot accumulate at hundreds of clip boundaries.
     width, height = size
-    seconds = max(1, round(duration * 30)) / 30
+    seconds = target if target is not None else max(1, round(duration * 30)) / 30
     length = f"{seconds:.8f}"
     audio = [] if has_audio else ["-f", "lavfi", "-i", f"anullsrc=r=48000:cl=stereo:d={length}"]
-    await _run(
-        ffmpeg, "-nostdin", "-v", "error", "-xerror", "-abort_on", "empty_output_stream",
-        "-protocol_whitelist", "file", "-f", "mov", "-i", str(src), *audio,
-        "-map", "0:V:0", "-map", "0:a:0" if has_audio else "1:a:0", "-map_metadata", "-1",
-        "-vf", f"setpts=PTS-STARTPTS,scale={width}:{height}:force_original_aspect_ratio=decrease,"
-               f"pad={width}:{height}:(ow-iw)/2:(oh-ih)/2,setsar=1,fps=30",
-        "-af", f"asetpts=PTS-STARTPTS,aresample=48000,apad=whole_dur={length}",
-        "-t", length, "-ac", "2", "-c:a", "pcm_s16le",
-        "-c:v", "libx264", "-threads", "4", "-preset", "veryfast", "-crf", "18",
-        "-pix_fmt", "yuv420p", "-bf", "0", "-movie_timescale", "48000", str(dst), timeout=600,
-    )
+    retime_audio = False
+    vf = "setpts=PTS-STARTPTS"
+    af = "asetpts=PTS-STARTPTS,aresample=48000"
+    if target is not None:
+        # Retain both ends of each take. A 6 s Veo shot plays at 1.2x rather
+        # than losing its final second. A finer timebase avoids 24 fps rounding.
+        vf = f"settb=AVTB,setpts=(PTS-STARTPTS)*{target}/{duration:.8f}"
+        if has_audio:
+            # If narration outlasts the picture, fit the entire recording too.
+            speed = max(duration, audio_seconds or 0.) / target
+            if abs(speed - 1.) > .001:
+                retime_audio = True
+                steps = max(1, math.ceil(abs(math.log2(speed))))
+                af += f",atempo={speed**(1/steps):.10f}" * steps
+        samples = 48_000 * target
+        af += (f",apad=whole_len={samples},atrim=end_sample={samples},asetpts=N/SR/TB,"
+               f"afade=t=in:ss=0:ns=720,afade=t=out:ss={samples-720}:ns=720")
+    else:
+        af += f",apad=whole_dur={length}"
+    vf += (f",scale={width}:{height}:force_original_aspect_ratio=decrease,"
+           f"pad={width}:{height}:(ow-iw)/2:(oh-ih)/2,setsar=1,fps=30")
+    if target is not None:
+        # fps may round down by one or two frames. Never insert black frames.
+        vf += f",tpad=stop_mode=clone:stop_duration=0.5,trim=end_frame={30*target}"
+    source = [ffmpeg, "-nostdin", "-v", "error", "-xerror", "-abort_on", "empty_output_stream",
+              "-protocol_whitelist", "file", "-f", "mov", "-i", str(src)]
+    audio_opts = ["-af", af, "-ac", "2", "-c:a", "pcm_s16le"]
+    # FFmpeg 8 can stall when atempo and setpts consume the same demuxer at
+    # different rates. Finish the bounded PCM track first, then copy it as-is.
+    with (tempfile.TemporaryDirectory(prefix=".retime-", dir=dst.parent) if retime_audio else nullcontext()) as tmp:
+        if retime_audio:
+            wav = str(Path(tmp) / "audio.wav")
+            await _run(*source, "-vn", "-map", "0:a:0", "-map_metadata", "-1",
+                       *audio_opts, "-t", length, wav, timeout=90)
+            audio = ["-f", "wav", "-i", wav]
+            audio_opts = ["-c:a", "copy"]
+        await _run(
+            *source, *audio, "-map", "0:V:0", "-map", "1:a:0" if audio else "0:a:0", "-map_metadata", "-1",
+            "-vf", vf, *(["-r", "30"] if target is not None else []), *audio_opts, "-t", length,
+            "-c:v", "libx264", "-threads", "4", "-preset", "veryfast", "-crf", "18",
+            "-pix_fmt", "yuv420p", "-bf", "0", "-movie_timescale", "48000", str(dst), timeout=600,
+        )
     return seconds
 
 
@@ -209,6 +248,13 @@ class MuseAssembly:
         output = None
         srt = None
         try:
+            target_seconds = self.queue.summaries(bid)[0].get("target_seconds")
+            timed = target_seconds is not None
+            if timed:
+                from .film_dub import TIMED_SCENE_SECONDS
+
+                if len(paths) * TIMED_SCENE_SECONDS != target_seconds:
+                    raise QueueError("Số cảnh không khớp thời lượng phim đã chọn. Mỗi cảnh cần đúng 5 giây.")
             track = self.db.execute("SELECT * FROM film_tracks WHERE batch_id=?", (bid,)).fetchone()
             narration = []
             hook = ""
@@ -239,14 +285,30 @@ class MuseAssembly:
                     try:
                         if source.is_symlink() or not source.is_file():
                             raise ValueError("Thiếu tệp.")
-                        width, height, duration, audio = await _probe(ffprobe, source)
+                        timing = {}
+                        if timed:
+                            video_stream, soundtrack, container = await _streams(ffprobe, source)
+                            width, height = video_stream["width"], video_stream["height"]
+                            duration = float(video_stream.get("duration") or container["duration"])
+                            if duration < 2.5:
+                                raise QueueError(f"Cảnh {index} quá ngắn. Hãy chọn video dài ít nhất 2,5 giây.")
+                            audio = soundtrack is not None
+                            timing["target"] = TIMED_SCENE_SECONDS
+                            if soundtrack and (not dialogue or local_audio):
+                                audio_seconds = float(soundtrack.get("duration") or duration)
+                                if not 0 < audio_seconds <= 120:
+                                    raise QueueError(f"Thời lượng âm thanh cảnh {index} không hợp lệ.")
+                                timing["audio_seconds"] = audio_seconds
+                        else:
+                            width, height, duration, audio = await _probe(ffprobe, source)
                         if not 0 < duration <= 120:
                             raise ValueError("Thời lượng không hợp lệ.")
                         size = size or _canvas(ratio, width, height)
                         clip = work / f"clip_{index:04}.mov"
                         if local_audio and not audio:
                             raise QueueError(f"Cảnh {index} thiếu giọng tiếng Đức đã đồng bộ với hình.")
-                        seconds = await _normalize(ffmpeg, source, clip, size, duration, audio and (not dialogue or local_audio))
+                        seconds = await _normalize(ffmpeg, source, clip, size, duration,
+                                                   audio and (not dialogue or local_audio), **timing)
                         if narration and (dialogue or narration[index - 1].strip()):
                             action = "Lồng tiếng" if track["voice"] != "none" else "Căn phụ đề"
                             if local_audio:
@@ -259,7 +321,7 @@ class MuseAssembly:
                                 relative = await dub_clip(clip, dubbed, narration[index - 1], track["voice"],
                                                           bool(track["subtitles"]), seconds, work,
                                                           opening=not dialogue and index == 1 and narration[0] == hook,
-                                                          use_source_voice=local_audio)
+                                                          use_source_voice=local_audio, timed=timed)
                             except QueueError as exc:
                                 raise QueueError(f"Cảnh {index} · {exc}") from None
                             # Use the actual 30 fps timeline, not the requested Muse duration.
@@ -289,11 +351,22 @@ class MuseAssembly:
                 )
                 self.progress = 98
                 self.message = "Đang kiểm tra hình, âm thanh và thời lượng…"
-                w, h, elapsed, audio = await _probe(ffprobe, film)
-                if (w, h) != size or not audio or abs(elapsed - total_seconds) > 0.1:
-                    raise QueueError("Thời lượng hoặc luồng phim chưa khớp. Hãy kiểm tra lại các cảnh.")
-                veo = is_veo(self.queue.gateway_url(bid))
-                prefix = ("Veo_Deutsch" if dialogue else "Veo_phim") if veo else ("Deutsch" if dialogue else "Muse_phim")
+                if timed:
+                    video, audio, container = await _streams(ffprobe, film)
+                    if (not audio or (video["width"], video["height"]) != size
+                            or int(video.get("nb_frames", 0)) != 30 * target_seconds
+                            or any(abs(float(stream["duration"]) - target_seconds) > .001
+                                   for stream in (video, audio, container))):
+                        raise QueueError("Hình hoặc tiếng chưa khớp thời lượng phim đã chọn. Hãy kiểm tra các cảnh.")
+                else:
+                    w, h, elapsed, audio = await _probe(ffprobe, film)
+                    if (w, h) != size or not audio or abs(elapsed - total_seconds) > 0.1:
+                        raise QueueError("Thời lượng hoặc luồng phim chưa khớp. Hãy kiểm tra lại các cảnh.")
+                base = self.queue.gateway_url(bid)
+                if base.startswith("web:") or is_veo(base):
+                    prefix = ("Web_" if base.startswith("web:") else "Veo_") + ("Deutsch" if dialogue else "phim")
+                else:
+                    prefix = "Deutsch" if dialogue else "Muse_phim"
                 dest = folder / f"{prefix}_{bid}_{uuid.uuid4().hex[:8]}.mp4"
                 if cues:
                     sidecar = work / "film.srt"

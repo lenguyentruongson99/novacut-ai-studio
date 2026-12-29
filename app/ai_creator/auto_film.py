@@ -39,7 +39,7 @@ class AutoFilm:
                     title TEXT, total INTEGER, planned INTEGER DEFAULT 0,
                     base_url TEXT, model TEXT, concurrency INTEGER,
                     plan_id TEXT UNIQUE, plan_data TEXT, batch_id TEXT UNIQUE,
-                    duration INTEGER, ratio TEXT
+                    duration INTEGER, ratio TEXT, target_seconds INTEGER
                 )
             """)
             columns = {row[1] for row in self.db.execute("PRAGMA table_info(auto_films)")}
@@ -47,6 +47,8 @@ class AutoFilm:
                 self.db.execute("ALTER TABLE auto_films ADD COLUMN duration INTEGER")
             if "ratio" not in columns:
                 self.db.execute("ALTER TABLE auto_films ADD COLUMN ratio TEXT")
+            if "target_seconds" not in columns:
+                self.db.execute("ALTER TABLE auto_films ADD COLUMN target_seconds INTEGER")
             # A reboot never starts a paid request. Reconcile clips from the queue on resume.
             self.db.executemany("UPDATE auto_films SET status='paused', message=? WHERE status=?",
                                 [(INTERRUPTED, state) for state in ACTIVE])
@@ -89,7 +91,7 @@ class AutoFilm:
         row = self._row(run_id if run_id is not None else recent[0]["id"])
         result = {k: row[k] for k in ("id", "title", "total", "planned", "base_url", "batch_id", "status", "message")}
         result.update(renderer=renderer_for(row["base_url"]), model=row["model"],
-                      duration=row["duration"], ratio=row["ratio"])
+                      duration=row["duration"], ratio=row["ratio"], target_seconds=row["target_seconds"])
         result.update(recent=recent, succeeded=0, failed=0, assembly=None,
                       plan_id=row["plan_id"] if row["planned"] else None)
         track = self.db.execute(
@@ -139,21 +141,23 @@ class AutoFilm:
             with film_api.reserve_plan(req.plan_id):
                 draft = film_api.get_plan(req.plan_id)
                 if (draft.revision != req.revision or len(draft.shots) != draft.brief.count
-                        or not draft.brief.german_level or draft.brief.german_level != brief.german_level
+                        or draft.brief.german_level != brief.german_level
+                        or draft.brief.target_seconds != brief.target_seconds
                         or draft.brief.count != brief.count or draft.brief.ratio != brief.ratio
                         or draft.brief.duration != brief.duration):
                     raise QueueError("Kịch bản đã thay đổi hoặc chưa viết xong. Hãy mở lại bản đã lưu.")
                 brief = draft.brief
                 film_api._save(draft.model_copy(update={"id": plan_id, "revision": 1}))
         local = base_url == LOCAL_SOURCE
+        duration = 6 if brief.target_seconds and renderer_for(base_url) == "veo3" else brief.duration
         # Store only the validated plan, never the whole HTTP request with its keys.
         with self.db:
             self.db.execute("""
-                INSERT INTO auto_films (id,updated,title,total,base_url,model,concurrency,plan_id,plan_data,duration,ratio,status)
-                VALUES (?,?,?,?,?,?,?,?,?,?,?,'checking')
+                INSERT INTO auto_films (id,updated,title,total,base_url,model,concurrency,plan_id,plan_data,duration,ratio,target_seconds,status)
+                VALUES (?,?,?,?,?,?,?,?,?,?,?,?,'checking')
             """, (run_id, time.time(), " ".join(brief.idea.split())[:80], brief.count, base_url,
-                  "novacut-2d" if local else req.model, 1 if local else req.concurrency,
-                  plan_id, None if req.plan_id else req.plan.model_dump_json(), brief.duration, brief.ratio))
+                  "novacut-2d" if local else req.model, 1 if local or brief.target_seconds else req.concurrency,
+                  plan_id, None if req.plan_id else req.plan.model_dump_json(), duration, brief.ratio, brief.target_seconds))
             self.db.execute("INSERT INTO film_tracks(run_id,voice,subtitles) VALUES (?,?,?)",
                             (run_id, req.voice, req.subtitles))
         return self._launch(run_id, factory, folder)
@@ -250,10 +254,15 @@ class AutoFilm:
                 lines = [s.model_dump(include={"speaker", "narration", "translation"}) for s in draft.shots]
                 if row["base_url"] == LOCAL_SOURCE:
                     topic = topic_for(draft.brief.idea) or topic_for(draft.brief.setting) or "meet"
-                    prompts = [json.dumps(dict(line, topic=topic, index=i, level=draft.brief.german_level),
+                    prompts = [json.dumps(dict(line, topic=topic, index=i, level=draft.brief.german_level,
+                                               target_seconds=draft.brief.target_seconds),
                                           ensure_ascii=False) for i, line in enumerate(lines, 1)]
+            if draft.brief.target_seconds and renderer_for(row["base_url"]) == "veo3":
+                prompts = [p.replace("Một cú máy liên tục 5 giây", "Một cú máy liên tục 6 giây", 1)
+                           for p in prompts]
             options = BatchOptions(prompts=prompts, model=row["model"],
-                                   duration=draft.brief.duration, ratio=draft.brief.ratio,
+                                   duration=row["duration"] or draft.brief.duration, ratio=draft.brief.ratio,
+                                   target_seconds=draft.brief.target_seconds,
                                    concurrency=row["concurrency"])
 
             def link(bid):

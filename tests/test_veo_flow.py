@@ -214,3 +214,44 @@ class VeoFlowTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(len(self.submissions), 4)
         self.assertTrue(all(x["instances"][0]["prompt"] == "Two adults in a cafe." for x in self.submissions))
         self.assertNotIn(TOKEN, "\n".join(self.queue.db.iterdump()))
+
+    async def test_preset_veo_continues_from_each_final_frame_and_exports_exact_length(self):
+        out = self.root / "source.mp4"
+        ffmpeg, probe = ensure_ffmpeg()
+        await asyncio.to_thread(subprocess.run, [ffmpeg, "-v", "error", "-f", "lavfi", "-i",
+            "color=c=gold:s=96x54:r=24:d=6", "-c:v", "libx264", str(out)], check=True, timeout=30)
+        self.clip = out.read_bytes()
+        body = {**VEO, "request_id": uuid.uuid4().hex, "concurrency": 4,
+                "plan": {"brief": {"idea": "A cat follows a butterfly", "target_seconds": 30, "ratio": "16:9"}}}
+        with patch.object(veo_config, "_english", return_value="A cat follows a butterfly."):
+            first = await self.post(AUTO, body)
+            self.assertEqual((first["total"], first["duration"], first["target_seconds"]), (6, 6, 30))
+            await asyncio.wait_for(self.app.state.auto_film.task, timeout=60)
+        done = (await self.client.get(AUTO)).json()
+        self.assertEqual(done["status"], "completed", done)
+        batch = self.queue.detail(done["batch_id"])
+        self.assertEqual((batch["concurrency"], batch["target_seconds"]), (1, 30))
+        self.assertEqual(len(self.submissions), 6)
+        self.assertNotIn("image", self.submissions[0]["instances"][0])
+        for call in self.submissions[1:]:
+            self.assertEqual(call["parameters"]["durationSeconds"], 6)
+            image = call["instances"][0]["image"]
+            self.assertEqual(image["mimeType"], "image/jpeg")
+            self.assertTrue(base64.b64decode(image["bytesBase64Encoded"]).startswith(b"\xff\xd8"))
+        self.assertNotIn("bytesBase64Encoded", "\n".join(self.queue.db.iterdump()))
+        self.assertEqual(float(subprocess.check_output([probe, "-v", "error", "-show_entries", "format=duration",
+            "-of", "default=nw=1:nk=1", done["assembly"]["saved_path"]])), 30.0)
+
+    async def test_interrupted_first_veo_scene_cannot_be_skipped_on_recovery(self):
+        self.scenario = "interrupt"
+        body = {**VEO, "request_id": uuid.uuid4().hex, "concurrency": 4,
+                "plan": {"brief": {"idea": "A silent film", "target_seconds": 30, "ratio": "16:9"}}}
+        with patch.object(veo_config, "_english", return_value="A film."):
+            info = await self.post(AUTO, body)
+            await asyncio.wait_for(self.began.wait(), timeout=5)
+            await self.life.aclose()
+        await self.open_app()
+        saved = (await self.client.get(AUTO + "/" + info["id"])).json()
+        self.assertEqual((saved["failed"], saved["can_retry"]), (6, True))
+        await self.post(AUTO + "/" + info["id"] + "/resume", AUTH, 409)
+        self.assertEqual(len(self.submissions), 1)

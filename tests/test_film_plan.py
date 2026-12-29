@@ -10,6 +10,67 @@ from app.ai_creator import film_plan as plan
 
 
 class FilmPlanTests(unittest.TestCase):
+    def test_target_seconds_normalizes_count_and_duration_only_for_valid_presets(self):
+        for seconds in (30, 60, 120, 180):
+            for fields in ({}, {"count": 6, "duration": 8}, {"count": 999, "duration": 2}):
+                brief = plan.FilmBrief(idea="Tàu vũ trụ", target_seconds=seconds, **fields)
+                self.assertEqual((brief.count, brief.duration), (seconds // 5, 5))
+                self.assertEqual(plan.FilmBrief.model_validate_json(brief.model_dump_json()), brief)
+        for bad in ("60", 30.0, True, 45, -30, 0, [], {}):
+            with self.subTest(value=bad), self.assertRaises(ValidationError):
+                plan.FilmBrief(idea="Tàu vũ trụ", target_seconds=bad)
+        custom = plan.FilmBrief(idea="Tàu vũ trụ", target_seconds=None, duration=7, count=9)
+        self.assertEqual((custom.count, custom.duration), (9, 7))
+
+    def test_every_timed_dialogue_is_complete_unique_and_continuous(self):
+        from app.ai_creator.german_dialogues import SCRIPTS
+        from app.ai_creator.german_local import SCENES
+
+        self.assertEqual(set(SCENES), set(SCRIPTS))
+        for key, (name, *_) in SCENES.items():
+            self.assertEqual(len(SCRIPTS[key].strip().splitlines()), 36)
+            for seconds in (30, 60, 120, 180):
+                versions = set()
+                for level in ("A1", "A2", "B1", "B2", "C1"):
+                    with self.subTest(topic=key, seconds=seconds, level=level):
+                        brief = plan.FilmBrief(idea=name, german_level=level, target_seconds=seconds)
+                        portion = plan.plan_chunk(brief, 0, brief.count)
+                        shots = portion.shots
+                        self.assertEqual(len(shots) * brief.duration, seconds)
+                        self.assertEqual(portion.hook, shots[0].narration)
+                        self.assertEqual([s.speaker for s in shots], ["female", "male"] * (seconds // 10))
+                        self.assertEqual(len({s.narration for s in shots}), brief.count)
+                        self.assertEqual(len({s.translation for s in shots}), brief.count)
+                        self.assertTrue(all(s.translation and s.narration for s in shots))
+                        self.assertTrue(all(len(s.narration.split()) <= plan.german_word_limit(brief) for s in shots))
+                        self.assertEqual([s.start for s in shots[1:]], [s.end for s in shots[:-1]])
+                        versions.add(tuple(s.narration for s in shots))
+                self.assertEqual(len(versions), 5)
+
+    def test_timed_local_adventures_keep_their_ending_without_filler_or_repeated_turns(self):
+        for idea, clue, ending in (
+            ("Mèo vàng đi tìm chiếc chuông bạc ở chợ đêm", "tiếng chuông", "chiếc chuông bạc"),
+            ("Lan đi tìm chú chó bị lạc", "dấu chân", "ôm chặt chú chó"),
+            ("Hai anh em đi khám phá vũ trụ", "tín hiệu", "bình minh"),
+        ):
+            for seconds in (30, 60, 120, 180):
+                with self.subTest(idea=idea, seconds=seconds):
+                    brief = plan.FilmBrief(idea=idea, target_seconds=seconds)
+                    shots = plan.plan_chunk(brief, 0, brief.count).shots
+                    self.assertIn(clue, " ".join(s.narration for s in shots))
+                    self.assertIn(ending, shots[-1].narration)
+                    self.assertTrue(all(s.narration for s in shots))
+                    self.assertEqual(len({s.narration for s in shots}), brief.count)
+                    self.assertEqual(len({s.action for s in shots}), brief.count)
+                    self.assertEqual([s.start for s in shots[1:]], [s.end for s in shots[:-1]])
+
+    def test_timed_dialogue_can_be_resumed_mid_exchange(self):
+        brief = plan.FilmBrief(idea="Đặt phòng khách sạn", german_level="B1", target_seconds=180)
+        whole = plan.plan_chunk(brief, 0, 36).shots
+        first = plan.plan_chunk(brief, 0, 13)
+        second = plan.plan_chunk(brief, 13, 23, previous=first.shots[-1])
+        self.assertEqual(first.shots + second.shots, whole)
+
     def test_publication_notes_from_idea_and_first_three_seconds(self):
         examples = (
             (

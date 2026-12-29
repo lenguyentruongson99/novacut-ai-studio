@@ -94,6 +94,52 @@ class FilmApiTests(unittest.IsolatedAsyncioTestCase):
                 self.assertIn(shot[key], shot["prompt"])
             self.assertNotIn("\n", shot["prompt"])
 
+    async def test_timed_dialogue_persists_and_continuation_can_change_or_clear_duration(self):
+        previous = None
+        for target in (30, 60, 120, 180, None):
+            brief = {"idea": "Mua vé tàu", "german_level": "B2", "target_seconds": target}
+            extra = {}
+            if previous:
+                extra = {"continue_from": previous["id"], "source_revision": previous["revision"]}
+            draft = await self.create(brief=brief, **extra)
+            self.assertEqual(draft["brief"]["target_seconds"], target)
+            self.assertEqual(draft["brief"]["duration"], 5 if target else 8)
+            self.assertEqual(len(draft["shots"]), target // 5 if target else 6)
+            self.check_links(draft["shots"])
+            if previous:
+                self.assertEqual(draft["shots"][0]["start"], previous["shots"][-1]["end"])
+            previous = (await self.client.get(f"{API}/{draft['id']}")).json()
+            self.assertEqual(previous, draft)
+        self.provider.assert_not_called()
+
+    async def test_timed_ai_preserves_all_previous_beats_and_resolves_only_at_end(self):
+        draft = await self.create(brief={**self.brief, "target_seconds": 180}, provider="openai")
+        while len(draft["shots"]) < 36:
+            response = await self.client.post(f"{API}/{draft['id']}/next", json={"revision": draft["revision"]})
+            self.assertEqual(response.status_code, 200)
+            draft["shots"].extend(response.json()["shots"])
+            draft["revision"] = response.json()["revision"]
+        self.check_links(draft["shots"])
+        self.assertEqual([r["first_index"] for r in self.requests], [1, 9, 17, 25, 33])
+        self.assertEqual(self.requests[-1]["shots_requested"], 4)
+        for request in self.requests:
+            self.assertEqual(request["target_seconds"], 180)
+            self.assertEqual(request["seconds_per_shot"], 5)
+            self.assertEqual(request["story_arc"][-1]["last"], 36)
+            self.assertEqual(request["story_arc"], self.requests[0]["story_arc"])
+            first = request["first_index"]
+            self.assertEqual([s["scene"] for s in request["story_so_far"]], list(range(1, first - 1)))
+            if first > 1:
+                self.assertEqual(request["previous"]["end"], draft["shots"][first - 2]["end"])
+
+    async def test_invalid_preset_does_not_start_an_ai_request(self):
+        for target in (15, "60", 60.0, False):
+            response = await self.client.post(API, json={
+                "brief": {**self.brief, "target_seconds": target}, "provider": "openai",
+            })
+            self.assertEqual(response.status_code, 422)
+        self.provider.assert_not_called()
+
     async def test_thousand_local_prompts_and_private_history(self):
         draft = await self.create(brief={**self.brief, "count": 1000})
         self.assertEqual(len(draft["shots"]), 1000)

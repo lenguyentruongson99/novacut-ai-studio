@@ -8,6 +8,7 @@ const crypto = require("node:crypto").webcrypto;
 const read = file => fs.readFileSync(path.join(__dirname, "..", "static", file), "utf8");
 const html = read("index.html");
 const exportsByName = new Map(), requests = [], transfers = [], confirmations = [];
+const webCalls = [];
 let storyboard, copied, accept = true;
 
 class Element {
@@ -91,7 +92,9 @@ function movieResponse(url, init, body) {
     movies.set(latest, {
       id: latest, status: "planning", total: body.plan.brief.count, title: body.plan.brief.idea,
       base_url: body.renderer === "veo3" ? "veo:" + body.veo_project : body.base_url || "https://example.org/v1",
-      model: body.model, ratio: body.plan.brief.ratio, duration: body.plan.brief.duration, planned: 0, succeeded: 0,
+      model: body.model, ratio: body.plan.brief.ratio, target_seconds: body.plan.brief.target_seconds,
+      duration: body.renderer === "veo3" && body.plan.brief.target_seconds ? 6 : body.plan.brief.duration,
+      planned: 0, succeeded: 0,
       failed: 0, can_pause: true, voice: body.voice, subtitles: body.subtitles,
       renderer: body.renderer || "muse",
     });
@@ -186,6 +189,12 @@ async function mockFetch(url, init) {
 }
 
 const ctx = vm.createContext({
+  window: {NovaWebFilm: {
+    open(draft, renderer, tracks) {
+      webCalls.push({id: draft.id, revision: draft.revision, count: draft.shots.length, renderer, ...tracks});
+    },
+    close() { webCalls.push("close"); },
+  }},
   document, fetch: mockFetch, confirm: text => { confirmations.push(text); return accept; }, Blob, Event, crypto,
   URL: class extends URL { static createObjectURL(blob) { return blob; } },
   CustomEvent: class { constructor(type, opts) { this.type = type; this.detail = opts.detail; } },
@@ -789,5 +798,154 @@ async function run() {
   const cli = get("c-muse").veoOptions({count: 1, duration: 8, ratio: "9:16", sendsImage: true});
   assert.equal(cli.veo_token, "");
   assert.match(confirmations.at(-1), /hình ảnh.*Google Cloud/);
+
+  // Presets lock the planned 5-second shots. Switching back restores custom fields.
+  const preset = secs => {
+    plan("Target").value = String(secs);
+    plan("Target").onchange();
+  };
+  plan("New").click();
+  assert(!("target_seconds" in first.plan.brief));
+  assert.equal(plan("Target").value, "");
+  plan("Count").value = "9";
+  plan("Duration").value = "7";
+  for (const seconds of [30, 60, 120, 180]) {
+    assert(html.includes(`<option value="${seconds}">`));
+    preset(seconds);
+    assert.equal(Number(plan("Count").value), seconds / 5);
+    assert.equal(Number(plan("Duration").value), 5);
+    assert(plan("Duration").disabled && plan("Count").disabled);
+    assert.match(plan("Timing").textContent, /khung cuối/);
+  }
+  preset("");
+  assert(!plan("Count").disabled && !plan("Duration").disabled);
+  assert.equal(plan("Count").value, "9");
+  assert.equal(plan("Duration").value, "7");
+  plan("GermanLevel").value = "B1";
+  plan("GermanLevel").onchange();
+  plan("Provider").value = "local";
+  plan("Provider").onchange();
+  plan("Idea").value = "Hỏi đường";
+  preset(180);
+  assert(Number(plan("Count").max) >= 36);
+  assert.doesNotMatch(plan("Mode").textContent, /2 đến 6/);
+  await plan("Auto").click();
+  const longLesson = requests.at(-1).body;
+  assert.equal(longLesson.renderer, "local");
+  assert.equal(longLesson.plan.brief.count, 36);
+  assert.equal(longLesson.plan.brief.target_seconds, 180);
+  assert.equal(longLesson.plan.brief.duration, 5);
+  assert.equal(longLesson.voice, "de-dialogue");
+  await plan("FilmPause").click();
+
+  plan("New").click();
+  plan("Idea").value = "Đường ra biển";
+  muse("Base").value = "https://example.org/v1";
+  muse("Base").oninput();
+  muse("Concurrency").value = "20";
+  preset(60);
+  await plan("Auto").click();
+  assert.equal(requests.at(-1).body.concurrency, 1);
+  assert.equal(requests.at(-1).body.plan.brief.target_seconds, 60);
+  assert.equal(requests.at(-1).body.plan.brief.count, 12);
+  await plan("FilmPause").click();
+
+  // Preset Veo bills for 6 seconds per shot before fitting each clip to 5 seconds.
+  plan("VideoRenderer").value = "veo3";
+  preset(120);
+  assert.match(plan("Cost").textContent, /24 video × 6 giây \(144 giây\).*co về 5 giây/);
+  const beforePaidPreset = startCalls();
+  accept = false;
+  await plan("Auto").click();
+  assert.equal(startCalls(), beforePaidPreset);
+  assert.match(confirmations.at(-1), /24 video × 6 giây \(144 giây\)/);
+  assert.match(confirmations.at(-1), /khung cuối.*co về 5 giây/);
+  accept = true;
+  await plan("Auto").click();
+  const longVeo = requests.at(-1).body;
+  assert.equal(longVeo.plan.brief.target_seconds, 120);
+  assert.equal(longVeo.plan.brief.duration, 5);
+  assert.equal(longVeo.concurrency, 1);
+  assert.equal(muse("VeoConcurrency").value, "4");
+  await plan("FilmPause").click();
+  await plan("FilmResume").click();
+  assert.match(confirmations.at(-1), /144 giây/);
+  get("c-muse").resumeVeo({target_seconds: 120, duration: 6, ratio: "16:9", base_url: "veo:demo-project",
+    model: veoModels[0], failed: 2, partial: 1}, "retry");
+  assert.match(confirmations.at(-1), /3 video × 6 giây \(18 giây\)/);
+  await plan("FilmPause").click();
+  await generate(24, 5);
+  assert(plan("Muse").hidden && !plan("DraftFilm").hidden);
+  assert(!plan("DraftVoiceFields").hidden);
+  plan("DraftVoice").value = "vi-VN-NamMinhNeural";
+  plan("DraftSubtitles").checked = false;
+  await plan("DraftAuto").click();
+  const savedLong = requests.at(-1).body;
+  assert.equal(savedLong.plan_id, [...records.keys()].at(-1));
+  assert.equal(savedLong.voice, "vi-VN-NamMinhNeural");
+  assert.equal(savedLong.subtitles, false);
+  assert.equal(savedLong.renderer, "veo3");
+  assert.equal(savedLong.concurrency, 1);
+  await plan("FilmPause").click();
+
+  // Web sign-in belongs to the provider. No video API POSTs for web-mode scripts.
+  for (const href of ["https://muse.ai/", "https://flow.google.com/"]) {
+    assert.equal(html.split(`href="${href}" target="_blank" rel="noopener noreferrer"`).length - 1, 2);
+  }
+  const beforeWeb = requests.length;
+  plan("New").click();
+  plan("VideoRenderer").value = "flow_web";
+  plan("Provider").value = "ollama";
+  plan("Idea").value = "Tàu rời ga";
+  preset(120);
+  assert(plan("Setup").hidden);
+  assert.match(plan("Auto").textContent, /Google Flow/);
+  await plan("Auto").click();
+  assert(!plan("WebFilm").hidden && !plan("WebFilm").inert && plan("Muse").hidden);
+  assert.equal(webCalls.length, 1);
+  const webDraft = webCalls.at(-1);
+  assert.equal(webDraft.count, 24);
+  assert.equal(webDraft.renderer, "flow_web");
+  plan("DraftVoice").value = "none";
+  plan("DraftVoice").onchange();
+  plan("DraftSubtitles").checked = true;
+  plan("DraftSubtitles").onchange();
+  assert.deepEqual(webCalls.at(-1), {...webDraft, voice: "none", subtitles: true});
+  plan("Action").value = "Khách xuống tàu";
+  plan("Action").oninput();
+  assert(plan("WebFilm").inert);
+  plan("Save").click();
+  await flush();
+  assert.equal(webCalls.at(-1).revision, webDraft.revision + 1);
+  plan("Revise").click();
+  assert.equal(webCalls.at(-1), "close");
+  assert.equal(plan("Target").value, "120");
+  assert.equal(plan("VideoRenderer").value, "flow_web");
+  assert(plan("WebFilm").hidden);
+  plan("History").value = webDraft.id;
+  plan("History").onchange();
+  await flush();
+  plan("UseWeb").click();
+  assert.equal(webCalls.at(-1).id, webDraft.id);
+  assert.equal(webCalls.at(-1).renderer, "muse_web");
+  plan("New").click();
+  plan("GermanLevel").value = "C1";
+  plan("GermanLevel").onchange();
+  plan("Renderer").value = "muse_web";
+  plan("Idea").value = "Mua vé tàu đi Berlin";
+  preset(180);
+  await plan("Auto").click();
+  assert.equal(webCalls.at(-1).renderer, "muse_web");
+  assert.equal(webCalls.at(-1).count, 36);
+  assert.equal(webCalls.at(-1).voice, "de-dialogue");
+  assert.equal(webCalls.at(-1).subtitles, true);
+  assert(plan("DraftVoiceFields").hidden);
+  plan("DraftRenderer").value = "flow_web";
+  plan("DraftRenderer").onchange();
+  await plan("DraftAuto").click();
+  assert.equal(webCalls.at(-1).renderer, "flow_web");
+  assert(requests.slice(beforeWeb).every(r => r.url.startsWith("/api/creator/plans")));
+  plan("New").click();
+  assert.equal(webCalls.at(-1), "close");
 }
 run().catch(err => { console.error(err); process.exitCode = 1; });
