@@ -122,12 +122,13 @@ class PortableFiles(unittest.TestCase):
         for name in ("ffmpeg", "ffprobe"):
             binary = tools / (name + ".exe" if sys.platform == "win32" else name)
             binary.touch(mode=0o700)
-            expected.append(str(binary))
+            expected.append(binary)
         with patch.object(config, "BASE_DIR", self.root), patch.dict(os.environ, {"PATH": ""}), patch(
             "static_ffmpeg.add_paths"
         ) as download:
-            self.assertEqual(config.ensure_ffmpeg(), tuple(expected))
-            self.assertEqual(config.ensure_ffmpeg(), tuple(expected))
+            # shutil.which can use PATHEXT's uppercase .EXE on Windows.
+            for _ in range(2):
+                self.assertEqual(list(map(Path, config.ensure_ffmpeg())), expected)
             self.assertEqual(os.environ["PATH"].split(os.pathsep).count(str(tools)), 1)
             download.assert_not_called()
 
