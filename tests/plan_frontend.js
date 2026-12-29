@@ -59,7 +59,7 @@ function get(id) {
   return dom.get(id);
 }
 const plan = key => get("plan" + key);
-for (const id of ["planProvider", "planRatio", "museRatio"]) {
+for (const id of ["planProvider", "planRatio", "planRenderer", "planDraftRenderer", "museRatio"]) {
   get(id).value = html.split('id="' + id + '"')[1].match(/<option value="([^"]+)"/)[1];
 }
 get("musePrompts").parent = get("museForm");
@@ -86,6 +86,7 @@ function movieResponse(url, init, body) {
       id: latest, status: "planning", total: body.plan.brief.count, title: body.plan.brief.idea,
       base_url: body.base_url || "https://example.org/v1", planned: 0, succeeded: 0,
       failed: 0, can_pause: true, voice: body.voice, subtitles: body.subtitles,
+      renderer: body.renderer || "muse",
     });
     if (loseResponse) throw new Error("Lost acknowledgement");
   }
@@ -98,9 +99,12 @@ function movieResponse(url, init, body) {
   return respond({...film, local_voices: localVoices, recent: [...movies.values()].reverse()});
 }
 let interrupted = true;
-function shot(index, start = "end " + (index - 1)) {
+function shot(index, start = "end " + (index - 1), german = false) {
   return {index, title: "Cảnh " + index, start, end: "end " + index, action: "action " + index,
-    camera: "zoom", narration: "Lời " + index, prompt: "prompt " + index + "\n" + start};
+    camera: "zoom", narration: "Lời " + index, prompt: "prompt " + index + "\n" + start,
+    ...(german ? index % 2 ?
+      {speaker: "female", narration: "Was möchten Sie?", translation: "Bạn muốn dùng gì?"} :
+      {speaker: "male", narration: "Einen Kaffee, bitte.", translation: "Cho tôi một cà phê."} : {})};
 }
 function respond(body, ok = true) {
   return {ok, json: async () => JSON.parse(JSON.stringify(body))};
@@ -119,7 +123,7 @@ async function mockFetch(url, init) {
   if (!id) {
     const {brief, provider, continue_from} = body;
     const count = provider === "local" ? brief.count : Math.min(8, brief.count);
-    const shots = Array.from({length: count}, (_, i) => shot(i + 1));
+    const shots = Array.from({length: count}, (_, i) => shot(i + 1, undefined, brief.german_level));
     if (continue_from) shots[0].start = records.get(continue_from).shots.at(-1).end;
     const record = {id: "p" + records.size, title: "Mèo vàng", revision: 1, brief, provider, shots, continue_from, ...notes};
     records.set(record.id, record);
@@ -135,7 +139,8 @@ async function mockFetch(url, init) {
   let shots;
   if (next) {
     const offset = record.shots.length;
-    shots = Array.from({length: Math.min(8, record.brief.count - offset)}, (_, i) => shot(offset + i + 1));
+    shots = Array.from({length: Math.min(8, record.brief.count - offset)}, (_, i) =>
+      shot(offset + i + 1, undefined, record.brief.german_level));
     record.shots.push(...shots);
     record.captions = ["Cập nhật đến cảnh " + record.shots.length, ...notes.captions.slice(1)];
   } else {
@@ -144,7 +149,7 @@ async function mockFetch(url, init) {
     Object.assign(shots[0], body, {prompt: "updated " + body.end});
     record.hook = "Mở đầu đã sửa";
     record.captions = [body.end, ...notes.captions.slice(1)];
-    if (shots[1]) shots[1] = record.shots[body.index] = shot(body.index + 1, body.end);
+    if (shots[1]) Object.assign(shots[1], {start: body.end, prompt: "updated " + body.end});
   }
   return respond({revision: ++record.revision, shots, captions: record.captions, hook: record.hook});
 }
@@ -218,6 +223,7 @@ async function run() {
   accept = true;
   plan("Save").click();
   await flush();
+  assert(!("translation" in requests.find(r => r.method === "PATCH").body));
   assert.equal(plan("Muse").disabled, false);
   assert.equal(plan("DraftBrief").children.at(-1).textContent, "Mở đầu đã sửa");
   assert.equal(plan("DraftCaptions").children[0].children[0].textContent, "Chuông bạc");
@@ -321,6 +327,7 @@ async function run() {
   assert.equal(first.concurrency, 4);
   assert.equal(first.voice, "vi-VN-HoaiMyNeural");
   assert.equal(first.subtitles, true);
+  assert(!("renderer" in first) && !("german_level" in first.plan.brief));
   assert(!("voice" in first.plan.brief));
   assert.equal(first.model, "muse-video");
   assert.equal(first.plan.provider, "gemini");
@@ -447,5 +454,122 @@ async function run() {
   assert(plan("Locks").open);
   assert.match(plan("FilmMessage").textContent, /chọn giọng khác/);
   assert.equal(startCalls(), 2);
+
+  // German mode must run directly even if Muse is unreachable or misconfigured.
+  plan("New").click();
+  get("museBase").value = "invalid";
+  get("museBase").oninput();
+  get("museKey").value = "must-stay-local";
+  plan("Voice").value = "none";
+  plan("Subtitles").checked = false;
+  for (const level of ["A1", "A2", "B1", "B2", "C1"]) {
+    assert(html.includes('<option value="' + level + '">' + level));
+    plan("GermanLevel").value = level;
+    plan("GermanLevel").onchange();
+    assert(plan("Auto").textContent.includes(level));
+    assert.equal(plan("Provider").value, "ollama");
+  }
+  assert.equal(plan("Renderer").value, "local");
+  assert(!plan("RendererField").hidden && !plan("Topic").hidden);
+  assert(plan("VoiceFields").hidden && plan("Setup").hidden);
+  assert.equal(Number(plan("Count").min), 2);
+  assert.equal(Number(plan("Duration").min), 4);
+  assert.match(plan("VoiceInfo").textContent, /Internet.*Katja.*Conrad/);
+  assert.match(plan("Cost").textContent, /2D/);
+  plan("Provider").value = "local";
+  plan("Provider").onchange();
+  assert.equal(Number(plan("Count").max), 6);
+  plan("Topic").value = "Gọi món ở quán cà phê";
+  plan("Topic").onchange();
+  await plan("Auto").click();
+  const lesson = requests.at(-1).body;
+  assert.equal(lesson.plan.brief.idea, "Gọi món ở quán cà phê");
+  assert.equal(lesson.plan.brief.german_level, "C1");
+  assert.equal(lesson.plan.provider, "local");
+  assert.equal(lesson.voice, "de-dialogue");
+  assert.equal(lesson.subtitles, true);
+  assert.equal(lesson.renderer, "local");
+  assert(!("base_url" in lesson || "api_key" in lesson || "model" in lesson));
+  assert(plan("FilmMuse").hidden);
+  assert.equal(startCalls(), 3);
+  const animated = movies.get(latest);
+  await plan("FilmPause").click();
+  await plan("FilmResume").click();
+  assert.deepEqual(requests.at(-1).body, {});
+  Object.assign(animated, {status: "failed", can_pause: false, can_retry: true, failed: 1});
+  await poll();
+  await plan("FilmRetry").click();
+  assert.deepEqual(requests.at(-1).body, {});
+  Object.assign(animated, {status: "failed", can_pause: false, can_resume: true, succeeded: animated.total});
+  await poll();
+  assert(plan("Rejoin").hidden);
+  await plan("FilmResume").click();
+  assert.deepEqual(requests.at(-1).body, {});
+  Object.assign(animated, {status: "completed", can_pause: false, assembly: job.assembly});
+  await poll();
+  assert(!plan("FilmSrt").hidden);
+  assert.match(plan("FilmSrt").textContent, /Đức – Việt/);
+
+  // A bilingual preview preserves each role through edits and exports.
+  await generate(2, 8);
+  assert.equal(startCalls(), 3, "Preview does not send a film request");
+  assert(plan("Muse").hidden && plan("Story").hidden);
+  assert(!plan("DraftFilm").hidden && !plan("TranslationField").hidden);
+  assert.match(plan("NarrationTitle").textContent, /Katja/);
+  plan("Translation").value = "";
+  plan("Translation").oninput();
+  assert(plan("DraftAuto").disabled && plan("Dialogue").disabled);
+  plan("Save").click();
+  assert.match(plan("Status").textContent, /phụ đề tiếng Việt/);
+  plan("Translation").value = "Anh muốn dùng gì?";
+  plan("Translation").oninput();
+  plan("Save").click();
+  await flush();
+  assert.equal(requests.at(-1).body.translation, "Anh muốn dùng gì?");
+  plan("Shots").children[1].click();
+  assert.match(plan("NarrationTitle").textContent, /Conrad/);
+  plan("Dialogue").click();
+  plan("Srt").click();
+  const dialogue = await exportsByName.get("Mèo vàng.de-vi.txt").text();
+  assert.match(dialogue, /Katja .*\nWas möchten Sie\?\nAnh muốn dùng gì\?/);
+  assert.match(dialogue, /Conrad .*\nEinen Kaffee, bitte.\nCho tôi một cà phê./);
+  assert.match(await exportsByName.get("Mèo vàng.srt").text(), /00:00:08,000\nWas möchten Sie\?\nAnh muốn dùng gì\?/);
+  await plan("DraftAuto").click();
+  const reviewed = requests.at(-1).body;
+  assert.equal(reviewed.revision, 2);
+  assert.equal(reviewed.plan_id, [...records.values()].at(-1).id);
+  assert.equal(reviewed.plan.brief.german_level, "C1");
+  assert.equal(reviewed.voice, "de-dialogue");
+  assert.equal(reviewed.renderer, "local");
+  assert(!("api_key" in reviewed));
+  await plan("FilmPause").click();
+  plan("Continue").click();
+  assert(plan("GermanLevel").disabled && plan("GermanLevel").value === "C1");
+  plan("New").click();
+  assert(!plan("GermanLevel").disabled);
+  assert.equal(plan("GermanLevel").value, "");
+  assert(!plan("VoiceFields").hidden && plan("RendererField").hidden);
+  assert.equal(Number(plan("Count").max), 1000);
+  assert.equal(Number(plan("Duration").min), 1);
+
+  // Muse is explicitly selected for this film and remains separate from the writer.
+  plan("GermanLevel").value = "A1";
+  plan("GermanLevel").onchange();
+  assert.equal(plan("Provider").value, "local");
+  plan("Renderer").value = "muse";
+  plan("Form").oninput();
+  assert(!plan("Setup").hidden);
+  assert.match(plan("Cost").textContent, /hạn mức Muse/);
+  get("museBase").value = "https://example.org/v1";
+  get("museBase").oninput();
+  get("museKey").value = "explicit-test-credential";
+  plan("Idea").value = "Hỏi đường";
+  await plan("Auto").click();
+  const paid = requests.at(-1).body;
+  assert.equal(paid.renderer, "muse");
+  assert.equal(paid.api_key, "explicit-test-credential");
+  assert.equal(paid.plan.brief.german_level, "A1");
+  assert.equal(paid.voice, "de-dialogue");
+  assert.equal(paid.subtitles, true);
 }
 run().catch(err => { console.error(err); process.exitCode = 1; });

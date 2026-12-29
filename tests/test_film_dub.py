@@ -11,12 +11,16 @@ from unittest.mock import patch
 import numpy as np
 import soundfile as sf
 
-from app.ai_creator import film_dub
-from app.ai_creator.muse_pool import QueueError
+from app.ai_creator import film_dub, muse_assembly
+from app.ai_creator.muse_pool import BatchOptions, MuseQueue, QueueError
 from app.config import ensure_ffmpeg
 
 VOICE = "vi-VN-HoaiMyNeural"
 RATE = 48000
+LINES = [
+    {"speaker": "female", "narration": "Was möchten Sie?", "translation": "Anh muốn dùng gì?"},
+    {"speaker": "male", "narration": "Einen Kaffee, bitte.", "translation": "Cho tôi một cà phê."},
+]
 
 
 def tone(seconds, rate=RATE):
@@ -96,6 +100,96 @@ class FilmDubTests(unittest.IsolatedAsyncioTestCase):
         bg = original[:RATE // 2]
         self.assertAlmostEqual(float((bg @ mixed[:len(bg)]) / (bg @ bg)), .18, delta=.02)
         np.testing.assert_allclose(mixed[RATE:], original[RATE:], atol=.00005)
+
+    async def test_german_voices_use_de_and_caption_both_languages_without_muse_audio(self):
+        with patch("app.tts_studio.synthesize_phrase") as edge:
+            for record, voice in zip(LINES, ("de-DE-KatjaNeural", "de-DE-ConradNeural")):
+                wav = self.work / "test.wav"
+                await self.dispatch(record["narration"], voice, wav, self.ff)
+                edge.assert_awaited_with(0, record["narration"], voice, "de", 0, 0, wav, self.ff)
+        cues = await self.render(LINES[0], "de-dialogue")
+        self.verify()
+        self.assertEqual(self.spoken, [("Was möchten Sie?", "de-DE-KatjaNeural")])
+        self.assertEqual(cues, [(0., .8, "Was möchten Sie?\nAnh muốn dùng gì?")])
+        # The two short lines are stacked in the lower portion of the frame.
+        rows = np.flatnonzero((self.frame(.3) > 100).any(axis=1))
+        self.assertGreater(rows.min(), 320)
+        self.assertGreater(np.diff(rows).max(), 2)
+        self.assertLess(self.frame(1.5).max(), 32)
+        speech = self.read_audio(self.dest)
+        self.assertGreater(np.max(np.abs(speech[:RATE // 2])), .65)
+        self.assertEqual(np.max(np.abs(speech[RATE:])), 0)
+
+    async def test_german_opening_gets_whole_scene_and_safe_caption(self):
+        source = self.work / "four.mov"
+        await asyncio.to_thread(subprocess.run, [
+            self.ff, "-v", "error", "-stream_loop", "1", "-i", str(self.source), "-c", "copy", str(source)
+        ], check=True, timeout=15)
+        self.voice = tone(3.8)
+        line = dict(LINES[1], narration="Ich hätte gern einen großen Kaffee mit einem Schuss Milch.",
+                    translation="Cho tôi một cà phê lớn\nvới chút sữa. {\\alpha&HFF&}<i>")
+        cues = await film_dub.dub_clip(source, self.dest, line, "de-dialogue", True, 4, self.work, opening=True)
+        self.assertEqual(len(cues), 1)
+        self.assertEqual(cues[0][1], 3.8)
+        self.assertTrue(cues[0][2].startswith(line["narration"] + "\nCho tôi"))
+        self.assertEqual(cues[0][2].count("\n"), 1)
+        self.assertNotRegex(cues[0][2], r"[{}\\<>]")
+        self.assertGreater(np.count_nonzero(self.frame(3.5) > 100), 150)
+
+    async def test_german_invalid_roles_translation_and_failed_recordings_keep_previous_file(self):
+        self.dest.write_bytes(b"previous")
+        for line in [None, "plain text", {}, dict(LINES[0], speaker="unverified"),
+                     dict(LINES[0], translation=" \r\n "), dict(LINES[0], narration="")]:
+            with self.assertRaises(QueueError):
+                await self.render(line, "de-dialogue")
+        self.assertFalse(self.spoken)
+        with patch.object(film_dub, "_speech", side_effect=RuntimeError("private-provider-detail")):
+            with self.assertRaisesRegex(QueueError, "tiếng Đức") as exc:
+                await self.render(LINES[0], "de-dialogue")
+            self.assertNotIn("private", str(exc.exception))
+        self.assertEqual(self.dest.read_bytes(), b"previous")
+        self.assertEqual(list(self.work.iterdir()), [self.dest])
+
+    async def test_bilingual_export_real_timeline_retry_and_local_audio_reuse(self):
+        queue = MuseQueue(self.work / "queue.sqlite")
+        self.addAsyncCleanup(queue.close)
+        assembly = muse_assembly.MuseAssembly(queue)
+        output = self.work / muse_assembly.SUBFOLDER_MAP["edited"]
+        output.mkdir()
+        with patch.object(muse_assembly, "get_output_root", return_value=self.work):
+            for url in ("http://localhost:1412/v1", "local:animation"):
+                bid = queue._create(BatchOptions(prompts=["a", "b"]), url, self.work)
+                assembly.register(queue.detail(bid), 1)
+                with queue.db:
+                    queue.db.execute(
+                        "INSERT INTO film_tracks(run_id,batch_id,voice,subtitles,narrations) VALUES (?,?,?,?,?)",
+                        (bid, bid, "de-dialogue", 1, json.dumps(LINES)),
+                    )
+                if url != "local:animation":
+                    with patch.object(film_dub, "_speech", side_effect=RuntimeError("offline")):
+                        await assembly._assemble(bid, [self.source] * 2, "9:16")
+                    self.assertEqual(assembly.status(bid)["status"], "failed")
+                    self.assertFalse(list(output.iterdir()))
+                self.spoken.clear()
+                await assembly._assemble(bid, [self.source] * 2, "9:16")
+                state = assembly.status(bid)
+                self.assertEqual(state["status"], "completed", state)
+                srt = assembly.subtitle_file(bid).read_text(encoding="utf-8")
+                audio = self.read_audio(assembly.media(bid))
+                if url == "local:animation":
+                    self.assertEqual(self.spoken, [])
+                    self.assertGreater(np.max(np.abs(audio[RATE:RATE * 2])), .04)
+                    self.assertIn("00:00:00,000 --> 00:00:02,000", srt)
+                    self.assertIn("00:00:02,000 --> 00:00:04,000", srt)
+                else:
+                    self.assertEqual(self.spoken, [("Was möchten Sie?", "de-DE-KatjaNeural"),
+                                                   ("Einen Kaffee, bitte.", "de-DE-ConradNeural")])
+                    self.assertLess(np.max(np.abs(audio[RATE:round(RATE * 1.8)])), .001)
+                    self.assertIn("00:00:00,000 --> 00:00:00,800", srt)
+                    self.assertIn("00:00:02,000 --> 00:00:02,800", srt)
+                self.assertEqual(srt.count(" --> "), 2)
+                for line in LINES:
+                    self.assertIn(line["narration"] + "\n" + line["translation"], srt)
 
     async def test_fit_speech_retains_last_syllable_and_full_frame_count(self):
         self.rate = 44100

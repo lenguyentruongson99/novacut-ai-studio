@@ -316,3 +316,112 @@ class FilmPlanTests(unittest.TestCase):
                 self.assertIn(ending, board.shots[-1].narration)
                 self.assertTrue(all(shot.narration for shot in board.shots))
         self.assertEqual(plan.FilmBrief(idea=topics[0][0], style="2D").style, "2D")
+
+
+class GermanAnimationTests(unittest.TestCase):
+    @staticmethod
+    def response():
+        return {
+            "title": "Chuyến tàu cuối",
+            "character": "Lena mặc áo xanh, Paul đeo ba lô vàng",
+            "setting": "Sân ga Berlin vào buổi tối",
+            "hook": "Liệu hai bạn có kịp chuyến tàu cuối?",
+            "shots": [
+                {
+                    "index": 1, "speaker": "female", "title": "Hỏi đường",
+                    "narration": "Entschuldigung, fährt der letzte Zug nach Köln auch von hier ab?",
+                    "translation": "Xin lỗi, chuyến tàu cuối đến Köln cũng khởi hành từ đây à?",
+                    "start": "Lena cạnh cột đèn", "action": "Lena chỉ vào đường ray",
+                    "end": "Lena nhìn sang Paul", "camera": "Máy tiến chậm",
+                },
+                {
+                    "index": 2, "speaker": "male", "title": "Đổi đường ray",
+                    "narration": "Nein, heute fährt er von Gleis zwölf ab.",
+                    "translation": "Không, hôm nay tàu khởi hành từ đường ray số mười hai.",
+                    "start": "Khung đầu sai", "action": "Paul quay về phía cầu thang",
+                    "end": "Paul bước lên cầu thang", "camera": "Máy đi theo Paul",
+                },
+            ],
+        }
+
+    def test_cefr_and_alternating_roles_keep_whole_opening_and_aligned_translation(self):
+        guides = set()
+        for level, budget in (("A1", 14), ("A2", 15), ("B1", 16), ("B2", 16), ("C1", 17)):
+            brief = plan.FilmBrief(idea="Lỡ tàu ở Berlin", count=2, german_level=level)
+            answer = self.response()
+            with self.subTest(level=level), patch.object(
+                plan.ai_hub, "call_llm_text", return_value=json.dumps(answer)
+            ) as chat:
+                board = plan.plan_chunk(brief, 0, 2, creds={"engine": "ollama"})
+                system, payload, _creds = chat.call_args.args
+                request = json.loads(payload)
+                self.assertIn("tiếng Đức", system)
+                self.assertIn("translation", system)
+                self.assertNotIn("hook_words", request)
+                self.assertEqual(request["german_level"], level)
+                self.assertEqual(request["max_words_per_turn"], budget)
+                self.assertEqual(request["speaker_order"], ["female", "male"])
+                guides.add(request["level_guidance"])
+                self.assertIn(level, board.audience)
+                self.assertEqual(board.hook, answer["shots"][0]["narration"])
+                self.assertEqual(len(set(board.captions)), 3)
+                self.assertEqual(board.shots[0].end, board.shots[1].start)
+                for shot, data, role in zip(board.shots, answer["shots"], ("nữ", "nam")):
+                    for key in ("narration", "translation", "speaker"):
+                        self.assertEqual(getattr(shot, key), data[key])
+                    self.assertIn("hoạt hình", shot.prompt)
+                    self.assertIn(f"nhân vật {role}", shot.prompt)
+                    self.assertIn("im lặng", shot.prompt)
+                    self.assertIn(board.character, shot.prompt)
+                    self.assertNotIn(shot.narration, shot.prompt)
+                    self.assertNotIn(shot.translation, shot.prompt)
+                edited = board.shots[0].model_copy(update={"narration": "Wann fährt der nächste Zug nach Köln ab?"})
+                self.assertEqual(plan.film_notes(brief, edited=edited).hook, edited.narration)
+        self.assertEqual(len(guides), 5)
+
+    def test_continuation_does_not_restart_female_or_change_cast(self):
+        brief = plan.FilmBrief(idea="Hoạt hình 2D ở sân ga", german_level="B1", count=2,
+                                character="Lena và Paul", setting="Berlin")
+        data = self.response()
+        previous = plan.Shot.model_validate(data["shots"].pop(0))
+        with patch.object(plan.ai_hub, "call_llm_text", return_value=json.dumps(data)) as chat:
+            page = plan.plan_chunk(brief, 1, 1, previous, {"engine": "ollama"}, [previous])
+        info = json.loads(chat.call_args.args[1])
+        self.assertEqual(info["speaker_order"], ["male"])
+        self.assertEqual(info["previous"]["translation"], previous.translation)
+        self.assertEqual(info["previous"]["speaker"], "female")
+        self.assertEqual(page.shots[0].start, previous.end)
+        self.assertEqual(page.character, brief.character)
+        self.assertEqual(page.setting, brief.setting)
+        self.assertIn("2D", page.shots[0].prompt)
+
+    def test_invalid_or_partial_ai_dialogue_is_never_truncated_or_dubbed(self):
+        with self.assertRaises(ValidationError):
+            plan.FilmBrief(idea="Berlin", german_level="C2")
+        brief = plan.FilmBrief(idea="Berlin", german_level="A1", count=2)
+        for changes in (
+            {"speaker": "male"}, {"speaker": None}, {"translation": "  "}, {"narration": ""},
+            {"narration": "Xin chào, bạn khỏe không?"}, {"narration": "Hallo!", "translation": "Hallo."},
+            {"narration": "Hello! How are you?"}, {"translation": "Ich möchte zur Haltestelle."},
+            {"narration": "[Lena]: Hallo!"}, {"translation": "<b>Xin chào</b>"},
+            {"translation": "123?"}, {"translation": "x" * 161}, {"narration": "Nein. " * 15},
+        ):
+            data = self.response()
+            data["shots"][0].update(changes)
+            with self.subTest(changes=changes), patch.object(
+                plan.ai_hub, "call_llm_text", return_value=json.dumps(data)
+            ) as chat:
+                with self.assertRaises(ValueError):
+                    plan.plan_chunk(brief, 0, 2, creds={"engine": "ollama"})
+                self.assertEqual(chat.call_count, 1)
+
+    def test_other_films_keep_vietnamese_hook_even_for_german_subject(self):
+        brief = plan.FilmBrief(idea="Luyện nghe tiếng Đức ở nhà ga", count=2)
+        data = self.response()
+        data["shots"][0].update(narration="Sắp đến ga.", speaker="người dẫn")
+        data["shots"][1]["narration"] = "Paul nhìn đồng hồ."
+        with patch.object(plan.ai_hub, "call_llm_text", return_value=json.dumps(data)) as chat:
+            board = plan.plan_chunk(brief, 0, 2, creds={"engine": "ollama"})
+        self.assertNotIn("german_level", json.loads(chat.call_args.args[1]))
+        self.assertEqual(board.shots[0].narration, data["hook"])
+        self.assertTrue(all(not s.speaker and not s.translation for s in board.shots))
