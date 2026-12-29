@@ -201,19 +201,88 @@ for (const mode of ["auto", "free"]) {
 }
 
 get("storyVideoEngineSelect").value = "veo3";
-get("creatorCloudKeyInput").value = "google";
-get("creatorEndpointInput").value = "veo";
-assert.equal(ui.storyCredentials().gemini_api_key, "google");
+get("storyVideoEngineSelect").emit("change");
+assert(get("creatorLegacyCloudFields").classList.contains("hidden"));
+get("creatorCloudKeyInput").value = "legacy-key";
+get("creatorEndpointInput").value = "legacy-endpoint";
+get("storyAspectSelect").value = "16:9";
+get("hubGeminiKeyInput").value = "gemini-key";
+get("museVeoProject").value = "test-project";
+get("museVeoToken").value = "test-oauth";
+get("museVeoModel").value = "veo-3.1-fast-generate-001";
+get("museVeoConcurrency").value = "1";
+let paidWarning = "";
+context.confirm = warning => { paidWarning = warning; return false; };
+assert.equal(ui.storyCredentials(2), null);
+assert.match(paidWarning, /2 video × 8/);
+assert.match(paidWarning, /test-project/);
+assert(!paidWarning.includes("test-oauth"));
+context.confirm = () => true;
+assert.deepEqual({...ui.storyCredentials(2)}, {
+  veo_project: "test-project", veo_token: "test-oauth", veo_model: "veo-3.1-fast-generate-001"
+});
 get("storyVideoEngineSelect").value = "kling_cloud";
 get("storyVideoEngineSelect").emit("change");
 assert.equal(get("creatorCloudKeyInput").value, "");
 get("creatorCloudKeyInput").value = "story";
 assert.equal(ui.storyCredentials().muse_model_endpoint, null);
 assert.equal(ui.storyCredentials().gemini_api_key, undefined);
-assert.equal(ui.buildDanceRequestPayload().gemini_api_key, null);
+assert.equal(ui.buildDanceRequestPayload().gemini_api_key, undefined);
+assert.equal(ui.buildDanceRequestPayload().veo_token, undefined);
 assert.equal(ui.buildDanceRequestPayload().muse_api_key, null);
 
 async function checkRequests() {
+  // Rejecting a charge must stop all four legacy workflows, even batch previews.
+  const sends = [];
+  const warnings = [];
+  context.fetch = async (path, options) => {
+    sends.push({path, options});
+    return {ok: false, json: async () => ({detail: "rejected"})};
+  };
+  context.FormData = class {
+    append(name, value) { this[name] = value; }
+  };
+  ui.state.cfg = {cooking_presets: [{id: "kim_anh_lunchbox", steps: [{}, {}, {}]}]};
+  ui.state.aiScenes = [{veo3_prompt: "First"}, {veo3_prompt: "Second"}];
+  get("storyVideoEngineSelect").value = "veo3";
+  get("danceMotionModeSelect").value = "veo3_dance";
+  get("danceFalKeyInput").value = "fal-key";
+  get("danceHfTokenInput").value = "hf-token";
+  get("cookMotionEngineSelect").value = "veo3";
+  get("mcCloudModeSelect").value = "veo3_talk";
+  get("batchDanceUrlsInput").value = "first\nsecond";
+  const render = async id => {
+    const button = get(id);
+    await button.listeners.click[0]({currentTarget: button, target: button});
+    assert(!button.disabled);
+  };
+  context.confirm = message => { warnings.push(message); return false; };
+  for (const id of ["createStoryMovieBtn", "createDanceBtn", "createCookingBtn", "createMcBtn", "runBatchDanceBtn"]) {
+    await render(id);
+  }
+  assert.equal(sends.length, 0);
+  assert.equal(warnings.length, 5);
+  assert.match(warnings[1], /2 video × 6/);
+  assert.match(warnings[2], /3 video × 6/);
+  assert.match(warnings[3], /1 video × 8/);
+  assert.match(warnings[4], /4 video × 6/);
+  context.confirm = () => true;
+  for (const id of ["createStoryMovieBtn", "createDanceBtn", "createCookingBtn", "createMcBtn"]) {
+    await render(id);
+  }
+  assert.deepEqual(sends.map(call => call.path), ["story", "dance", "cooking", "talking"].map(name => "/api/creator/" + name));
+  for (const {options} of sends) {
+    const request = JSON.parse(options.body.request_json || options.body);
+    assert.equal(request.veo_project, "test-project");
+    assert.equal(request.veo_token, "test-oauth");
+    assert.equal(request.veo_model, "veo-3.1-fast-generate-001");
+    assert.equal(request.gemini_api_key, undefined);
+    assert.equal(request.api_key, undefined);
+    assert.equal(request.hf_token, undefined);
+    assert.equal(request.muse_api_key, undefined);
+    if (request.motion_engine === "veo3") assert.equal(request.veo_clip_limit, 3);
+  }
+
   context.fetch = async () => ({ ok: false, status: 409, json: async () => ({detail: "busy"}) });
   await assert.rejects(ui.checkedRequest("/fake", { method: "DELETE" }), /busy/);
   for (const id of ["trPickBigFileBtn", "narPickBigFileBtn", "edPickBigFileBtn", "spPickBigFileBtn", "openCapcutDirectBtn"]) {

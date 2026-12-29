@@ -6349,30 +6349,51 @@
   const storyProvider = document.getElementById("creatorProviderSelect");
   const storyKey = document.getElementById("creatorCloudKeyInput");
   const storyEndpoint = document.getElementById("creatorEndpointInput");
+  // The four legacy creators share the same project, OAuth field and paid
+  // confirmation as the queue. Do not copy credentials into saved settings.
+  for (const [id, mode] of [
+    ["storyVideoEngineSelect", "veo3"], ["danceMotionModeSelect", "veo3_dance"],
+    ["cookMotionEngineSelect", "veo3"], ["mcCloudModeSelect", "veo3_talk"],
+  ]) {
+    const select = document.getElementById(id);
+    const setup = select.closest?.(".form-group")?.querySelector(".veo-setup");
+    const refresh = () => setup?.classList.toggle("hidden", select.value !== mode);
+    select.addEventListener("change", refresh);
+    refresh();
+  }
+
+  function legacyVeo(count, duration, ratio, sendsImage = true) {
+    const panel = document.getElementById("c-muse");
+    if (!panel?.veoOptions) throw new Error("Chưa tải được cài đặt Veo 3.1. Hãy tải lại trang.");
+    const options = panel.veoOptions({count, duration, ratio, sendsImage});
+    if (!options) return null;
+    return {veo_project: options.veo_project, veo_token: options.veo_token, veo_model: options.model};
+  }
+
   function syncStoryProvider() {
     const engine = storyEngine.value;
     const provider = engine === "muse_cloud" ? storyProvider.value : "fal";
-    document.getElementById("storyCloudPanel").classList.toggle("hidden", engine === "free_cinema");
+    document.getElementById("storyCloudPanel").classList.toggle("hidden", engine === "free_cinema" || engine === "veo3");
+    document.getElementById("creatorLegacyCloudFields").classList.toggle("hidden", engine === "veo3");
     document.getElementById("creatorProviderGroup").classList.toggle("hidden", engine !== "muse_cloud");
-    const name = engine === "veo3" ? "Google Gemini" : provider === "replicate" ? "Replicate" : "Fal.ai";
+    const name = provider === "replicate" ? "Replicate" : "Fal.ai";
     document.getElementById("creatorCloudKeyLabel").textContent = `Khóa API ${name}`;
     storyKey.value = "";
     storyEndpoint.value = "";
-    storyEndpoint.placeholder = engine === "veo3" ? "veo-3.0-generate-preview"
-      : provider === "replicate" ? "Bắt buộc nhập chủ sở hữu/tên mô hình" : "Để trống để dùng mô hình mặc định";
+    storyEndpoint.placeholder = provider === "replicate" ? "Bắt buộc nhập chủ sở hữu/tên mô hình" : "Để trống để dùng mô hình mặc định";
   }
   storyEngine.addEventListener("change", syncStoryProvider);
   storyProvider.addEventListener("change", syncStoryProvider);
   syncStoryProvider();
 
-  function storyCredentials() {
+  function storyCredentials(count) {
+    if (storyEngine.value === "free_cinema") return {};
+    if (storyEngine.value === "veo3") {
+      return legacyVeo(count, 8, document.getElementById("storyAspectSelect").value, count > 1);
+    }
     const key = storyKey.value.trim();
     const endpoint = storyEndpoint.value.trim();
-    if (storyEngine.value === "free_cinema") return {};
     if (!key) throw new Error("Vui lòng nhập khóa API của công cụ tạo video đã chọn.");
-    if (storyEngine.value === "veo3") {
-      return { gemini_api_key: key, ...(endpoint ? { veo_model: endpoint } : {}) };
-    }
     const provider = storyEngine.value === "muse_cloud" ? storyProvider.value : "fal";
     if (provider === "replicate" && !/^[\w.-]+\/[\w.-]+$/.test(endpoint)) {
       throw new Error("Nhập mô hình Replicate theo dạng chủ sở hữu/tên mô hình.");
@@ -6984,6 +7005,8 @@
           muse_prompt: prompt === sc.veo3_prompt ? sc.muse_prompt || prompt : prompt,
         };
       });
+      const credentials = storyCredentials(scenes.length);
+      if (!credentials) return;
       const job = await checkedRequest("/api/creator/story", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -6998,7 +7021,7 @@
           narration_lang: document.getElementById("storyLangSelect").value,
           color_grade: document.getElementById("storyColorGradeSelect").value,
           transition: document.getElementById("storyTransitionSelect").value,
-          ...storyCredentials(),
+          ...credentials,
         }),
       });
       watchAiJob(job.job_id);
@@ -7046,8 +7069,9 @@
       document.getElementById("dancerPresetSelect").value = presetId;
       document.getElementById("danceStyleSelect").value = styleId;
       document.getElementById("danceFramingSelect").value = "auto_preset";
-      document.getElementById("danceMotionModeSelect").value = "wan22_realistic_dance";
-      syncDrivingDanceBoxVisibility();
+      const motionSelect = document.getElementById("danceMotionModeSelect");
+      motionSelect.value = "wan22_realistic_dance";
+      motionSelect.dispatchEvent(new Event("change"));
       document.getElementById("danceCamCutSelect").value = "locked_tiktok_static";
       document.getElementById("stageParticlesSelect").value = "none";
       if (document.getElementById("useRefTiktokAudioCheck").checked && refUrl) {
@@ -7161,9 +7185,9 @@
 
   function buildDanceRequestPayload() {
     const stagePart = document.getElementById("stageParticlesSelect").value || "none";
+    const mode = document.getElementById("danceMotionModeSelect").value || "wan22_realistic_dance";
     const hfTok = (document.getElementById("topHfTokenQuickInput")?.value.trim() || document.getElementById("danceHfTokenInput").value.trim());
     const falKey = document.getElementById("danceFalKeyInput").value.trim();
-    const gemKey = document.getElementById("hubGeminiKeyInput").value.trim();
     return {
       title: "Người Mẫu AI Nhảy Bán Quần Áo",
       preset_id: document.getElementById("dancerPresetSelect").value,
@@ -7172,7 +7196,7 @@
       garment_category: document.getElementById("garmentCategorySelect").value || "dresses",
       precomputed_model_path: state.precomputedTryOnModelPath || "",
       dance_style_id: document.getElementById("danceStyleSelect").value,
-      motion_mode: document.getElementById("danceMotionModeSelect").value || "wan22_realistic_dance",
+      motion_mode: mode,
       camera_cut_mode: document.getElementById("danceCamCutSelect").value || "locked_tiktok_static",
       target_fps: document.getElementById("dance60FpsCheck")?.checked ? 60 : 30,
       framing_mode: document.getElementById("danceFramingSelect").value || "auto_preset",
@@ -7192,9 +7216,7 @@
       require_real_motion: Boolean(document.getElementById("danceStrictMotionCheck")?.checked),
       aspect_ratio: "9:16",
       seed: state.danceFaceSeed || 2026,
-      hf_token: hfTok || null,
-      gemini_api_key: gemKey || null,
-      muse_api_key: falKey || null,
+      ...(mode === "veo3_dance" ? {} : {hf_token: hfTok || null, muse_api_key: falKey || null}),
     };
   }
 
@@ -7288,12 +7310,23 @@
     await saveGpuTokensUnified({ hfVal: hf_token, falVal: fal_api_key, triggerBtn: e.currentTarget });
   });
 
+  // Preview requests must never include a Veo token or trigger a billable job.
+  function danceRenderRequest(base, songs = 1) {
+    if (base.motion_mode !== "veo3_dance") return base;
+    if (base.tiktok_format !== "standard_dance") {
+      throw new Error("Để dùng Veo 3.1, hãy chọn định dạng Nhảy Khoe Form Đồ Chuẩn Shop.");
+    }
+    const options = legacyVeo(Math.ceil(base.duration_seconds / 6) * songs, 6, base.aspect_ratio);
+    return options && {...base, ...options};
+  }
+
   document.getElementById("createDanceBtn").addEventListener("click", async (e) => {
     const btn = e.currentTarget;
     btn.disabled = true;
     try {
       const fd = new FormData();
-      const payload = buildDanceRequestPayload();
+      const payload = danceRenderRequest(buildDanceRequestPayload());
+      if (!payload) return;
       fd.append("request_json", JSON.stringify(payload));
       if (!payload.precomputed_model_path) {
         const pf = document.getElementById("dancerPhotoInput").files?.[0];
@@ -7313,6 +7346,8 @@
       } else {
         showAppToast(parseApiError(j), true);
       }
+    } catch (err) {
+      showAppToast(err.message, true);
     } finally {
       btn.disabled = false;
     }
@@ -7371,11 +7406,18 @@
     btn.disabled = true;
     const origLbl = btn.textContent;
     try {
+      // Freeze the approved provider, model and clip count for the whole batch.
+      const base = buildDanceRequestPayload();
+      const approved = danceRenderRequest(base, rawUrls.length);
+      if (!approved) {
+        statusBox.classList.add("hidden");
+        return;
+      }
       // Bước 1: Khóa cứng 1 người mẫu mặc bộ đồ 1 lần duy nhất
       if (!state.precomputedTryOnModelPath) {
         statusBox.textContent = "👗 Bước 1: Đang chụp & mặc bộ đồ lên người mẫu 1 lần duy nhất để khóa đồng nhất cho cả lô...";
         const fdTry = new FormData();
-        fdTry.append("request_json", JSON.stringify({ ...buildDanceRequestPayload(), precomputed_model_path: "" }));
+        fdTry.append("request_json", JSON.stringify({ ...base, precomputed_model_path: "" }));
         const pf = document.getElementById("dancerPhotoInput").files?.[0];
         if (pf) fdTry.append("photo", pf);
         const gf = garmentPhotoInput.files?.[0];
@@ -7390,6 +7432,7 @@
         document.getElementById("clearPrecomputedModelBtn").classList.remove("hidden");
       }
 
+      const lockedModel = state.precomputedTryOnModelPath;
       gridEl.innerHTML = "";
       let doneCount = 0;
       for (let i = 0; i < rawUrls.length; i++) {
@@ -7397,10 +7440,10 @@
         btn.textContent = `⏳ Đang xuất bài #${i + 1}/${rawUrls.length}...`;
         statusBox.textContent = `💃 Đang dựng video #${i + 1}/${rawUrls.length} với bài nhạc: ${songUrl}`;
         const payload = {
-          ...buildDanceRequestPayload(),
+          ...approved,
           title: `Mẫu Nhảy Bán Đồ #${i + 1}`,
           music_url: songUrl,
-          precomputed_model_path: state.precomputedTryOnModelPath,
+          precomputed_model_path: lockedModel,
         };
         const fd = new FormData();
         fd.append("request_json", JSON.stringify(payload));
@@ -7409,6 +7452,7 @@
         const r = await fetch("/api/creator/dance", { method: "POST", body: fd });
         const d = await r.json();
         if (!r.ok) {
+          if (approved.motion_mode === "veo3_dance") throw new Error(parseApiError(d));
           statusBox.textContent = `⚠️ Bài #${i + 1} lỗi: ${parseApiError(d)}`;
           continue;
         }
@@ -7432,6 +7476,7 @@
           card.querySelector(".batch-open-cap-btn").addEventListener("click", () => renderCompletedAiJob(finJob, true));
           gridEl.appendChild(card);
         } catch (jobErr) {
+          if (approved.motion_mode === "veo3_dance") throw jobErr;
           statusBox.textContent = `⚠️ Bài #${i + 1} bỏ qua: ${jobErr.message}`;
         }
       }
@@ -7499,7 +7544,6 @@
       const cap = await r.json();
       const parts = [];
       if (cap.fal_key) parts.push("💎 Kling AI 1.6 Pro (Fal.ai — Không giới hạn)");
-      if (cap.gemini_key) parts.push("🎬 Google Veo 3");
       if (cap.hf_token) parts.push("⚡ Wan 2.2 14B ZeroGPU (Đã gắn HF Token x10 lượt)");
       const isStrong = parts.length > 0;
       const html = isStrong
@@ -7668,9 +7712,9 @@
       const list = state.cfg.cooking_presets || [];
       const pid = document.getElementById("cookPresetSelect").value || "kim_anh_lunchbox";
       const pMeta = list.find((it) => it.id === pid);
+      const mode = document.getElementById("cookMotionEngineSelect").value || "auto";
       const hfTok = (document.getElementById("topHfTokenQuickInput")?.value.trim() || document.getElementById("danceHfTokenInput").value.trim());
       const falKey = document.getElementById("danceFalKeyInput").value.trim();
-      const gemKey = document.getElementById("hubGeminiKeyInput").value.trim();
       const payload = {
         title: (pMeta?.default_title || "Vlog Nấu Ăn Dài Chuẩn Thực Tế").slice(0, 68),
         preset_id: pid,
@@ -7690,19 +7734,25 @@
         ending_rec_overlay: Boolean(document.getElementById("cookRecOverlayCheck").checked),
         cut_cadence: document.getElementById("cookCutCadenceSelect").value || "rapid_1_0s",
         target_fps: parseInt(document.getElementById("cookFpsSelect").value || "60", 10) >= 50 ? 60 : 30,
-        motion_engine: document.getElementById("cookMotionEngineSelect").value || "auto",
+        motion_engine: mode,
         speed_mode: document.getElementById("creatorSpeedModeSelect")?.value || "turbo",
         require_real_motion: Boolean(document.getElementById("cookStrictMotionCheck").checked),
         seed: 2029,
-        hf_token: hfTok || null,
-        gemini_api_key: gemKey || null,
-        muse_api_key: falKey || null,
+        ...(mode === "veo3" ? {} : {hf_token: hfTok || null, muse_api_key: falKey || null}),
       };
+      const spFiles = Array.from(cookStepPhotosInput.files || []).slice(0, 10);
+      if (payload.motion_engine === "veo3") {
+        const lines = payload.custom_steps_vi.split(/\r?\n/).filter(line => line.trim()).length;
+        const photos = spFiles.filter(file => file.size > 0).length;
+        const count = lines >= 2 ? Math.min(lines, 10) : photos >= 2 ? photos : pMeta?.steps?.length;
+        const options = legacyVeo(count, 6, payload.aspect_ratio);
+        if (!options) return;
+        Object.assign(payload, options, {veo_clip_limit: count});
+      }
       const fd = new FormData();
       fd.append("request_json", JSON.stringify(payload));
       const pf = document.getElementById("cookPhotoInput").files?.[0];
       if (pf) fd.append("photo", pf);
-      const spFiles = Array.from(cookStepPhotosInput.files || []).slice(0, 10);
       spFiles.forEach((f) => fd.append("step_photos", f));
       const mf = document.getElementById("cookMusicFileInput").files?.[0];
       if (mf) fd.append("music", mf);
@@ -7714,30 +7764,40 @@
       } else {
         showAppToast(parseApiError(j), true);
       }
+    } catch (err) {
+      showAppToast(err.message, true);
     } finally {
       btn.disabled = false;
     }
   });
 
-  document.getElementById("createMcBtn").addEventListener("click", async () => {
-    const fd = new FormData();
-    fd.append(
-      "request_json",
-      JSON.stringify({
+  document.getElementById("createMcBtn").addEventListener("click", async (event) => {
+    const button = event.currentTarget;
+    button.disabled = true;
+    try {
+      const mode = document.getElementById("mcCloudModeSelect").value || "free_live";
+      const options = mode === "veo3_talk" ? legacyVeo(1, 8, "9:16") : {};
+      if (!options) return;
+      const fd = new FormData();
+      fd.append("request_json", JSON.stringify({
         title: "Nữ MC AI Thuyết Minh",
         preset_id: document.getElementById("mcPresetSelect").value,
         custom_avatar_prompt: document.getElementById("mcCustomPromptInput").value.trim(),
         script_text: document.getElementById("mcScriptInput").value.trim(),
         voice_id: document.getElementById("mcVoiceSelect").value,
         aspect_ratio: "9:16",
-      })
-    );
-    const pf = document.getElementById("mcPhotoInput").files[0];
-    if (pf) fd.append("photo", pf);
-    const r = await fetch("/api/creator/talking", { method: "POST", body: fd });
-    const j = await r.json();
-    if (r.ok) watchAiJob(j.job_id);
-    else showAppToast(parseApiError(j), true);
+        cloud_mode: mode,
+        ...options,
+      }));
+      const pf = document.getElementById("mcPhotoInput").files[0];
+      if (pf) fd.append("photo", pf);
+      const job = await checkedRequest("/api/creator/talking", {method: "POST", body: fd});
+      watchAiJob(job.job_id);
+    } catch (err) {
+      showAppToast(err.message, true);
+    } finally {
+      button.disabled = false;
+    }
   });
 
   document.getElementById("buildFormPromptBtn").addEventListener("click", async () => {

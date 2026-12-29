@@ -9,6 +9,7 @@ import subprocess
 import threading
 import time
 import urllib.parse
+import uuid
 from pathlib import Path
 from typing import Optional
 
@@ -19,6 +20,9 @@ from PIL import Image, ImageDraw, ImageFilter
 from ..media_utils import ffmpeg_has_encoder
 from .config import ensure_ffmpeg
 from .schemas import AspectRatioType
+from .muse_gateway import MuseError
+from .veo_config import configured_veo_project, english_prompt
+from .veo_gateway import VEO_MODELS, VeoGateway
 
 
 def target_dimensions(aspect_ratio: AspectRatioType) -> tuple[int, int]:
@@ -524,6 +528,8 @@ def fetch_photorealistic_image(
     hf_token: Optional[str] = None,
     preset_cache_key: str = "",
     allow_preset_cache: bool = True,
+    *,
+    allow_credentials: bool = True,
 ) -> Path:
     """
     100% Real-Human Smartphone Photography Engine:
@@ -536,7 +542,7 @@ def fetch_photorealistic_image(
     req_w = 1024 if width >= height else 768
     req_h = 576 if width >= height else 1344
 
-    headers = _gradio_headers(hf_token)
+    headers = _gradio_headers(hf_token, allow_credentials=allow_credentials)
 
     with _PROVIDER_LOCK:
         idx = _PROVIDER_COUNTER
@@ -576,7 +582,7 @@ def fetch_photorealistic_image(
             _fit_cover(Image.open(exact_cached), width, height).save(out_path, format="JPEG", quality=94)
             return out_path
 
-    has_hf_tok = bool(_resolve_hf_token(hf_token))
+    has_hf_tok = "Authorization" in headers
     zerogpu_failures = 0
     for tier_idx, (_label, fn) in enumerate(candidate_calls):
         # When anonymous (no HF token), all ZeroGPU spaces share one IP bucket: if 2 ZeroGPU spaces fail in a row, fast-skip remaining ZeroGPU spaces
@@ -716,72 +722,43 @@ def render_cinematic_motion_clip(
 async def generate_veo3_clip(
     prompt: str,
     out_mp4: Path,
-    api_key: str,
-    veo_model: str = "veo-3.0-generate-preview",
+    *,
+    veo_project: str = "",
+    veo_token: str = "",
+    veo_model: str = VEO_MODELS[0],
     aspect_ratio: AspectRatioType = "16:9",
     init_image_path: Optional[Path] = None,
+    duration: int = 8,
 ) -> Path:
-    """Official Google Gemini Veo 3 / Veo 3.1 API with optional first-frame chaining for seamless continuity."""
-    key = (api_key or "").strip()
-    if not key:
-        raise ValueError("Chưa nhập Gemini API Key để gọi mô hình Google Veo 3.")
-
-    base = "https://generativelanguage.googleapis.com/v1beta"
-    instance: dict = {"prompt": prompt}
-    if init_image_path and init_image_path.exists():
-        b64 = base64.b64encode(init_image_path.read_bytes()).decode("ascii")
-        mime = "image/png" if init_image_path.suffix.lower() == ".png" else "image/jpeg"
-        instance["image"] = {"bytesBase64Encoded": b64, "mimeType": mime}
-
-    payload = {
-        "instances": [instance],
-        "parameters": {
-            "aspectRatio": aspect_ratio,
-            "sampleCount": 1,
-        },
-    }
-
-    async with httpx.AsyncClient(timeout=60.0, follow_redirects=True) as client:
-        resp = await client.post(
-            f"{base}/models/{veo_model}:predictLongRunning",
-            headers={"x-goog-api-key": key, "Content-Type": "application/json"},
-            json=payload,
+    """Submit one billable scene. Only status checks may be retried."""
+    async with VeoGateway(veo_project or configured_veo_project(), veo_token) as gateway:
+        await gateway.check()
+        task = await gateway.submit(
+            prompt=await english_prompt(prompt),
+            model=veo_model,
+            duration=duration,
+            ratio=aspect_ratio,
+            init_image_path=init_image_path,
+            idempotency_key=uuid.uuid4().hex,
         )
-        if resp.status_code != 200:
-            raise RuntimeError(f"Veo 3 API từ chối yêu cầu ({resp.status_code}): {resp.text[:350]}")
-
-        op_name = resp.json().get("name")
-        if not op_name:
-            raise RuntimeError("Veo 3 không trả về mã tiến trình predictLongRunning.")
-
-        for _ in range(90):  # Up to ~9 minutes max wait
-            await asyncio.sleep(6.0)
-            poll = await client.get(
-                f"{base}/{op_name}",
-                headers={"x-goog-api-key": key},
-            )
-            if poll.status_code != 200:
+        deadline = time.monotonic() + 900
+        delay = 5.0
+        while time.monotonic() + delay < deadline:
+            await asyncio.sleep(delay)
+            try:
+                result = await gateway.poll(task["id"])
+            except MuseError as exc:
+                if not exc.retryable:
+                    raise
+                delay = max(exc.retry_after, min(30.0, delay * 2))
                 continue
-            pdata = poll.json()
-            if pdata.get("done"):
-                if "error" in pdata:
-                    raise RuntimeError(f"Lỗi Veo 3: {pdata['error']}")
-                samples = (
-                    pdata.get("response", {})
-                    .get("generateVideoResponse", {})
-                    .get("generatedSamples", [])
-                )
-                if not samples:
-                    raise RuntimeError("Veo 3 hoàn tất nhưng không trả về mẫu video.")
-                video_uri = samples[0].get("video", {}).get("uri")
-                if not video_uri:
-                    raise RuntimeError("Không tìm thấy URI tải video Veo 3.")
-                dl = await client.get(video_uri, headers={"x-goog-api-key": key})
-                dl.raise_for_status()
-                out_mp4.write_bytes(dl.content)
+            delay = 5.0
+            if result["status"] == "succeeded":
+                await gateway.download(result, out_mp4)
                 return out_mp4
-
-    raise TimeoutError("Quá thời gian chờ Google Veo 3 tạo video.")
+            if result["status"] != "running":
+                raise MuseError(result.get("error") or "Google Cloud không hoàn tất cảnh Veo.")
+        raise TimeoutError("Quá thời gian chờ Veo 3.1. Kiểm tra dự án Google Cloud trước khi gửi lại để tránh tính phí hai lần.")
 
 
 async def generate_muse_cloud_clip(
@@ -911,14 +888,14 @@ def _resolve_fal_key(explicit_key: Optional[str] = None) -> str:
     return ""
 
 
-def _gradio_headers(hf_token: Optional[str] = None) -> dict[str, str]:
+def _gradio_headers(hf_token: Optional[str] = None, *, allow_credentials: bool = True) -> dict[str, str]:
     hdrs = {
         "User-Agent": (
             "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) "
             "AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36"
         )
     }
-    tok = _resolve_hf_token(hf_token)
+    tok = _resolve_hf_token(hf_token) if allow_credentials else ""
     if tok:
         hdrs["Authorization"] = f"Bearer {tok}"
     return hdrs
@@ -1103,14 +1080,16 @@ def apply_virtual_tryon_garment(
     seed: int = 2026,
     hf_token: Optional[str] = None,
     fal_api_key: Optional[str] = None,
+    *,
+    allow_credentials: bool = True,
 ) -> tuple[Path, str]:
     """
     Dresses a photorealistic 9:16 human model in the shop's REAL uploaded clothing image!
     Cascades automatically across Fal Kling/Kolors VTON (if key present), IDM-VTON (Nymbo/Yisol),
     Qwen-Outfit-Swap, and Leffa VTON.
     """
-    headers = _gradio_headers(hf_token)
-    fal_key = _resolve_fal_key(fal_api_key)
+    headers = _gradio_headers(hf_token, allow_credentials=allow_credentials)
+    fal_key = _resolve_fal_key(fal_api_key) if allow_credentials else ""
 
     # 1. Optional Fal.ai Kling/Kolors Cloud VTON if seller configured a Fal key
     if fal_key:

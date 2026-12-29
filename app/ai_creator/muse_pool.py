@@ -1,4 +1,4 @@
-"""Durable local queue for one Muse Gateway pool. Account selection belongs to Muse."""
+"""Durable local queue shared by Muse, Google Cloud Veo and local animation."""
 from __future__ import annotations
 
 import asyncio
@@ -18,12 +18,21 @@ from typing import Annotated, Literal
 from pydantic import BaseModel, Field, StringConstraints, model_validator
 
 from .muse_gateway import MAX_VIDEO_BYTES, MuseError, MuseGateway, normalize_base_url
+from .veo_config import english_prompt
+from .veo_gateway import AmbiguousSubmission, VeoGateway, is_veo
 
 logger = logging.getLogger(__name__)
 API_PREFIX = "/api/creator/muse"
 LOCAL_SOURCE = "local:animation"
 MIN_FREE_BYTES = 1024**3
 Prompt = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=20_000)]
+Gateway = MuseGateway | VeoGateway
+
+
+def renderer_for(base: str) -> str:
+    if base == LOCAL_SOURCE:
+        return "local"
+    return "veo3" if is_veo(base) else "muse"
 
 
 class BatchOptions(BaseModel):
@@ -48,7 +57,7 @@ class QueueError(Exception):
 
 
 def _target(batch: dict, index: int) -> Path:
-    prefix = "Deutsch" if batch["base_url"] == LOCAL_SOURCE else "Muse"
+    prefix = {"local": "Deutsch", "muse": "Muse", "veo3": "Veo"}[renderer_for(batch["base_url"])]
     return Path(batch["output_dir"]) / f"{prefix}_{batch['id']}_{index:04d}.mp4"
 
 
@@ -79,6 +88,13 @@ class MuseQueue:
             );
         """)
         with self.db:
+            # Unlike Muse, a Veo submission has no idempotency key. An interrupted
+            # POST without an operation ID requires explicit retry, even on reboot.
+            self.db.execute("""
+                UPDATE items SET status='failed', error=?
+                WHERE status IN ('running','queued') AND rerender=1 AND task_id IS NULL
+                AND batch_id IN (SELECT id FROM batches WHERE base_url LIKE 'veo:%')
+            """, (str(AmbiguousSubmission()),))
             self.db.execute("UPDATE items SET status='queued' WHERE status='running'")
             self.db.execute("""
                 UPDATE batches SET status='paused', message='NovaCut đã khởi động lại. Bấm Tiếp tục để kiểm tra các tác vụ cũ.'
@@ -127,7 +143,7 @@ class MuseQueue:
             FROM batches b JOIN items i ON b.id=i.batch_id {where}
             GROUP BY b.id ORDER BY b.created_at DESC
         """, (batch_id,) if where else ())
-        return [dict(row) for row in rows]
+        return [dict(row, renderer=renderer_for(row["base_url"])) for row in rows]
 
     def detail(self, batch_id: str) -> dict:
         summaries = self.summaries(batch_id)
@@ -156,7 +172,8 @@ class MuseQueue:
 
     def _create(self, opts: BatchOptions, base_url: str, folder: Path,
                 on_create: Callable[[str], None] | None = None) -> str:
-        batch_id = uuid.uuid4().hex[:16]
+        request_id = getattr(opts, "request_id", None) if is_veo(base_url) else None
+        batch_id = request_id or uuid.uuid4().hex[:16]
         with self.db:
             self.db.execute("""
                 INSERT INTO batches (id, created_at, base_url, model, duration, ratio,
@@ -195,7 +212,7 @@ class MuseQueue:
                     raise QueueError("Không có video lỗi để thử lại.")
             self.db.execute("UPDATE batches SET status='running', message='' WHERE id=?", (batch_id,))
 
-    async def preflight(self, factory: Callable[[], MuseGateway] | None, model: str, folder: Path,
+    async def preflight(self, factory: Callable[[], Gateway] | None, model: str, folder: Path,
                         base_url: str | None = None) -> str:
         """Check the output folder and gateway without reserving a batch or rendering."""
         _check_space(folder)
@@ -206,8 +223,10 @@ class MuseQueue:
         if base_url == LOCAL_SOURCE:
             raise QueueError("Phim 2D trên máy không sử dụng Muse.")
         async with factory() as gateway:
-            if base_url is not None and gateway.base_url != normalize_base_url(base_url):
-                raise QueueError("Địa chỉ Gateway đã thay đổi.")
+            if base_url is not None:
+                expected = base_url if is_veo(base_url) else normalize_base_url(base_url)
+                if gateway.base_url != expected:
+                    raise QueueError("Địa chỉ Gateway hoặc dự án đã thay đổi.")
             if self.db.execute(
                 "SELECT 1 FROM batches WHERE base_url=? AND retry_at>?", (gateway.base_url, time.time())
             ).fetchone():
@@ -216,7 +235,7 @@ class MuseQueue:
                 raise QueueError("Gateway chưa cấp quyền dùng mô hình video này. Hãy kiểm tra lại kết nối.", 400)
             return gateway.base_url
 
-    async def start(self, factory: Callable[[], MuseGateway] | None, *, options: BatchOptions | None = None,
+    async def start(self, factory: Callable[[], Gateway] | None, *, options: BatchOptions | None = None,
                     folder: Path | None = None, batch_id: str | None = None, retry: bool = False,
                     include_partial: bool = False, on_create: Callable[[str], None] | None = None) -> dict:
         if self.busy:
@@ -286,7 +305,7 @@ class MuseQueue:
                         self.pause(bid, f"Cảnh {idx} · {exc}")
                     return
                 except MuseError as exc:
-                    if exc.retryable or exc.status in (401, 403, 507):
+                    if exc.retryable or exc.status in (401, 403, 507) or (is_veo(batch["base_url"]) and exc.status == 429):
                         self._update(bid, idx, status="queued", error=str(exc))
                         if not self._paused:
                             self.pause(bid, f"Tạm dừng. {exc}")
@@ -317,6 +336,11 @@ class MuseQueue:
                     await asyncio.gather(*workers, return_exceptions=True)
         finally:
             with self.db:
+                if is_veo(batch["base_url"]):
+                    self.db.execute("""
+                        UPDATE items SET status='failed', error=?
+                        WHERE batch_id=? AND status IN ('running','queued') AND rerender=1 AND task_id IS NULL
+                    """, (str(AmbiguousSubmission()), bid))
                 self.db.execute("UPDATE items SET status='queued' WHERE batch_id=? AND status='running'", (bid,))
                 if not self.db.execute("SELECT 1 FROM items WHERE batch_id=? AND status='queued'", (bid,)).fetchone():
                     self.db.execute("UPDATE batches SET status='completed', message='' WHERE id=?", (bid,))
@@ -347,7 +371,7 @@ class MuseQueue:
                 if self._backoff <= time.time():
                     await asyncio.sleep(wait)
 
-    async def _download(self, gateway: MuseGateway, bid: str, result: dict, target: Path) -> None:
+    async def _download(self, gateway: Gateway, bid: str, result: dict, target: Path) -> None:
         # Allow at most four transfers and reserve enough space for all in-flight files.
         async with self._downloads:
             while self._downloading:
@@ -364,7 +388,7 @@ class MuseQueue:
                 self._downloading -= 1
                 self._downloads.notify_all()
 
-    async def _process(self, gateway: MuseGateway, batch: dict, item: sqlite3.Row) -> None:
+    async def _process(self, gateway: Gateway, batch: dict, item: sqlite3.Row) -> None:
         bid, idx = batch["id"], item["idx"]
         target = _target(batch, idx)
         task_id = item["task_id"]
@@ -379,6 +403,26 @@ class MuseQueue:
             return
         if task_id:
             result = await self._request(bid, gateway.poll, task_id)
+        elif is_veo(batch["base_url"]):
+            _check_space(target.parent)
+            prompt = await english_prompt(item["prompt"])
+            if self._paused:
+                raise MuseError("Đã ngừng gửi mới.", retryable=True)
+            # Persist the payment boundary before submitting. Never automatically
+            # repeat a POST on timeout or if the application closes mid-request.
+            self._update(bid, idx, rerender=1)
+            try:
+                result = await gateway.submit(
+                    prompt=prompt, model=batch["model"], duration=batch["duration"], ratio=batch["ratio"],
+                    idempotency_key=f"novacut-{bid}-{idx}-{item['attempt']}",
+                )
+            except AmbiguousSubmission:
+                raise
+            except MuseError:
+                self._update(bid, idx, rerender=0)
+                raise
+            task_id = result["id"]
+            self._update(bid, idx, task_id=task_id, rerender=0)
         else:
             _check_space(target.parent)
             result = await self._request(
@@ -398,6 +442,8 @@ class MuseQueue:
 
         if result["status"] in ("failed", "cancelled"):
             self._update(bid, idx, rerender=1)
+            if is_veo(batch["base_url"]):
+                raise MuseError(result.get("error") or "Google Cloud không hoàn tất cảnh Veo.")
             raise MuseError("Muse đã hủy tác vụ." if result["status"] == "cancelled"
                             else "Muse báo lỗi. Xem mã tác vụ trên Gateway.")
         account = result.get("account_id")

@@ -36,6 +36,9 @@ class MuseApiTests(unittest.IsolatedAsyncioTestCase):
         stack.enter_context(patch.dict(os.environ))
         os.environ.pop("MUSE_GATEWAY_URL", None)
         os.environ.pop("MUSE_GATEWAY_API_KEY", None)
+        os.environ.pop("GOOGLE_CLOUD_PROJECT", None)
+        os.environ.pop("NOVACUT_VEO_PROJECT", None)
+        stack.enter_context(patch("app.ai_creator.veo_config.BASE_DIR", self.root))
         (self.root / ".env").write_text(f"MUSE_GATEWAY_URL={BASE}\nMUSE_GATEWAY_API_KEY={KEY}\n")
         self.calls = []
         self.submitted = asyncio.Event()
@@ -86,6 +89,7 @@ class MuseApiTests(unittest.IsolatedAsyncioTestCase):
         self.assert_private(config)
         self.assertEqual(config.json(), {
             "base_url": BASE + "/v1", "has_key": True, "free_bytes": self.space.free,
+            "veo_project": "", "veo_models": ["veo-3.1-fast-generate-001", "veo-3.1-generate-001"],
         })
         remote = "https://other.example.test"
         for body, expected in (

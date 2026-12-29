@@ -462,7 +462,7 @@ async def create_long_cooking_vlog_video(
     """
     Creates a full 30-90s multi-scene real-human vertical Vietnamese cooking vlog (modeled 1:1 on Kim Anh's
     viral early-morning lunchbox packing Facebook Reel + 3 extra kitchen formats) powered by the unified
-    Real-Motion Engine (Kling Fal / Google Veo 3 / Wan 2.2 14B ZeroGPU).
+    Real-Motion Engine (Kling Fal / Google Veo 3.1 / Wan 2.2 14B ZeroGPU).
     """
     ffmpeg, _ = ensure_ffmpeg()
     proj_dir = proj_dir.resolve()
@@ -476,6 +476,7 @@ async def create_long_cooking_vlog_video(
     if req.precomputed_cook_path.strip() and not primary_cook_photo and not valid_step_photos:
         raise ValueError("Không tìm thấy ảnh mẫu đã khóa. Hãy bỏ khóa hoặc chọn lại ảnh.")
 
+    veo = req.veo_options() if req.motion_engine == "veo3" else {}
     steps_raw = list(preset["steps"])
     custom_step_lines = [ln.strip() for ln in (req.custom_steps_vi or "").splitlines() if ln.strip()]
     if len(custom_step_lines) >= 2:
@@ -514,6 +515,9 @@ async def create_long_cooking_vlog_video(
                         "dur": 4.5,
                     }
                 )
+
+    if veo and req.veo_clip_limit is not None and len(steps_raw) > req.veo_clip_limit:
+        raise ValueError("Số cảnh vượt mức đã xác nhận. Kiểm tra lại các ảnh và bước nấu ăn trước khi chạy Veo.")
 
     # Optional custom narration lines override
     custom_vo_lines = [ln.strip() for ln in (req.voiceover_script_vi or "").splitlines() if ln.strip()]
@@ -615,8 +619,7 @@ async def create_long_cooking_vlog_video(
         norm_clips.append(teaser_mp4)
         total_visual_cuts += 1
 
-    caps = motion_capabilities(req.hf_token, req.muse_api_key, req.gemini_api_key)
-    has_any_gpu_key = any(caps.values())
+    has_any_gpu_key = bool(veo) or any(motion_capabilities(req.hf_token, req.muse_api_key).values())
     consecutive_anon_failures = 0
 
     for i, st in enumerate(steps_raw):
@@ -660,6 +663,7 @@ async def create_long_cooking_vlog_video(
                 req.hf_token,
                 "",
                 False,
+                allow_credentials=not veo,
             )
             # If this step had a verified preset/bridged image and fetch fell back, prefer the real human kitchen/model photo!
             if kf_path.stat().st_size < 12_000:
@@ -677,7 +681,7 @@ async def create_long_cooking_vlog_video(
             motion_p = f"{motion_p} Dish being cooked: {dish_en}."
 
         got_real_3d = False
-        if not has_custom_visual and cached_3d_mp4.exists() and cached_3d_mp4.stat().st_size > 25_000:
+        if not veo and not has_custom_visual and cached_3d_mp4.exists() and cached_3d_mp4.stat().st_size > 25_000:
             raw_clip.write_bytes(cached_3d_mp4.read_bytes())
             real_motion_count += 1
             got_real_3d = True
@@ -695,7 +699,7 @@ async def create_long_cooking_vlog_video(
                     seed=req.seed + i * 11,
                     hf_token=req.hf_token,
                     fal_key=req.muse_api_key,
-                    gemini_key=req.gemini_api_key,
+                    **veo,
                     preferred=req.motion_engine,
                     aspect_ratio=req.aspect_ratio,
                 )
@@ -704,12 +708,14 @@ async def create_long_cooking_vlog_video(
                 consecutive_anon_failures = 0
                 if eng_name not in engines_used:
                     engines_used.append(eng_name)
-                if not has_custom_visual and raw_clip.exists() and raw_clip.stat().st_size > 25_000:
+                if not veo and not has_custom_visual and raw_clip.exists() and raw_clip.stat().st_size > 25_000:
                     try:
                         cached_3d_mp4.write_bytes(raw_clip.read_bytes())
                     except Exception:
                         pass
             except Exception:
+                if veo:
+                    raise
                 if req.require_real_motion:
                     raise RuntimeError(f"Không thể tạo chuyển động 3D cho cảnh {i + 1}. Hãy kiểm tra dịch vụ và khóa API.")
                 if not has_any_gpu_key:

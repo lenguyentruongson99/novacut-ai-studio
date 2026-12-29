@@ -2248,7 +2248,7 @@
     <div id="ws-creator" class="ws-pane active" data-tab="c-plan">
       <nav class="creator-tabs" aria-label="Công cụ tạo phim">
         <button type="button" class="tab-btn active" data-ctab="c-plan" aria-controls="c-plan" aria-pressed="true">Từ ý tưởng</button>
-        <button type="button" class="tab-btn" data-ctab="c-muse" aria-controls="c-muse" aria-pressed="false">Muse Pool</button>
+        <button type="button" class="tab-btn" data-ctab="c-muse" aria-controls="c-muse" aria-pressed="false">Muse &amp; Veo 3.1</button>
         <button type="button" class="tab-btn" data-ctab="c-story" aria-controls="c-story" aria-pressed="false">Kịch bản</button>
         <button type="button" class="tab-btn" data-ctab="c-stitch" aria-controls="c-stitch" aria-pressed="false">Nối clip</button>
         <button type="button" class="tab-btn" data-ctab="c-form" aria-controls="c-form" aria-pressed="false">Mẫu prompt</button>
@@ -2278,7 +2278,7 @@
         <div class="fp-head">
           <div>
             <h2 id="planHeading">Bạn muốn làm phim gì?</h2>
-            <p id="planIntro">Nhập ý tưởng. NovaCut viết kịch bản, tạo các cảnh bằng Muse và xuất phim MP4 kèm 3 caption để đăng.</p>
+            <p id="planIntro">Nhập ý tưởng. NovaCut viết kịch bản, tạo cảnh bằng Muse hoặc Veo 3.1 rồi xuất phim MP4 kèm 3 caption.</p>
           </div>
           <div class="fp-actions">
             <select id="planHistory" aria-label="Kịch bản đã lưu" hidden><option value="">Kịch bản đã lưu</option></select>
@@ -2326,10 +2326,17 @@
                   <option value="C1">C1 · Nâng cao</option>
                 </select>
               </label>
+              <label id="planVideoField">Cách dựng
+                <select id="planVideoRenderer">
+                  <option value="muse">Muse Pool</option>
+                  <option value="veo3">Google Veo 3.1 · Có phí</option>
+                </select>
+              </label>
               <label id="planRendererField" hidden>Cách dựng
                 <select id="planRenderer">
                   <option value="local">Hoạt hình 2D trên máy</option>
                   <option value="muse">Hoạt hình AI qua Muse</option>
+                  <option value="veo3">Google Veo 3.1 · Có phí</option>
                 </select>
               </label>
               <p id="planGermanTip" aria-live="polite"></p>
@@ -2395,7 +2402,7 @@
           <p id="planFilmMessage" role="status"></p>
           <p id="planFilmError" role="alert"></p>
           <fieldset id="planRejoin" hidden>
-            <legend>Ghép từ các cảnh đã tải, không tốn thêm lượt Muse</legend>
+            <legend>Ghép từ các cảnh đã tải, không tạo lại video</legend>
             <div class="fp-custom fp-pair">
               <label>Giọng đọc
                 <select id="planRejoinVoice" aria-describedby="planRejoinInfo"></select>
@@ -2412,6 +2419,7 @@
             <button type="button" id="planFilmResume" class="fp-primary" hidden>Tiếp tục</button>
             <button type="button" id="planFilmRetry" hidden>Thử lại cảnh lỗi</button>
             <button type="button" id="planFilmPlan" hidden>Xem kịch bản</button>
+            <button type="button" class="fp-link" id="planFilmVeo" hidden>Cài đặt Veo 3.1</button>
             <button type="button" class="fp-link" id="planFilmMuse">Mở Muse Pool</button>
           </div>
           <details id="planFilmNotes" class="fp-notes" hidden>
@@ -2441,9 +2449,11 @@
               <select id="planDraftRenderer">
                 <option value="local">Hoạt hình 2D trên máy</option>
                 <option value="muse">Hoạt hình AI qua Muse</option>
+                <option value="veo3">Google Veo 3.1 · Có phí</option>
               </select>
             </label>
             <p id="planDraftCost"></p>
+            <button type="button" id="planDraftVeo" class="fp-link" hidden>Cài đặt Veo 3.1</button>
             <button type="button" id="planDraftAuto" class="fp-primary" aria-describedby="planDraftCost">Tạo phim từ kịch bản này</button>
           </div>
           <details id="planOverview">
@@ -2492,11 +2502,55 @@
         </div>
       </section>
 
+      <dialog id="museVeoDialog" aria-labelledby="museVeoTitle">
+        <h3 id="museVeoTitle">Cài đặt Veo 3.1 · Google Cloud</h3>
+        <p>Dùng chung cho các công cụ tạo video trong phiên này. Cần dự án Google Cloud đã bật Vertex AI và thanh toán.</p>
+        <label>Project ID
+          <input type="text" id="museVeoProject" autocomplete="off" spellcheck="false" autocapitalize="none" placeholder="my-video-project" />
+        </label>
+        <label>OAuth access token (tuỳ chọn)
+          <input type="password" id="museVeoToken" autocomplete="off" spellcheck="false" placeholder="Để trống nếu đã đăng nhập gcloud" />
+        </label>
+        <p>Chưa đăng nhập gcloud? Nhập token truy cập tạm thời của Google Cloud. Khoá Gemini không dùng được ở đây. NovaCut xoá token khi đổi dự án hoặc rời trang.</p>
+        <div class="muse-veo-options">
+          <label>Mô hình
+            <select id="museVeoModel">
+              <option value="veo-3.1-fast-generate-001">Veo 3.1 Fast</option>
+              <option value="veo-3.1-generate-001">Veo 3.1 Standard</option>
+            </select>
+          </label>
+          <label>Video chạy cùng lúc (1–4)
+            <input type="number" id="museVeoConcurrency" required min="1" max="4" value="1" />
+          </label>
+        </div>
+        <p>Kiểm tra cấu hình không tạo video hay phát sinh phí. Kết quả không xác nhận quyền tạo video hoặc trạng thái thanh toán.</p>
+        <p id="museVeoStatus" role="status"></p>
+        <div class="muse-veo-buttons">
+          <button type="button" class="btn-ghost-sm" id="museVeoClear">Xóa token</button>
+          <button type="button" class="btn-probe" id="museVeoCheck">Kiểm tra cấu hình</button>
+          <button type="button" class="btn-probe" id="museVeoClose">Đóng</button>
+        </div>
+      </dialog>
       <section class="ctab-pane card hidden" id="c-muse" aria-labelledby="museTitle">
         <div class="muse-row">
-          <h3 id="museTitle">Muse Pool</h3>
+          <h3 id="museTitle">Tạo video theo lô</h3>
+          <label class="muse-service">Dịch vụ
+            <select id="museRenderer" autocomplete="off">
+              <option value="muse">Muse Pool</option>
+              <option value="veo3">Google Veo 3.1 · Có phí</option>
+            </select>
+          </label>
           <a id="museDashboard" target="_blank" rel="noopener noreferrer">Quản lý tài khoản trên Gateway ↗</a>
         </div>
+        <div id="museVeoPanel" hidden>
+          <div class="muse-row">
+            <strong id="museVeoSummary"></strong>
+            <button type="button" class="btn-probe" id="museVeoSetup" aria-haspopup="dialog">Cài đặt Veo 3.1</button>
+          </div>
+          <p class="field-hint">Mỗi video 4, 6 hoặc 8 giây, tỉ lệ 9:16 hoặc 16:9, 720p, không có âm thanh gốc. Chọn lồng tiếng ở mục Từ ý tưởng nếu cần giọng đọc.</p>
+          <p class="field-hint">NovaCut dịch prompt tiếng Việt bằng Google Translate, sau đó gửi prompt đến Google Cloud. Tạo video có tính phí.</p>
+        </div>
+        <div id="museGateway">
         <p class="field-hint">
           Thêm các tài khoản Muse của bạn vào cùng một nhóm trên Gateway, rồi chọn chia việc luân phiên hoặc song song.
           NovaCut dùng một khóa API cho cả nhóm.
@@ -2519,6 +2573,7 @@
           <button type="button" class="btn-probe" id="museCheck">Kiểm tra kết nối</button>
         </div>
         <p class="field-hint" role="status" id="museConnection"></p>
+        </div>
 
         <div class="muse-columns">
           <form id="museForm" class="subpanel" autocomplete="off">
@@ -2534,7 +2589,7 @@
             <label for="musePrompts">Mỗi dòng một prompt</label>
             <textarea id="musePrompts" rows="6" placeholder="Bình minh trên ruộng bậc thang, máy quay lướt qua lớp sương.&#10;Cận cảnh giọt sương rơi từ ngọn lúa." required></textarea>
             <div class="muse-settings">
-              <label>Mô hình hoặc nhóm video
+              <label id="museModelField">Mô hình hoặc nhóm video
                 <select id="museModel"><option value="muse-video">muse-video</option></select>
               </label>
               <label>Video mỗi prompt
@@ -2545,20 +2600,20 @@
               </label>
               <label>Khung hình
                 <select id="museRatio">
-                  <option>9:16</option><option>16:9</option><option>1:1</option><option>3:4</option><option>4:3</option>
+                  <option value="9:16">9:16</option><option value="16:9">16:9</option><option value="1:1">1:1</option><option value="3:4">3:4</option><option value="4:3">4:3</option>
                 </select>
               </label>
-              <label>Số video chạy cùng lúc
+              <label id="museConcurrencyField">Số video chạy cùng lúc
                 <input type="number" required min="1" max="100" value="4" id="museConcurrency" />
               </label>
-              <div class="field-hint">Tối đa 100 video cùng lúc. Gateway chia việc theo khả năng của từng tài khoản.</div>
+              <div id="museConcurrencyHint" class="field-hint">Tối đa 100 video cùng lúc. Gateway chia việc theo khả năng của từng tài khoản.</div>
             </div>
             <p class="field-hint" role="status" id="museCount"></p>
             <button type="submit" class="btn-primary" id="museStart" disabled>Tạo lô video</button>
             <p class="field-hint" role="alert" id="museFormError"></p>
           </form>
 
-          <section class="subpanel" aria-label="Hàng đợi Muse">
+          <section class="subpanel" aria-label="Hàng đợi Muse và Veo">
             <div class="muse-row">
               <h4>Hàng đợi và lịch sử</h4>
               <button type="button" class="btn-ghost-sm" id="museRefresh">Làm mới</button>
@@ -2581,6 +2636,7 @@
                 <button type="button" id="musePause" class="btn-probe">Tạm dừng gửi mới</button>
                 <button type="button" id="museResume" class="btn-probe">Tiếp tục</button>
                 <button type="button" id="museRetry" class="btn-probe">Thử lại video lỗi</button>
+                <button type="button" id="museVeoReview" class="btn-ghost-sm" hidden>Cài đặt Veo 3.1</button>
               </div>
               <p class="field-hint" id="museOutput"></p>
               <div id="museAssembly" hidden>
@@ -2589,6 +2645,7 @@
                 <div class="muse-actions" id="museJoined" hidden>
                   <a id="museWatchFilm" target="_blank" rel="noopener noreferrer">Xem phim ↗</a>
                   <a id="museSaveFilm" download>Tải phim MP4</a>
+                  <a id="museSaveSrt" download hidden>Tải phụ đề .srt</a>
                 </div>
               </div>
               <div id="museFilters" class="muse-actions" aria-label="Lọc theo trạng thái"></div>
@@ -2700,12 +2757,13 @@
             <label class="field-label">Công cụ Tạo Video AI</label>
             <select id="storyVideoEngineSelect">
               <option value="free_cinema" selected>⚡ Điện Ảnh AI Miễn Phí (Chạy ngay không cần Key)</option>
-              <option value="veo3">🎬 Google Veo 3 / Veo 3.1 API (Nối tiếp khung cuối)</option>
+              <option value="veo3">Google Veo 3.1 · Vertex AI (có phí)</option>
               <option value="muse_cloud">🎭 Tencent Muse Cloud (Fal / Replicate)</option>
               <option value="kling_cloud">🔥 Kling AI 1.6 Cloud (Fal.ai)</option>
               <option value="luma_cloud">🌙 Luma Dream Machine Cloud</option>
               <option value="wan_cloud">🌊 Wan 2.1 Video Cloud</option>
             </select>
+            <div class="veo-setup"><button type="button" class="btn-ghost-sm" data-veo-setup>Cài đặt Veo 3.1</button> Dùng dự án chung hoặc .env</div>
           </div>
           <div class="form-group"><label class="field-label">Giọng đọc</label><select id="storyVoiceSelect"></select></div>
           <div class="form-group"><label class="field-label">Bộ Màu Điện Ảnh</label><select id="storyColorGradeSelect"></select></div>
@@ -2723,8 +2781,10 @@
             <label class="field-label" for="creatorProviderSelect">Nhà cung cấp Muse Cloud</label>
             <select id="creatorProviderSelect"><option value="fal">Fal.ai</option><option value="replicate">Replicate</option></select>
           </div>
-          <div class="form-group"><label class="field-label" for="creatorCloudKeyInput" id="creatorCloudKeyLabel">Khóa API</label><input type="password" id="creatorCloudKeyInput" autocomplete="off" placeholder="Nhập khóa của nhà cung cấp đã chọn" /></div>
-          <div class="form-group"><label class="field-label" for="creatorEndpointInput">Model / Endpoint tuỳ chỉnh</label><input type="text" id="creatorEndpointInput" autocomplete="off" /></div>
+          <div id="creatorLegacyCloudFields">
+            <div class="form-group"><label class="field-label" for="creatorCloudKeyInput" id="creatorCloudKeyLabel">Khóa API</label><input type="password" id="creatorCloudKeyInput" autocomplete="off" placeholder="Nhập khóa của nhà cung cấp đã chọn" /></div>
+            <div class="form-group"><label class="field-label" for="creatorEndpointInput">Model / Endpoint tuỳ chỉnh</label><input type="text" id="creatorEndpointInput" autocomplete="off" /></div>
+          </div>
         </div>
 
         <button type="button" class="btn-primary" id="createStoryMovieBtn">Dựng và lưu phim</button>
@@ -2892,7 +2952,7 @@
                 <option value="wan22_realistic_dance" selected>🔥 Wan 2.2 AI Người Thật Nhảy Cử Động Tay • Hông • Tóc &amp; Vải (Miễn phí — Giống Y Mẫu!)</option>
                 <option value="viggle_motion_clone">🕺 Sao Chép 1:1 Điệu Nhảy Từ Video TikTok Mẫu (Viggle Motion-Clone)</option>
                 <option value="kling_fal_cloud">💎 Kling AI 1.6 Pro Cloud (Fal.ai Key — Sản xuất hàng loạt)</option>
-                <option value="veo3_dance">🎬 Google Veo 3 Dance API (Gemini Key)</option>
+                <option value="veo3_dance">Google Veo 3.1 · Vertex AI (có phí)</option>
                 <option value="musepose_cloud">🎭 MusePose / Wan Cloud (Theo Video Vũ Đạo Mẫu)</option>
                 <option value="multi_pose_ai">⚡ Đa Tư Thế Nhanh Khóa Nền Tĩnh</option>
                 <option value="single_photo_groove">🖼️ Nhún Nhịp Nhẹ Từ 1 Ảnh</option>
@@ -2905,6 +2965,7 @@
                 <option value="multicam_mv">🎬 Đảo Đa Góc Máy MV</option>
               </select>
             </div>
+            <div class="veo-setup"><button type="button" class="btn-ghost-sm" data-veo-setup>Cài đặt Veo 3.1</button> Dùng dự án chung hoặc .env</div>
           </div>
           <div class="form-group">
             <label class="field-label">✨ Chế Độ Hình Thật &amp; Độ Dài Video (<strong id="danceDurLabel">10s</strong> — Chuẩn 8–15s TikTok Shop)</label>
@@ -3151,11 +3212,12 @@
           <div class="form-group">
             <label class="field-label">🧠 Động Cơ Chuyển Động Nấu Ăn 3D Thật</label>
             <select id="cookMotionEngineSelect">
-              <option value="auto" selected>🚀 Tự Động Tốt Nhất (Kling Fal / Veo 3 → Wan 2.2 14B Miễn Phí)</option>
+              <option value="auto" selected>Tự động · Kling Fal / Wan 2.2</option>
               <option value="wan">⚡ Wan 2.2 14B ZeroGPU (Miễn Phí — Dán HF Token để x10 lượt)</option>
               <option value="kling">💎 Kling AI 1.6 Pro Cloud (Fal.ai Key — Nấu Ăn Mượt Nhất)</option>
-              <option value="veo3">🎬 Google Veo 3 API (Gemini Key)</option>
+              <option value="veo3">Google Veo 3.1 · Vertex AI (có phí)</option>
             </select>
+            <div class="veo-setup"><button type="button" class="btn-ghost-sm" data-veo-setup>Cài đặt Veo 3.1</button> Dùng dự án chung hoặc .env</div>
           </div>
           <div class="form-group">
             <label class="field-label">✍️ Tuỳ biến ngoại hình người nấu hoặc trang phục (bỏ trống giữ chuẩn mẫu)</label>
@@ -3209,6 +3271,14 @@
           <div class="form-group"><label class="field-label">Giọng đọc</label><select id="mcVoiceSelect"></select></div>
           <div class="form-group"><label class="field-label">Tự mô tả Nữ MC (tuỳ chọn)</label><input type="text" id="mcCustomPromptInput" /></div>
           <div class="form-group"><label class="field-label">Hoặc tải ảnh chân dung từ máy</label><input type="file" id="mcPhotoInput" accept="image/*" /></div>
+          <div class="form-group">
+            <label class="field-label" for="mcCloudModeSelect">Cách dựng video MC</label>
+            <select id="mcCloudModeSelect">
+              <option value="free_live" selected>Dựng trên máy</option>
+              <option value="veo3_talk">Google Veo 3.1 · Vertex AI (có phí)</option>
+            </select>
+            <div class="veo-setup"><button type="button" class="btn-ghost-sm" data-veo-setup>Cài đặt Veo 3.1</button> Dùng dự án chung hoặc .env. Veo tạo một đoạn 8 giây. Nếu lời đọc dài hơn, NovaCut lặp lại hình ảnh.</div>
+          </div>
           <div class="form-group" style="grid-column:1/-1;"><label class="field-label">Nội dung lời thuyết minh</label><textarea id="mcScriptInput" rows="3">Xin chào mọi người! Chào mừng các bạn đã đến với NovaCut AI Studio. Hôm nay chúng ta hãy cùng khám phá công nghệ dựng phim và lồng tiếng trí tuệ nhân tạo cực kỳ ấn tượng nhé!</textarea></div>
         </div>
         <button type="button" class="btn-primary" id="createMcBtn">🎤 Tạo Video Nữ MC Thuyết Minh & Lưu Tệp</button>
