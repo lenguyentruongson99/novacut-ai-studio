@@ -38,7 +38,21 @@ Mở **Tạo phim AI → Từ ý tưởng**. Bấm logo NovaCut để về đây
 
 **Ý tưởng riêng** cần mô hình viết kịch bản. Trong **Cách viết**, chọn Ollama đã cài mô hình hỗ trợ tiếng Đức và tiếng Việt hoặc dịch vụ AI đã kết nối. Bạn có thể bấm **Viết kịch bản trước**, sửa từng câu thoại và bản dịch, lưu cảnh rồi bấm **Tạo phim từ kịch bản này**.
 
-**Hoạt hình 2D trên máy** dùng hai nhân vật và các bối cảnh có sẵn, không cần Muse. Muốn tạo hình ảnh riêng theo kịch bản, chọn **Hoạt hình AI qua Muse**. Tùy chọn này cần Muse Gateway và dùng hạn mức theo số cảnh.
+**Hoạt hình 2D trên máy** dùng hai nhân vật và các bối cảnh có sẵn, không cần Muse hay Google Cloud. Muốn tạo hình ảnh riêng theo kịch bản, chọn **Hoạt hình AI qua Muse** hoặc **Google Veo 3.1**. Muse dùng hạn mức ở Gateway. Veo tính phí trên dự án Google Cloud đã chọn.
+
+### Làm phim và tạo video theo lô bằng Google Veo 3.1
+
+Bạn có thể chọn Veo cho phim thường và hoạt hình tiếng Đức. NovaCut dùng Google Cloud ở vùng `us-central1`. Chuẩn bị dự án có thanh toán, bật Vertex AI API (`aiplatform.googleapis.com`) và dùng tài khoản có quyền tạo video. Xem [hướng dẫn của Google](https://docs.cloud.google.com/gemini/platform/models/video/generate-videos-from-text) và [bảng giá Veo](https://cloud.google.com/model-garden/pricing#veo) trước khi chạy.
+
+1. Cài [Google Cloud CLI](https://cloud.google.com/sdk/docs/install), chạy `gcloud auth login` rồi mở lại NovaCut. Nếu không cài CLI, bạn có thể nhập mã truy cập OAuth 2.0 ngắn hạn của Google Cloud cho phiên hiện tại. Giữ riêng mã này. Khóa Gemini API và khóa Muse không dùng được cho Veo.
+2. Mở **Tạo phim AI → Từ ý tưởng**. Chọn **Google Veo 3.1** tại **Cách dựng** rồi mở **Cài đặt Veo 3.1**. Nhập **Project ID**, chọn **Fast** hoặc **Standard** và số video chạy cùng lúc từ 1 đến 4. Lần đầu nên chọn 1. Có thể điền sẵn mã dự án bằng biến `NOVACUT_VEO_PROJECT` trong `.env`. Nếu đã đăng nhập bằng CLI, để trống ô mã truy cập.
+3. Bấm **Kiểm tra cấu hình**. Bước này kiểm tra thông tin cục bộ hoặc lấy mã từ CLI, không tạo video. Quyền dùng mô hình, hạn mức và thanh toán do Google Cloud kiểm tra khi nhận yêu cầu thật.
+4. Nhập ý tưởng và chọn **4, 6 hoặc 8 giây mỗi cảnh**, khung dọc **9:16** hoặc ngang **16:9**. Nếu học tiếng Đức, chọn trình độ trước rồi chọn lại Veo trong **Cách dựng** của chế độ tiếng Đức. Có thể xem và sửa kịch bản trước. Kiểm tra dự án, số cảnh và tổng thời lượng trên hộp xác nhận phí trước khi gửi.
+5. Để tạo nhiều video từ danh sách mô tả, mở **Tạo phim AI → Muse & Veo 3.1**, chọn **Dịch vụ → Google Veo 3.1**, mỗi dòng một prompt. Tải từng MP4 từ lịch sử. Chọn một bản mỗi cảnh để ghép phim theo đúng thứ tự. Các công cụ kể chuyện, nhảy tiêu chuẩn, nấu ăn và MC cũng dùng chung phần cài đặt Veo.
+
+**Âm thanh và dữ liệu.** NovaCut yêu cầu hình 720p không có tiếng gốc. Muốn có giọng đọc và phụ đề, dùng **Từ ý tưởng**. Prompt hình ảnh có dấu tiếng Việt được dịch sang tiếng Anh bằng Google Translate trước khi gửi đến Google Cloud. Có thể nhập trực tiếp prompt tiếng Anh. Công cụ dùng ảnh mở đầu cũng gửi ảnh đã chọn cho Google Cloud. Giọng lồng tiếng được tạo ở bước ghép, riêng với Veo.
+
+**Khi gián đoạn.** Tạm dừng sẽ ngừng gửi các cảnh mới. Các cảnh đã gửi có thể vẫn phát sinh phí. Khi mở lại phim hoặc lô, chọn đúng Project ID, cấp lại mã nếu cần và bấm **Tiếp tục**. NovaCut dùng mã tác vụ đã lưu để kiểm tra kết quả. Nếu mất mạng đúng lúc gửi và không nhận được mã tác vụ, hãy kiểm tra dự án trước khi bấm **Thử lại**, vì tạo lại có thể tính thêm phí. Khi đã tải đủ cảnh, ghép lại phim dùng các tệp trên máy.
 
 ### Tạo phim tự động qua Muse
 
@@ -61,7 +75,7 @@ Bạn có thể đóng tab trong lúc chạy. Giữ máy, NovaCut và Gateway ho
 - **Linh** dùng giọng tiếng Việt của macOS. NovaCut thử tạo một câu ngắn trên máy trước khi gửi cảnh. Nếu macOS chưa cài giọng hoặc không tạo được âm thanh, hãy chọn giọng khác.
 - **VieNeu** dùng giọng Hải Đăng nếu đã cài v3 Turbo ngoại tuyến. Trên máy mới, nút **Cài đặt** dùng v3 Nano với giọng Minh Quân.
 - **Piper** đọc bằng giọng tiếng Việt `vi_VN-vais1000-medium` trên máy. Với bản cài riêng, cần tệp `.onnx` và `.onnx.json` cùng tên. Giọng cục bộ không tự chuyển sang nhà cung cấp trực tuyến nếu gặp lỗi.
-- Phim thường và hoạt hình AI qua Muse cần Muse Gateway để tạo hình ảnh. Khi chọn giọng Microsoft Edge hoặc dịch vụ AI trực tuyến, dữ liệu tương ứng được gửi đến nhà cung cấp đã chọn.
+- Chỉ các cảnh dựng qua Muse cần Muse Gateway. Khi chọn giọng Microsoft Edge hoặc dịch vụ AI trực tuyến, dữ liệu tương ứng được gửi đến nhà cung cấp đã chọn.
 
 ### Công cụ GitHub
 
@@ -162,11 +176,11 @@ Tính liên tục dựa vào mô tả nhân vật, bối cảnh và điểm nố
 
 #### Muse Pool · Tạo tối đa 1.000 video mỗi lô
 
-NovaCut gửi công việc tới một [Muse Gateway](https://github.com/lynbyte/muse-gateway). Gateway quản lý tài khoản và chia việc. Tính năng này nằm ở **6. Phim AI → Muse Pool**, độc lập với Tencent Muse Cloud trong phần dựng phim.
+NovaCut gửi công việc tới một [Muse Gateway](https://github.com/lynbyte/muse-gateway). Gateway quản lý tài khoản và chia việc. Tính năng này nằm ở **Tạo phim AI → Muse & Veo 3.1 → Muse Pool**, độc lập với Tencent Muse Cloud trong phần dựng phim.
 
 1. Chạy Gateway trên máy hỗ trợ theo [hướng dẫn của dự án](https://github.com/lynbyte/muse-gateway/blob/main/npm/README.md). Với NovaCut trên Mac, có thể dùng Gateway trên máy Windows khác qua HTTPS. Dùng `http://127.0.0.1:1412/v1` nếu Gateway đang chạy trên cùng máy.
 2. Trên bảng điều khiển Gateway, thêm các tài khoản Muse mà bạn được phép dùng vào cùng một nhóm, chọn chia luân phiên (round-robin) hoặc song song và tạo khóa có quyền dùng `muse-video` hoặc nhóm mô hình Video. Kiểm tra hạn mức và điều khoản của Muse trước khi chạy số lượng lớn.
-3. Nhập địa chỉ Gateway và khóa ở tab **Muse Pool**, bấm **Kiểm tra kết nối** rồi chọn mô hình. Để lưu cấu hình trên máy, điền `MUSE_GATEWAY_URL` và `MUSE_GATEWAY_API_KEY` trong `.env` ở thư mục dự án hoặc đặt hai biến môi trường này. Khóa nhập trên giao diện chỉ dùng trong phiên xử lý. Sau khi mở lại, nhập lại khóa đã dùng cho lô nếu chưa lưu trong cấu hình.
+3. Chọn **Muse Pool** trong tab **Muse & Veo 3.1**, nhập địa chỉ Gateway và khóa, bấm **Kiểm tra kết nối** rồi chọn mô hình. Để lưu cấu hình trên máy, điền `MUSE_GATEWAY_URL` và `MUSE_GATEWAY_API_KEY` trong `.env` ở thư mục dự án hoặc đặt hai biến môi trường này. Khóa nhập trên giao diện chỉ dùng trong phiên xử lý. Sau khi mở lại, nhập lại khóa đã dùng cho lô nếu chưa lưu trong cấu hình.
 4. Dán mỗi prompt một dòng, nhập tệp TXT UTF-8 hoặc lấy các cảnh đã tạo từ **Phim liền mạch**. Chọn 1–60 giây, khung hình và số video cho mỗi prompt. Thử 1 video trước. Để tạo 1.000 video, dùng 1.000 dòng × 1 hoặc 100 dòng × 10. Mỗi bản sao là một yêu cầu tạo video mới với cùng prompt.
 5. Chọn số video chạy cùng lúc (mặc định 4, tối đa 100) rồi xác nhận tổng số video. Mỗi lần chỉ chạy một lô. Gateway quyết định tài khoản nhận việc. Với 100 tài khoản, số video thực tế trên từng tài khoản tùy tình trạng và hạn mức. **Đã ghi nhận** đếm số mã tài khoản khác nhau Gateway trả về khi tạo xong video trong lô. Kiểm tra tổng số tài khoản sẵn sàng trên bảng điều khiển Gateway.
 
