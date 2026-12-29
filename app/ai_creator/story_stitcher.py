@@ -3,6 +3,7 @@ from __future__ import annotations
 import asyncio
 import json
 from pathlib import Path
+import re
 import subprocess
 from typing import Callable, Optional
 
@@ -10,6 +11,7 @@ import edge_tts
 import numpy as np
 import soundfile as sf
 
+from ..frame_designer import ass_font_name
 from .config import BASE_DIR, ensure_ffmpeg, voice_for_lang_and_gender
 from .hypercut_engine import render_lifelike_60fps_human_shot
 from .schemas import ScenePlan, StoryVideoRequest
@@ -29,6 +31,11 @@ from .video_engines import (
 SAMPLE_RATE = 44100
 MAC_UNICODE_FONT_DIR = Path("/System/Library/Fonts/Supplemental")
 MAC_UNICODE_FONT_FILE = MAC_UNICODE_FONT_DIR / "Arial Unicode.ttf"
+
+
+def _image_seed(prompt: str, default: int) -> int:
+    locked = re.search(r"\bseed:\s*(\d+)", prompt, re.IGNORECASE)
+    return int(locked.group(1)) if locked else default
 
 
 def _probe_duration(media_path: Path) -> float:
@@ -102,15 +109,15 @@ def _normalize_clip_duration_and_res(
 ) -> Path:
     """Conform any generated or uploaded video clip to exact resolution, FPS, and target duration cleanly."""
     ffmpeg, _ = ensure_ffmpeg()
-    orig_dur = max(0.5, _probe_duration(in_mp4))
+    orig_dur = max(1.0 / fps, _probe_duration(in_mp4))
     pts_factor = target_dur / orig_dur
 
     enc = "h264_videotoolbox" if ffmpeg_has_videotoolbox() else "libx264"
     vf = (
         f"scale={width}:{height}:force_original_aspect_ratio=increase,"
-        f"crop={width}:{height},"
-        f"setpts={pts_factor:.5f}*PTS,"
-        f"fps={fps},format=yuv420p"
+        f"crop={width}:{height},setsar=1,"
+        f"setpts={pts_factor:.5f}*(PTS-STARTPTS),"
+        f"fps={fps},tpad=stop_mode=clone:stop_duration={target_dur:.3f},format=yuv420p"
     )
     cmd = [
         ffmpeg,
@@ -213,7 +220,7 @@ def _write_story_srt_and_ass(
     short_side = min(width, height)
     scale = 720.0 / short_side
     px, py = int(round(width * scale)), int(round(height * scale))
-    font_name = "Arial Unicode MS" if MAC_UNICODE_FONT_FILE.exists() else "Arial"
+    font_name = ass_font_name()
 
     ass_header = f"""[Script Info]
 ScriptType: v4.00+
@@ -231,6 +238,7 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
     ev = []
     for s, e, txt in timed_lines:
         esc = txt.replace("\\", r"\\").replace("{", r"\{").replace("}", r"\}")
+        esc = r"\N".join(esc.splitlines())
         ev.append(f"Dialogue: 0,{_ass_t(s)},{_ass_t(e)},StorySub,,0,0,0,,{esc}")
     ass_path = proj_dir / "story.ass"
     ass_path.write_text(ass_header + "\n".join(ev) + "\n", encoding="utf-8")
@@ -248,6 +256,10 @@ async def create_seamless_story_movie(
     n_scenes = len(scenes)
     if n_scenes == 0:
         raise ValueError("Cần ít nhất 1 phân cảnh để tạo video.")
+    if uploaded_clips is not None and (
+        len(uploaded_clips) != n_scenes or any(not path.is_file() for path in uploaded_clips)
+    ):
+        raise ValueError("Mỗi phân cảnh cần có đúng một tệp video tải lên.")
 
     # Step 1: Synthesize expressive narration per scene so video clips match narration duration seamlessly
     if progress_cb:
@@ -272,7 +284,13 @@ async def create_seamless_story_movie(
         async with story_sem:
             vo_dur = await _synth_narration_wav(sc.narration, sc_voice, vo_path)
         wp = vo_path if vo_dur > 0 else None
-        if is_hyper_rapid:
+        if uploaded_clips:
+            # The stitch form supplies a generic hint. Preserve each source's own
+            # duration unless the requested narration needs more time.
+            async with story_sem:
+                original = await asyncio.to_thread(_probe_duration, uploaded_clips[idx])
+            min_dur = max(1 / story_fps, original, vo_dur + td + 0.85 if vo_dur else 0.0)
+        elif is_hyper_rapid:
             min_dur = max(0.50, float(sc.duration_hint or 1.0), vo_dur + 0.20 if vo_dur > 0 else 0.0)
         else:
             min_dur = max(sc.duration_hint, vo_dur + td + 0.85, 3.8)
@@ -282,6 +300,7 @@ async def create_seamless_story_movie(
     for wp, md in vo_pairs:
         vo_wavs.append(wp)
         scene_durs.append(md)
+    td = min(td, min(scene_durs) / 2)
 
     # Step 2: Acquire or generate visual clips for every scene with continuity chaining
     conformed_clips: list[Path] = []
@@ -291,7 +310,6 @@ async def create_seamless_story_movie(
     # Pre-fetch photorealistic keyframes IN PARALLEL when using free_cinema mode
     if not uploaded_clips and req.video_engine == "free_cinema":
         from concurrent.futures import ThreadPoolExecutor
-        import re as _re
         from PIL import Image
 
         has_hf = bool(_resolve_hf_token(None))
@@ -311,7 +329,7 @@ async def create_seamless_story_movie(
         if progress_cb:
             progress_cb(18, f"AI đang chuẩn bị {n_scenes} khung hình người thật sắc nét ({story_fps}fps)...")
 
-        if is_hyper_rapid and not has_hf and n_scenes >= 8:
+        if is_hyper_rapid and not has_hf and n_scenes >= 8 and life_bank:
             for i_sc, s_obj in enumerate(scenes):
                 f_img = proj_dir / f"preview_{i_sc + 1:02d}.jpg"
                 p_low = s_obj.veo3_prompt.lower()
@@ -327,13 +345,14 @@ async def create_seamless_story_movie(
             def _prefetch_one(pair: tuple[int, ScenePlan]) -> None:
                 i_sc, s_obj = pair
                 f_img = proj_dir / f"preview_{i_sc + 1:02d}.jpg"
-                sm = _re.search(r"seed:(\d+)", s_obj.veo3_prompt)
-                b_seed = int(sm.group(1)) if sm else 2026
-                fetch_photorealistic_image(s_obj.veo3_prompt, f_img, width, height, b_seed + i_sc)
+                seed = _image_seed(s_obj.veo3_prompt, 2026 + i_sc)
+                fetch_photorealistic_image(s_obj.veo3_prompt, f_img, width, height, seed)
 
-            await asyncio.to_thread(
-                lambda: list(ThreadPoolExecutor(max_workers=4).map(_prefetch_one, enumerate(scenes)))
-            )
+            def _prefetch_all() -> None:
+                with ThreadPoolExecutor(max_workers=4) as pool:
+                    list(pool.map(_prefetch_one, enumerate(scenes)))
+
+            await asyncio.to_thread(_prefetch_all)
 
     for idx, sc in enumerate(scenes):
         pct_base = 15 + int(idx * 55 / n_scenes)
@@ -344,7 +363,7 @@ async def create_seamless_story_movie(
             if progress_cb:
                 progress_cb(pct_base, f"Đang đồng bộ phân cảnh video tải lên #{idx + 1}/{n_scenes}...")
             raw_clip = uploaded_clips[idx]
-            extract_last_frame(raw_clip, frame_img)
+            await asyncio.to_thread(extract_last_frame, raw_clip, frame_img)
         elif req.video_engine == "veo3":
             if progress_cb:
                 progress_cb(
@@ -359,8 +378,8 @@ async def create_seamless_story_movie(
                 aspect_ratio=req.aspect_ratio,
                 init_image_path=prev_last_frame,
             )
-            prev_last_frame = extract_last_frame(raw_clip, proj_dir / f"last_{idx + 1:02d}.png")
-            extract_last_frame(raw_clip, frame_img)
+            prev_last_frame = await asyncio.to_thread(extract_last_frame, raw_clip, proj_dir / f"last_{idx + 1:02d}.png")
+            await asyncio.to_thread(extract_last_frame, raw_clip, frame_img)
         elif req.video_engine in ("muse_cloud", "kling_cloud", "luma_cloud", "wan_cloud"):
             default_ep = {
                 "muse_cloud": "fal-ai/wan-i2v",
@@ -377,7 +396,7 @@ async def create_seamless_story_movie(
                     frame_img,
                     width,
                     height,
-                    1000 + idx * 17,
+                    _image_seed(sc.veo3_prompt, 1000 + idx * 17),
                 )
             await generate_muse_cloud_clip(
                 prompt=sc.veo3_prompt if req.video_engine != "muse_cloud" else sc.muse_prompt,
@@ -387,12 +406,12 @@ async def create_seamless_story_movie(
                 endpoint=req.muse_model_endpoint or default_ep,
                 ref_image_path=prev_last_frame,
             )
-            prev_last_frame = extract_last_frame(raw_clip, proj_dir / f"last_{idx + 1:02d}.png")
+            prev_last_frame = await asyncio.to_thread(extract_last_frame, raw_clip, proj_dir / f"last_{idx + 1:02d}.png")
+            if not frame_img.exists():
+                await asyncio.to_thread(extract_last_frame, raw_clip, frame_img)
         else:
             # Free Instant AI Cinema Engine (uses locked character seed if present in prompt for cross-episode consistency!)
-            import re as _re
-            seed_m = _re.search(r"seed:(\d+)", sc.veo3_prompt)
-            base_seed = int(seed_m.group(1)) if seed_m else 2026
+            base_seed = _image_seed(sc.veo3_prompt, 2026 + idx)
             if progress_cb:
                 progress_cb(pct_base, f"AI đang vẽ & dựng chuyển động điện ảnh đồng nhất cảnh #{idx + 1}/{n_scenes}...")
             if not frame_img.exists():
@@ -402,7 +421,7 @@ async def create_seamless_story_movie(
                     frame_img,
                     width,
                     height,
-                    base_seed + idx,
+                    base_seed,
                 )
             if is_hyper_rapid:
                 framings = ["wide_24mm", "action_macro_50mm", "face_reaction_85mm", "medium_35mm", "overhead_showcase"]
@@ -460,7 +479,7 @@ async def create_seamless_story_movie(
             scene_durs[idx],
             width,
             height,
-            24,
+            story_fps,
         )
         conformed_clips.append(norm_clip)
 
@@ -542,14 +561,14 @@ async def create_seamless_story_movie(
     if progress_cb:
         progress_cb(86, "Đang hoà âm giọng kể chuyện liền mạch và nhạc nền điện ảnh...")
 
-    total_samples = max(SAMPLE_RATE, int(round(total_visual_dur * SAMPLE_RATE)))
+    total_samples = max(1, int(round(total_visual_dur * SAMPLE_RATE)))
     bgm_stereo = await asyncio.to_thread(_synthesize_ambient_bgm, total_samples, req.bgm_style)
     vo_track = np.zeros(total_samples, dtype=np.float32)
     duck_gain = np.full(total_samples, float(req.bgm_volume), dtype=np.float32)
     timed_subs: list[tuple[float, float, str]] = []
 
     for idx, (sc, vo_w, offset_s) in enumerate(zip(scenes, vo_wavs, scene_offsets)):
-        speak_start = offset_s + (0.35 if idx > 0 else 0.25)
+        speak_start = offset_s + (0.10 if is_hyper_rapid else (0.35 if idx > 0 else 0.25))
         if vo_w and vo_w.exists():
             clip_s, _ = sf.read(str(vo_w), dtype="float32")
             s_i = int(round(speak_start * SAMPLE_RATE))
@@ -561,14 +580,17 @@ async def create_seamless_story_movie(
                 )
                 timed_subs.append((speak_start, speak_start + (e_i - s_i) / SAMPLE_RATE, sc.narration))
         elif sc.narration.strip():
-            timed_subs.append((speak_start, speak_start + scene_durs[idx] - 0.6, sc.narration))
+            end = scene_offsets[idx + 1] if idx + 1 < len(scene_offsets) else total_visual_dur
+            timed_subs.append((min(speak_start, (offset_s + end) / 2), end, sc.narration))
 
     smooth_w = int(0.20 * SAMPLE_RATE)
-    if total_samples > smooth_w:
+    if total_samples > smooth_w and any(vo_wavs) and req.bgm_style != "none" and req.bgm_volume:
+        from scipy.signal import oaconvolve
+
         win = np.hanning(smooth_w).astype(np.float32)
         win /= win.sum()
         padded = np.pad(duck_gain, (smooth_w // 2, smooth_w - 1 - smooth_w // 2), mode="edge")
-        duck_gain = np.convolve(padded, win, mode="valid")[:total_samples]
+        duck_gain = (await asyncio.to_thread(oaconvolve, padded, win, mode="valid"))[:total_samples]
 
     master_audio = bgm_stereo * duck_gain[:, None] + vo_track[:, None] * 1.05
     peak = float(np.max(np.abs(master_audio))) if master_audio.size > 0 else 0.0

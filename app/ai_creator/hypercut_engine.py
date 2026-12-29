@@ -419,8 +419,8 @@ def render_lifelike_60fps_human_shot(
 
     stream_frames_parallel(total_frames, _make_shot_frame, proc.stdin, workers=3)
 
-    proc.stdin.close()
-    err = proc.stderr.read().decode("utf-8", errors="replace") if proc.stderr else ""
-    if proc.wait() != 0:
+    _, stderr = proc.communicate()
+    err = stderr.decode("utf-8", errors="replace")
+    if proc.returncode != 0:
         raise RuntimeError(f"Lỗi xuất cảnh 60fps chuyển động tay chân: {err[-260:]}")
     return out_mp4

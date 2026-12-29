@@ -1,35 +1,12 @@
 from __future__ import annotations
 
-import os
-import shutil
-from pathlib import Path
+from ..config import BASE_DIR, WORKSPACE_DIR, ensure_ffmpeg
 
-BASE_DIR = Path(__file__).resolve().parent.parent.parent
-WORKSPACE_DIR = BASE_DIR / "workspace"
 PROJECTS_DIR = WORKSPACE_DIR / "ai_projects"
 ASSETS_DIR = WORKSPACE_DIR / "assets"
 
 for _d in (WORKSPACE_DIR, PROJECTS_DIR, ASSETS_DIR):
     _d.mkdir(parents=True, exist_ok=True)
-
-
-def ensure_ffmpeg() -> tuple[str, str]:
-    node_dir = str(Path.home() / ".local" / "bin")
-    if os.path.isdir(node_dir) and node_dir not in os.environ.get("PATH", ""):
-        os.environ["PATH"] = f"{node_dir}{os.pathsep}{os.environ.get('PATH', '')}"
-    ffmpeg_path = shutil.which("ffmpeg")
-    ffprobe_path = shutil.which("ffprobe")
-    if ffmpeg_path and ffprobe_path:
-        return ffmpeg_path, ffprobe_path
-
-    import static_ffmpeg
-
-    static_ffmpeg.add_paths()
-    ffmpeg_path = shutil.which("ffmpeg")
-    ffprobe_path = shutil.which("ffprobe")
-    if not ffmpeg_path or not ffprobe_path:
-        raise RuntimeError("Không thể khởi tạo ffmpeg / ffprobe.")
-    return ffmpeg_path, ffprobe_path
 
 
 NARRATION_VOICES = [

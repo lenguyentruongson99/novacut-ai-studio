@@ -1,0 +1,57 @@
+{
+  "ollama": {
+    "repo": "ollama/ollama",
+    "commit": "fc2281e105ac9bb0f130240329bf5640bc7f934e",
+    "snapshot_sha256": "eafa3d972611e6b73caa626be6a05da5abb251ffd1e68548891bd360adbad6ab"
+  },
+  "webui": {
+    "repo": "open-webui/open-webui",
+    "commit": "8f8ff29b4c6e869049ccc915b2d73ab5ff3f03d4",
+    "snapshot_sha256": "d034df54e30182c4fc2eb51a9c2f4f871724e61248734fbcd34f7b0ed21a472a"
+  },
+  "comfyui": {
+    "repo": "Comfy-Org/ComfyUI",
+    "commit": "798b234e81e0ef4de497c88937c9bacc536d6986",
+    "snapshot_sha256": "efce90f74fb70e83aa9c14cfc52912e672528fc362f70b76b9d952b98547bdde"
+  },
+  "upscayl": {
+    "repo": "upscayl/upscayl",
+    "commit": "a00d55fee90e0f9435d5eaa86e76700df8199af8",
+    "snapshot_sha256": "b33231e9bcfbcc9a30f10b6038a3e532aa99a8deaeeaabd45cb8520d17d67981"
+  },
+  "iopaint": {
+    "repo": "Sanster/IOPaint",
+    "commit": "61a759fb3f332bacdce8b2813f4837495c9b86e0",
+    "snapshot_sha256": "5d9c101bee46cc5031838d291319e155dac90ad8de02bfd3e9f59a2c72a9e275"
+  },
+  "whisper": {
+    "repo": "SYSTRAN/faster-whisper",
+    "commit": "619594221564e7928c830db85773aa407a047dcc",
+    "snapshot_sha256": "5faf3d1003e0e641141795119fb0a2d16330954cbe6b7d8edfb3eeee16174602"
+  },
+  "vieneu": {
+    "repo": "pnnbao97/VieNeu-TTS",
+    "commit": "63aead5deb7b21c1301c6e4dcd6be1edf19a1bbb",
+    "snapshot_sha256": "86fed567308514dfb45a2a6759acbe782b9d2f8a5bc471dd39d326cef01f09c4"
+  },
+  "piper": {
+    "repo": "rhasspy/piper",
+    "commit": "73c04d81d5590ecc46e522de3601ce7fb29fc2be",
+    "snapshot_sha256": "c145058d9519f5b0a7c63dc05faa9673e91e7a88192a6f348c1cd16c5f953161"
+  },
+  "moneyprinter": {
+    "repo": "harry0703/MoneyPrinterTurbo",
+    "commit": "98991622a1cc6d4d8c9edeeee20549311016386e",
+    "snapshot_sha256": "d75d9c139c8ade1b256d330f4c9e410865c7eb27bfdb3efc0e6a56f8875a476e"
+  },
+  "remotion": {
+    "repo": "remotion-dev/remotion",
+    "commit": "0af97f6829df0c7291a9381e55fc94fee4737ad1",
+    "snapshot_sha256": "ef4bb464d7327b15c779d66eb271ecc4eeda4389c889fe37592e927c1cbfc8c1"
+  },
+  "autoeditor": {
+    "repo": "WyattBlue/auto-editor",
+    "commit": "2366fe34bcae247f0893adc3080160c202a38726",
+    "snapshot_sha256": "f27544cd9957d77ebc3e6d4b34e1a15ead4fb89538a75bde88870d83327a4c18"
+  }
+}
