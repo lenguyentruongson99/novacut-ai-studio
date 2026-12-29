@@ -11,6 +11,7 @@
   <link rel="stylesheet" href="/web_film.css" />
   <link rel="stylesheet" href="/github.css" />
   <link rel="stylesheet" href="/compact.css" />
+  <link rel="stylesheet" href="/listening.css" />
 </head>
 <body>
   <div class="bg-glow bg-glow-pink"></div>
@@ -2249,6 +2250,7 @@
     <div id="ws-creator" class="ws-pane active" data-tab="c-plan">
       <nav class="creator-tabs" aria-label="Công cụ tạo phim">
         <button type="button" class="tab-btn active" data-ctab="c-plan" aria-controls="c-plan" aria-pressed="true">Từ ý tưởng</button>
+        <button type="button" class="tab-btn" data-ctab="c-listening" aria-controls="c-listening" aria-pressed="false">Podcast</button>
         <button type="button" class="tab-btn" data-ctab="c-muse" aria-controls="c-muse" aria-pressed="false">Muse &amp; Veo 3.1</button>
         <button type="button" class="tab-btn" data-ctab="c-story" aria-controls="c-story" aria-pressed="false">Kịch bản</button>
         <button type="button" class="tab-btn" data-ctab="c-stitch" aria-controls="c-stitch" aria-pressed="false">Nối clip</button>
@@ -2531,6 +2533,196 @@
             <button type="button" id="planDelete" class="fp-link">Xóa kịch bản</button>
           </div>
         </div>
+      </section>
+
+      <section class="ctab-pane card hidden" id="c-listening" aria-labelledby="listenHeading">
+        <header class="ls-row">
+          <div>
+            <h2 id="listenHeading">Podcast đa ngôn ngữ</h2>
+            <p>Viết hội thoại hai giọng, chỉnh từng câu rồi xuất ảnh bìa, video và phụ đề.</p>
+          </div>
+          <div class="ls-actions">
+            <button type="button" id="listenSample">Dùng lại mẫu</button>
+            <select id="listenHistory" aria-label="Mở lại công việc"><option value="">Lịch sử podcast</option></select>
+            <button type="button" id="listenRefresh">Cập nhật</button>
+          </div>
+        </header>
+
+        <form id="listenForm" autocomplete="off">
+          <fieldset id="listenSetup" class="ls-grid">
+            <div class="ls-column">
+              <div class="ls-row">
+                <h3><span class="ls-step">1</span>Nội dung tập</h3>
+                <span id="listenSummary"></span>
+              </div>
+              <details id="listenIdeas">
+                <summary>Gợi ý tập mới</summary>
+                <p id="listenIdeasStatus" role="status"></p>
+                <button type="button" id="listenIdeasRetry" hidden>Tải lại gợi ý</button>
+                <div id="listenIdeaPicker" hidden>
+                  <div class="ls-filters">
+                    <input type="search" id="listenIdeaSearch" aria-label="Tìm ý tưởng" placeholder="Tìm ý tưởng…" />
+                    <select id="listenIdeaLevel" aria-label="Lọc theo trình độ"></select>
+                    <select id="listenIdeaTopic" aria-label="Lọc theo chủ đề"></select>
+                  </div>
+                  <div id="listenIdeaPreview" aria-live="polite">
+                    <strong id="listenIdeaMeta"></strong>
+                    <p id="listenIdeaText"></p>
+                  </div>
+                  <div class="ls-row">
+                    <div class="ls-actions">
+                      <button type="button" id="listenIdeaPrev" aria-label="Gợi ý trước">←</button>
+                      <span id="listenIdeaIndex"></span>
+                      <button type="button" id="listenIdeaNext" aria-label="Gợi ý sau">→</button>
+                    </div>
+                    <button type="button" id="listenUseIdea">Dùng gợi ý</button>
+                  </div>
+                  <p>Để viết từ gợi ý, dùng Ollama hoặc AI đám mây. Bạn cũng có thể tự nhập kịch bản.</p>
+                </div>
+              </details>
+              <label>Chủ đề hoặc ý tưởng
+                <textarea id="listenIdea" rows="2" maxlength="20000" required placeholder="Ví dụ, hai hành khách lỡ chuyến tàu về nhà.">Chuyến tàu cuối</textarea>
+              </label>
+              <div class="ls-options">
+                <label>Cách viết
+                  <select id="listenProvider">
+                    <option value="local">Mẫu có sẵn</option>
+                    <option value="manual">Tự nhập kịch bản</option>
+                    <option value="ollama">Ollama · Trên máy</option>
+                    <option value="cloud">AI đám mây</option>
+                  </select>
+                </label>
+                <label>Trình độ
+                  <select id="listenLevel">
+                    <option>A1</option><option>A2</option><option selected>B1</option><option>B2</option><option>C1</option>
+                  </select>
+                </label>
+                <label>Thời lượng
+                  <select id="listenDuration">
+                    <option value="30">30 giây</option>
+                    <option value="60">1 phút</option>
+                    <option value="120">2 phút</option>
+                    <option value="180">3 phút</option>
+                    <option value="300">5 phút</option>
+                    <option value="600">10 phút</option>
+                    <option value="630" selected>10 phút 30 giây</option>
+                    <option value="900">15 phút</option>
+                    <option value="1200">20 phút</option>
+                    <option value="1800">30 phút</option>
+                    <option value="2700">45 phút</option>
+                    <option value="3600">60 phút</option>
+                    <option value="5400">90 phút</option>
+                    <option value="custom">Tự nhập số giây</option>
+                  </select>
+                </label>
+                <label id="listenSecondsField" hidden>Số giây (30–5.400)
+                  <input id="listenSeconds" type="number" min="30" max="5400" step="1" value="630" disabled required />
+                </label>
+              </div>
+              <div class="ls-pair">
+                <label>Ngôn ngữ giọng đọc<select id="listenLang" required></select></label>
+                <label>Phụ đề thứ hai<select id="listenSecond"></select></label>
+              </div>
+              <div class="ls-column" id="listenManual" hidden>
+                <label>Mỗi dòng một lượt thoại
+                  <textarea id="listenTranscript" rows="5" placeholder="Nữ: Guten Abend! | Chào buổi tối!&#10;Nam: Hallo! | Xin chào!"></textarea>
+                </label>
+                <div class="ls-actions">
+                  <input type="file" id="listenImportFile" accept=".json,application/json" hidden />
+                  <button type="button" id="listenImport">Nhập kịch bản .json</button>
+                  <p>Tối đa 1.500 lượt, mỗi câu tối đa 350 ký tự.</p>
+                </div>
+              </div>
+              <p id="listenHint"></p>
+              <div class="ls-actions">
+                <button type="submit" class="ls-primary" id="listenDraft">Viết kịch bản</button>
+                <button type="button" id="listenConnect" hidden>Kết nối AI</button>
+              </div>
+            </div>
+            <div class="ls-column">
+              <div class="ls-art">
+                <img id="listenArt" alt="Hình nền xem trước" loading="lazy" src="/api/listening/art/station" />
+                <div><span id="listenBadge">B1 · 10:30</span><strong id="listenArtTitle">Chuyến tàu cuối</strong>
+                  <span id="listenArtSubtitle">Mara và Jonas ở sân ga</span>
+                </div>
+              </div>
+              <div id="listenImages" class="ls-images" hidden></div>
+              <div class="ls-row">
+                <strong id="listenImageCount">Nền mặc định</strong>
+                <div class="ls-actions">
+                  <input type="file" id="listenFile" accept=".jpg,.jpeg,.png,.webp,image/jpeg,image/png,image/webp" multiple hidden />
+                  <button type="button" id="listenPick">Thêm ảnh nền</button>
+                  <button type="button" id="listenReset" hidden>Dùng nền mặc định</button>
+                </div>
+              </div>
+              <p>Tuỳ chọn tối đa 8 ảnh JPG, PNG hoặc WebP, mỗi ảnh tối đa 12 MB. Ảnh đầu tiên dùng làm bìa.</p>
+            </div>
+          </fieldset>
+        </form>
+        <div id="listenActivity" hidden>
+          <div class="ls-row">
+            <strong id="listenStage"></strong>
+            <button type="button" id="listenCancel">Dừng</button>
+          </div>
+          <progress id="listenProgress" value="0" max="100" aria-label="Tiến độ podcast"></progress>
+        </div>
+        <p id="listenStatus" role="status" aria-live="polite"></p>
+
+        <div id="listenWorkspace" class="ls-grid" hidden>
+          <section class="ls-column" aria-labelledby="listenEditHeading">
+            <div class="ls-row">
+              <h3 id="listenEditHeading"><span class="ls-step">2</span>Chỉnh kịch bản</h3>
+              <div class="ls-actions">
+                <button type="button" id="listenText">Tải .txt</button>
+                <button type="button" id="listenJson">Lưu kịch bản .json</button>
+              </div>
+            </div>
+            <label>Tiêu đề tập<input id="listenTitle" type="text" maxlength="120" required /></label>
+            <label>Tiêu đề dịch hoặc dòng giới thiệu<input id="listenSubtitle" type="text" maxlength="240" /></label>
+            <div class="ls-pages">
+              <button type="button" id="listenPrev" aria-label="Nhóm câu trước">←</button>
+              <select id="listenPage" aria-label="Chọn chương và nhóm câu"></select>
+              <button type="button" id="listenNext" aria-label="Nhóm câu sau">→</button>
+            </div>
+            <p id="listenEditInfo"></p>
+            <div id="listenRows"></div>
+          </section>
+          <section class="ls-column" aria-labelledby="listenOutputHeading">
+            <h3 id="listenOutputHeading"><span class="ls-step">3</span>Xuất theo ngôn ngữ</h3>
+            <p id="listenEdition"></p>
+            <button type="button" id="listenRestore" hidden>Khôi phục cài đặt của kịch bản</button>
+            <div class="ls-group">
+              <div class="ls-row"><h4>Ảnh bìa JPG</h4><button type="button" id="listenAllCovers">Chọn tất cả</button></div>
+              <div id="listenCoverLanguages" class="ls-checks" role="group" aria-label="Ngôn ngữ ảnh bìa"></div>
+              <button type="button" id="listenCovers">Tạo ảnh bìa</button>
+            </div>
+            <div class="ls-group">
+              <div class="ls-row"><h4>Video MP4 và phụ đề SRT</h4><button type="button" id="listenAllVideos">Chọn tất cả</button></div>
+              <div id="listenVideoLanguages" class="ls-checks" role="group" aria-label="Ngôn ngữ video"></div>
+              <div id="listenOffline" class="ls-checks" hidden>
+                <label><input type="checkbox" id="listenLocalVi" />Đọc tiếng Việt trên máy bằng Piper và VieNeu Turbo</label>
+              </div>
+              <p id="listenRenderInfo"></p>
+              <button type="button" class="ls-primary" id="listenRender">Dựng podcast</button>
+            </div>
+            <details>
+              <summary>Tự đặt tiêu đề cho từng ngôn ngữ</summary>
+              <p>Bỏ trống để NovaCut dịch từ tiêu đề tập.</p>
+              <div id="listenTitles" class="ls-column"></div>
+            </details>
+            <p id="listenOutputStatus" role="status" aria-live="polite"></p>
+          </section>
+        </div>
+        <section id="listenResults" hidden aria-labelledby="listenResultsHeading">
+          <div class="ls-row"><h3 id="listenResultsHeading">Tệp đã xuất</h3><span id="listenResultInfo"></span></div>
+          <div class="ls-grid">
+            <div>
+              <img id="listenImage" alt="Ảnh bìa podcast đã tạo" hidden />
+              <video id="listenVideo" controls playsinline preload="metadata" hidden></video>
+            </div>
+            <div id="listenFiles"></div>
+          </div>
+        </section>
       </section>
 
       <dialog id="museVeoDialog" aria-labelledby="museVeoTitle">
@@ -4551,6 +4743,7 @@
   <script src="/muse.js"></script>
   <script src="/web_film.js"></script>
   <script src="/plan.js"></script>
+  <script src="/listening.js"></script>
   <script src="/github.js"></script>
 </body>
 </html>
