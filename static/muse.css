@@ -1,4 +1,4 @@
-/* Muse uses its own queue and Gateway connection. */
+/* Shared batch queue. Only Muse uses the Gateway connection. */
 #ws-creator:has(#c-muse:not(.hidden)) :is(#topGpuQuickBar, #aiCreatorHistoryCard, #aiCreatorResultCard) {
   display: none !important;
 }
@@ -69,13 +69,13 @@
   grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr) auto;
   align-items: end;
 }
-#c-muse label {
+#c-muse label, #museVeoDialog label {
   display: block;
   min-width: 0;
   font-weight: 600;
   color: #e2e8f0;
 }
-#c-muse :is(input, select, textarea) {
+#c-muse :is(input, select, textarea), #museVeoDialog :is(input, select) {
   width: 100%;
   display: block;
   margin-top: 5px;
@@ -153,6 +153,65 @@
 #museItems .running {
   color: #7dd3fc;
 }
+#c-muse .muse-service {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+}
+#c-muse #museRenderer {
+  margin: 0;
+  width: auto;
+}
+#museVeoPanel {
+  margin-top: 14px;
+  padding: 12px;
+  background: #14243a;
+  border: 1px solid #304461;
+  border-radius: 10px;
+}
+#museVeoPanel .field-hint, .veo-setup {
+  color: #b3c4da;
+  font-size: 13px;
+  line-height: 1.5;
+  margin-top: 6px;
+}
+#museVeoDialog {
+  width: min(540px, 94vw);
+  max-height: 90vh;
+  overflow: auto;
+  margin: auto;
+  padding: clamp(16px, 4vw, 24px);
+  border: 1px solid #435b7b;
+  border-radius: 15px;
+  background: #111d30;
+  color: #edf5ff;
+  color-scheme: dark;
+  box-shadow: 0 12px 60px #0007;
+  font-size: 14px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+#museVeoDialog::backdrop { background: rgb(4 10 20 / 74%); }
+#museVeoDialog > * + * { margin-top: 12px; }
+#museVeoDialog h3 { font-size: 19px; }
+#museVeoDialog p { font-size: 13px; color: #bdcfe6; }
+#museVeoDialog :is(input,select,button):focus-visible { outline: 2px solid #7dd3fc; outline-offset: 2px; }
+#museVeoDialog .muse-veo-options {
+  display: grid;
+  gap: 12px;
+  grid-template-columns: repeat(auto-fit, minmax(min(175px, 100%), 1fr));
+  align-items: end;
+}
+#museVeoDialog .muse-veo-buttons {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 10px;
+}
+#museVeoClear { margin-right: auto; }
+#museVeoDialog #museVeoStatus { color: #6ee7b7; }
+#museVeoDialog #museVeoStatus.muse-error { color: #fda4af; }
 @media (max-width: 950px) {
   #c-muse .muse-columns {
     grid-template-columns: minmax(0, 1fr);

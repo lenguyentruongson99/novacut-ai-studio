@@ -25,6 +25,111 @@
     return data;
   }
 
+  // One in-memory set of Google settings for the planner, batch queue and
+  // creator tools. Never mix this token with credentials for a Muse Gateway.
+  const veoModels = new Map([
+    ["veo-3.1-fast-generate-001", "Veo 3.1 Fast"],
+    ["veo-3.1-generate-001", "Veo 3.1 Standard"],
+  ]);
+  const veoBatch = () => $("Renderer").value === "veo3";
+  const project = () => $("VeoProject").value.trim();
+  const validProject = value => /^[a-z][a-z0-9-]{4,28}[a-z0-9]$/.test(value);
+  const projectOf = job => job?.base_url?.startsWith("veo:") ? job.base_url.slice(4) : "";
+  let veoConfigured = false, veoLoading = false, projectEdited = false;
+  function veoStatus(text = "", error = false) {
+    $("VeoStatus").textContent = text;
+    $("VeoStatus").classList.toggle("muse-error", error);
+  }
+  panel.veoSummary = () => [validProject(project()) ? project() : "Chưa chọn dự án", veoModels.get($("VeoModel").value),
+    `${$("VeoConcurrency").value || "?"} video cùng lúc`].join(" · ");
+  function refreshVeo() {
+    $("VeoSummary").textContent = panel.veoSummary();
+    if (veoBatch()) updateCount();
+    document.dispatchEvent(new Event("novacut:veo"));
+  }
+  function loadVeoDefaults(data) {
+    if (veoConfigured) return;
+    veoConfigured = true;
+    if (!projectEdited && !project() && !$("VeoToken").value) $("VeoProject").value = data.veo_project || "";
+    if (Array.isArray(data.veo_models)) {
+      for (const opt of $("VeoModel").options) opt.disabled = !data.veo_models.includes(opt.value);
+    }
+    refreshVeo();
+  }
+  panel.prepareVeo = async () => {
+    if (veoConfigured || veoLoading) return;
+    veoLoading = true;
+    try { loadVeoDefaults(await api("/config")); }
+    catch { veoStatus("Chưa nạp được cài đặt. Kiểm tra kết nối NovaCut.", true); }
+    finally { veoLoading = false; }
+  };
+  panel.configureVeo = () => {
+    panel.prepareVeo();
+    if (!$("VeoDialog").open) $("VeoDialog").showModal();
+  };
+  for (const button of document.querySelectorAll?.("[data-veo-setup]") || []) button.onclick = panel.configureVeo;
+  $("VeoReview").onclick = $("VeoSetup").onclick = panel.configureVeo;
+  $("VeoClose").onclick = () => $("VeoDialog").close();
+  $("VeoProject").oninput = () => {
+    projectEdited = true;
+    $("VeoToken").value = "";
+    veoStatus();
+    refreshVeo();
+  };
+  $("VeoToken").oninput = () => veoStatus();
+  $("VeoClear").onclick = () => { $("VeoToken").value = ""; veoStatus("Đã xóa token khỏi phiên này."); };
+  globalThis.addEventListener?.("pagehide", () => { $("VeoToken").value = ""; });
+  $("VeoModel").onchange = $("VeoConcurrency").oninput = () => { veoStatus(); refreshVeo(); };
+  function veoCredentials(job) {
+    const veo_project = project();
+    if (!validProject(veo_project) || (job && projectOf(job) !== veo_project)) {
+      panel.configureVeo();
+      const message = job ? `Chọn đúng Project ID của lô cũ (${projectOf(job)}) rồi nhập lại token nếu cần.` :
+        "Nhập Project ID dài 6–30 ký tự, bắt đầu bằng chữ thường và chỉ dùng chữ thường, số, dấu gạch ngang ở giữa.";
+      veoStatus(message, true);
+      throw new Error(message);
+    }
+    return {veo_project, veo_token: $("VeoToken").value.trim()};
+  }
+  $("VeoCheck").onclick = async () => {
+    const fields = ["VeoCheck", "VeoProject", "VeoToken", "VeoClear", "VeoModel", "VeoConcurrency"];
+    fields.forEach(id => { $(id).disabled = true; });
+    veoStatus("Đang kiểm tra cấu hình…");
+    try {
+      const data = await api("/check", {renderer: "veo3", ...veoCredentials()});
+      if (!data.models?.includes($("VeoModel").value)) throw new Error("Mô hình đã chọn không có trong cấu hình Veo.");
+      veoStatus("Cấu hình hợp lệ. Chưa kiểm tra quyền truy cập hoặc thanh toán.");
+    } catch (err) { veoStatus(err.message, true); }
+    finally { fields.forEach(id => { $(id).disabled = false; }); }
+  };
+  panel.veoFormatError = (duration, ratio) => ![4, 6, 8].includes(duration) || !["9:16", "16:9"].includes(ratio)
+    ? "Veo 3.1 chỉ hỗ trợ 4, 6 hoặc 8 giây mỗi video, khung 9:16 hoặc 16:9." : "";
+  panel.veoOptions = ({count, duration, ratio, sendsImage = false}, job = null, action = "create") => {
+    const error = panel.veoFormatError(duration, ratio);
+    if (error) throw new Error(error);
+    if (!Number.isInteger(count) || count < 1) throw new Error("Kiểm tra lại số video Veo cần tạo.");
+    const auth = veoCredentials(job);
+    const model = job ? job.model : $("VeoModel").value;
+    const concurrency = Number($("VeoConcurrency").value);
+    if (!veoModels.has(model) || (!job && $("VeoModel").selectedOptions?.[0]?.disabled)) {
+      throw new Error("Chọn mô hình Fast hoặc Standard trong Cài đặt Veo 3.1.");
+    }
+    if (!job && (!Number.isInteger(concurrency) || concurrency < 1 || concurrency > 4)) {
+      throw new Error("Trong Cài đặt Veo 3.1, chọn từ 1 đến 4 video chạy cùng lúc.");
+    }
+    const verb = action === "retry" ? "Thử lại" : action === "resume" ? "Tiếp tục tạo" : "Tạo";
+    if (!confirm(`${verb} tối đa ${fmt(count)} video × ${duration} giây (${fmt(count * duration)} giây), ${ratio} · 720p?\n` +
+      `${veoModels.get(model)} · Dự án ${auth.veo_project}\n` +
+      "NovaCut dịch prompt tiếng Việt bằng Google Translate rồi gửi prompt" + (sendsImage ? " và hình ảnh" : "") +
+      " đến Google Cloud. Google Cloud tính phí tạo video. Video Veo không có âm thanh gốc." +
+      (action === "retry" ? "\nNếu chưa rõ cảnh nào đã được Google nhận, hãy kiểm tra dự án trước khi thử lại để tránh tính phí hai lần." : ""))) return null;
+    return job ? auth : {renderer: "veo3", ...auth, model, concurrency};
+  };
+  panel.resumeVeo = (job, action) => {
+    const count = action === "retry" ? job.failed : job.queued ?? job.total - job.succeeded;
+    return panel.veoOptions({count, duration: job.duration, ratio: job.ratio}, job, action);
+  };
+
   // A key entered for one server must never follow a URL edit or another batch.
   function endpoint(value) {
     try {
@@ -65,7 +170,7 @@
   }
   function resetConnection() {
     const base = endpoint($("Base").value);
-    $("Dashboard").hidden = !base;
+    $("Dashboard").hidden = veoBatch() || !base;
     if (base) $("Dashboard").href = new URL(base).origin;
     $("Key").placeholder = config?.has_key && base === endpoint(config.base_url)
       ? "Để trống để dùng khóa đã cấu hình"
@@ -107,19 +212,41 @@
   }
   function updateCount() {
     const lines = prompts(), copies = Number($("Copies").value), total = lines.length * copies;
+    const veo = veoBatch(), duration = Number($("Duration").value);
     const long = lines.findIndex(s => s.length > 40000 || (s.length > 20000 && Array.from(s).length > 20000));
     const error = long >= 0 ? `Prompt ${long + 1} vượt quá 20.000 ký tự.`
-      : total > 1000 ? `Đã chọn ${fmt(total)} video. Mỗi lô tối đa 1.000 video.` : "";
+      : total > 1000 ? `Đã chọn ${fmt(total)} video. Mỗi lô tối đa 1.000 video.`
+      : veo ? panel.veoFormatError(duration, $("Ratio").value) : "";
     const space = Number.isFinite(config?.free_bytes)
       ? ` · Còn ${fmt(Math.floor(config.free_bytes / 2 ** 30))} GiB trên ổ lưu video` : "";
     $("Count").classList.toggle("muse-error", !!error);
-    $("Count").textContent = error || `${fmt(lines.length)} prompt × ${fmt(copies)} = ${fmt(total)} video${space}`;
+    const billable = veo && total > 0 ? ` · ${fmt(total * duration)} giây có phí` : "";
+    $("Count").textContent = error || `${fmt(lines.length)} prompt × ${fmt(copies)} = ${fmt(total)} video${billable}${space}`;
     const active = current?.status === "running" || !!current?.running;
     $("Start").textContent = busy ? "Đang gửi yêu cầu…" : active ? "Đang xử lý lô hiện tại"
       : total > 0 && !error ? `Tạo ${fmt(total)} video` : "Tạo lô video";
-    $("Start").disabled = busy || active || $("Check").disabled || !endpoint($("Base").value)
-      || !total || !!error || !$("Model").value || !$("Form").checkValidity();
+    $("Start").disabled = busy || active || !total || !!error || !$("Form").checkValidity()
+      || (!veo && ($("Check").disabled || !endpoint($("Base").value) || !$("Model").value));
   }
+  panel.selectRenderer = renderer => {
+    $("Renderer").value = renderer;
+    const veo = veoBatch();
+    $("Gateway").hidden = $("ModelField").hidden = $("ConcurrencyField").hidden = $("ConcurrencyHint").hidden = veo;
+    $("Model").disabled = $("Concurrency").disabled = veo;
+    $("Dashboard").hidden = veo || !endpoint($("Base").value);
+    $("VeoPanel").hidden = !veo;
+    $("Duration").min = veo ? 4 : 1;
+    $("Duration").max = veo ? 8 : 60;
+    $("Duration").step = veo ? 2 : 1;
+    for (const opt of $("Ratio").options) opt.disabled = veo && !["9:16", "16:9"].includes(opt.value);
+    $("FormError").textContent = "";
+    if (veo) {
+      $("VeoSummary").textContent = panel.veoSummary();
+      panel.prepareVeo();
+    }
+    updateCount();
+  };
+  $("Renderer").onchange = () => panel.selectRenderer($("Renderer").value);
   $("Form").oninput = () => {
     $("PlanInfo").hidden = true;
     $("FormError").textContent = "";
@@ -159,7 +286,7 @@
 
   function label(batch) {
     const state = { running: "Đang chạy", paused: "Tạm dừng", completed: "Kết thúc" };
-    return `${new Date(batch.created_at * 1000).toLocaleString("vi-VN")} · ${fmt(batch.total)} video · ${state[batch.status]}`;
+    return `${batch.renderer === "veo3" ? "Veo 3.1" : "Muse"} · ${new Date(batch.created_at * 1000).toLocaleString("vi-VN")} · ${fmt(batch.total)} video · ${state[batch.status]}`;
   }
   function show(batch) {
     const refreshForm = current?.status !== batch.status || !!current?.running !== !!batch.running;
@@ -181,7 +308,11 @@
     history.hidden = $("Detail").hidden = false;
     $("Empty").hidden = true;
     const done = batch.succeeded + batch.partial + batch.failed;
-    $("Meta").textContent = `${batch.base_url} · ${batch.model} · ${batch.duration} giây · ${batch.ratio} · Tối đa ${batch.concurrency} cùng lúc`;
+    const veo = batch.renderer === "veo3";
+    const provider = veo ? `${veoModels.get(batch.model)} · ${projectOf(batch)}` : `${batch.base_url} · ${batch.model}`;
+    $("Meta").textContent = `${provider} · ${batch.duration} giây · ${batch.ratio} · Tối đa ${batch.concurrency} cùng lúc`;
+    $("Accounts").hidden = veo;
+    $("VeoReview").hidden = !veo;
     $("Accounts").textContent = `Đã ghi nhận ${batch.accounts_used} tài khoản`;
     $("Progress").textContent = `Đã xử lý ${fmt(done)}/${fmt(batch.total)}`;
     $("Bar").max = batch.total;
@@ -191,7 +322,7 @@
     $("Retry").hidden = batch.status !== "completed" || !batch.failed;
     $("Retry").textContent = `Thử lại ${batch.failed} video lỗi`;
     const wait = batch.retry_at > Date.now() / 1000 && batch.retry_at < 8.64e12
-      ? ` Gateway giới hạn yêu cầu đến ${new Date(batch.retry_at * 1000).toLocaleString("vi-VN")}.` : "";
+      ? ` ${veo ? "Google Cloud" : "Gateway"} giới hạn yêu cầu đến ${new Date(batch.retry_at * 1000).toLocaleString("vi-VN")}.` : "";
     const drain = batch.status === "paused" && batch.running
       ? ` Chờ ${batch.running} video đang chạy kết thúc trước khi tiếp tục.` : "";
     $("Message").textContent = batch.message + wait + drain;
@@ -211,8 +342,11 @@
     $("Join").disabled = joining;
     $("Join").textContent = state.status === "failed" ? "Ghép lại" : `Ghép ${fmt(batch.total)} cảnh thành phim`;
     $("JoinMessage").textContent = active ? `${state.message} · ${state.progress}%` : state.message ||
-      "Ghép theo thứ tự prompt, giữ âm thanh gốc và lưu MP4 vào Kho tệp.";
+      (batch.renderer === "veo3" ? "Ghép theo thứ tự prompt. Cảnh Veo không có âm thanh gốc." :
+        "Ghép theo thứ tự prompt, giữ âm thanh gốc và lưu MP4 vào Kho tệp.");
     $("Joined").hidden = !finished;
+    $("SaveSrt").hidden = !finished || !state.srt_url?.startsWith(prefix + "/batches/");
+    if (!$("SaveSrt").hidden) $("SaveSrt").href = state.srt_url + "?download=true";
     if (finished) {
       $("WatchFilm").href = state.url;
       $("SaveFilm").href = state.url + "?download=true";
@@ -370,13 +504,23 @@
     generation++;
     clearTimeout(timer);
     busy = true;
-    const controls = ["History", "Refresh", "Pause", "Resume", "Retry", "Check"];
+    const controls = ["History", "Refresh", "Pause", "Resume", "Retry", "Check", "Renderer"];
     controls.forEach(name => { $(name).disabled = true; });
     updateCount();
     $("FormError").textContent = $("QueueError").textContent = "";
     try {
       show(await api("/batches" + path, body));
     } catch (err) {
+      if (!path && body.renderer === "veo3" && body.request_id) {
+        // Recover a lost acknowledgement with a read, never a second creation.
+        try {
+          show(await api("/batches/" + body.request_id));
+          return;
+        } catch {
+          error.textContent = err.message + " Hãy kiểm tra lịch sử lô trước khi tạo lại để tránh tính phí hai lần.";
+          return;
+        }
+      }
       error.textContent = err.message;
     } finally {
       busy = false;
@@ -389,16 +533,35 @@
     event.preventDefault();
     updateCount();
     if ($("Start").disabled) return;
-    const body = {
-      ...credentials(), prompts: prompts(), model: $("Model").value, copies: Number($("Copies").value),
-      duration: Number($("Duration").value), ratio: $("Ratio").value, concurrency: Number($("Concurrency").value),
+    const values = {
+      prompts: prompts(), copies: Number($("Copies").value),
+      duration: Number($("Duration").value), ratio: $("Ratio").value,
     };
-    const total = fmt(body.prompts.length * body.copies);
+    const count = values.prompts.length * values.copies;
+    if (veoBatch()) {
+      try {
+        const options = panel.veoOptions({...values, count});
+        if (options) {
+          const request_id = Array.from(crypto.getRandomValues(new Uint8Array(16)), b => b.toString(16).padStart(2, "0")).join("");
+          return submit("", {...values, ...options, request_id}, $("FormError"));
+        }
+      } catch (err) { $("FormError").textContent = err.message; }
+      return;
+    }
+    const body = {...values, ...credentials(), model: $("Model").value, concurrency: Number($("Concurrency").value)};
+    const total = fmt(count);
     if (confirm(`Tạo ${total} video × ${body.duration} giây, ${body.ratio} với ${body.model} tại ${body.base_url}?\nLô này sẽ dùng hạn mức của nhóm tài khoản Muse.`)) {
-      submit("", body, $("FormError"));
+      return submit("", body, $("FormError"));
     }
   };
   function action(name) {
+    if (current.renderer === "veo3") {
+      try {
+        const body = name === "pause" ? {} : panel.resumeVeo(current, name);
+        if (body) return submit(`/${encodeURIComponent(current.id)}/${name}`, body, $("QueueError"));
+      } catch (err) { $("QueueError").textContent = err.message; }
+      return;
+    }
     const { base_url, api_key } = credentials();
     if (name !== "pause" && api_key && (!base_url || base_url !== endpoint(current.base_url))) {
       $("QueueError").textContent = `Đặt địa chỉ Gateway về ${current.base_url} rồi nhập lại khóa của lô này.`;
@@ -418,6 +581,7 @@
     try {
       const initial = !config;
       config = await api("/config");
+      loadVeoDefaults(config);
       if (initial && !edited && !$("Key").value) {
         $("Base").value = config.base_url;
         resetConnection();

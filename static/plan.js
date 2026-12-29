@@ -5,7 +5,7 @@
   const movieAPI = "/api/creator/muse/auto";
   const pool = document.getElementById("c-muse");
   const movieLabels = {
-    checking: "Kiểm tra Muse", planning: "Viết prompt", rendering: "Tạo video",
+    checking: "Đang kiểm tra", planning: "Viết prompt", rendering: "Tạo video",
     assembling: "Ghép phim", pausing: "Đang dừng", paused: "Đã tạm dừng",
     failed: "Cần kiểm tra", completed: "Hoàn tất",
   };
@@ -18,7 +18,10 @@
   const germanVoice = "de-dialogue";
   const germanSpeech = "Cần Internet. NovaCut gửi lời thoại tiếng Đức đến Microsoft Edge để tạo giọng Katja và Conrad.";
   const speakerName = shot => shot.speaker === "male" ? "Conrad · Nam" : "Katja · Nữ";
-  const filmLabel = data => data.status === "checking" && data.renderer === "local" ? "Kiểm tra công cụ" : movieLabels[data.status];
+  const filmLabel = data => data.status !== "checking" ? movieLabels[data.status] :
+    data.renderer === "local" ? "Kiểm tra công cụ" : data.renderer === "veo3" ? "Kiểm tra Veo 3.1" : movieLabels.checking;
+  const chosenRenderer = () => $("GermanLevel").value ? $("Renderer").value : $("VideoRenderer").value;
+  let transferEngine = "muse";
   const voices = {
     [defaultVoice]: "Hoài My · Nữ",
     "vi-VN-NamMinhNeural": "Nam Minh · Nam",
@@ -37,7 +40,11 @@
     control.replaceChildren(...options);
     control.value = selected;
   }
-  function voiceInfo(voice) {
+  function voiceInfo(control, veo) {
+    const voice = control.value;
+    const none = Array.from(control.options).find(option => option.value === "none");
+    if (none) none.textContent = veo ? "Không âm thanh" : voices.none;
+    if (voice === "none" && veo) return "Phim Veo sẽ không có âm thanh. Chọn giọng đọc để lồng tiếng.";
     if (voice === "none") return "Phim giữ âm thanh gốc của các cảnh Muse.";
     if (voice.startsWith("vi-VN-")) return "Khi tạo phim, NovaCut gửi lời dẫn đến Microsoft Edge để đọc bằng tiếng Việt.";
     if (!localVoices.includes(voice)) return "Giọng này chưa sẵn sàng. Hãy kiểm tra cài đặt hoặc chọn giọng khác.";
@@ -130,15 +137,28 @@
   }
 
   function renderCost(renderer, count, duration) {
+    if (renderer === "veo3") {
+      pool.prepareVeo();
+      return `${pool.veoSummary()}. Google Cloud tính phí cho ${fmt(count)} video × ${duration} giây. ` +
+        "Veo tạo cảnh 720p, dài 4, 6 hoặc 8 giây, không có âm thanh gốc. NovaCut dịch prompt tiếng Việt bằng Google Translate trước khi gửi đến Google Cloud.";
+    }
     return renderer === "local" ? "Dựng 2D trên máy với hai nhân vật cố định và bối cảnh vẽ sẵn. Không cần tài khoản Muse." :
       `Tạo phim sẽ dùng hạn mức Muse cho ${fmt(count)} video × ${duration} giây.`;
   }
 
   function describeDraftFilm() {
-    const {count, duration} = draft.brief;
-    $("DraftCost").textContent = renderCost($("DraftRenderer").value, count, duration) + " " + germanSpeech;
+    const {count, duration, ratio} = draft.brief;
+    const renderer = $("DraftRenderer").value;
+    const error = renderer === "veo3" && pool.veoFormatError(duration, ratio);
+    $("DraftVeo").hidden = renderer !== "veo3";
+    $("DraftCost").textContent = error ? error + " Chọn Sửa ý tưởng để điều chỉnh." :
+      renderCost(renderer, count, duration) + " " + germanSpeech;
   }
   $("DraftRenderer").onchange = describeDraftFilm;
+  document.addEventListener("novacut:veo", () => {
+    describe();
+    if (germanDraft()) describeDraftFilm();
+  });
 
   function labelAuto() {
     const level = $("GermanLevel").value;
@@ -161,32 +181,39 @@
     const count = Number($("Count").value), duration = Number($("Duration").value);
     const provider = $("Provider").value;
     const level = $("GermanLevel").value;
-    const renderer = level ? $("Renderer").value : "muse";
+    const renderer = chosenRenderer(), veo = renderer === "veo3";
     const minCount = level ? 2 : 1, maxCount = level && provider === "local" ? 6 : 1000;
-    const minDuration = level ? 4 : 1;
+    const minDuration = level || veo ? 4 : 1;
     $("Count").min = minCount;
     $("Count").max = maxCount;
     $("Duration").min = minDuration;
+    $("Duration").max = veo ? 8 : 60;
+    $("Duration").step = veo ? 2 : 1;
+    for (const opt of $("Ratio").options) opt.disabled = veo && !["9:16", "16:9"].includes(opt.value);
+    const formatError = veo && pool.veoFormatError(duration, $("Ratio").value);
     const valid = count >= minCount && count <= maxCount && duration >= minDuration && duration <= 60
       && Number.isInteger(count) && Number.isInteger(duration);
     const voice = $("Voice").value;
     $("RendererField").hidden = $("Topic").hidden = !level;
-    $("VoiceFields").hidden = !!level;
+    $("VideoField").hidden = $("VoiceFields").hidden = !!level;
     $("Example").hidden = !!level || !!parent;
     $("Setup").hidden = renderer === "local";
+    $("Setup").textContent = veo ? "Cài đặt Veo 3.1" : "Cài đặt Muse";
     $("Idea").placeholder = level ? "Ví dụ, hai người bạn mua vé tàu đi Berlin." : ideaHint;
     $("GermanTip").textContent = level ? `Hội thoại ${level}, mỗi cảnh một lượt thoại. ` +
-      (renderer === "local" ? "Thời lượng mỗi cảnh tự rút ngắn theo câu thoại." : "Muse tạo hình ảnh riêng theo kịch bản.") :
+      (renderer === "local" ? "Thời lượng mỗi cảnh tự rút ngắn theo câu thoại." :
+        `${veo ? "Veo 3.1" : "Muse"} tạo hình ảnh riêng theo kịch bản.`) :
       "Chọn trình độ A1 đến C1 để tạo hoạt hình có hội thoại nam nữ và phụ đề Đức – Việt.";
     $("SettingsTitle").textContent = level ? "Tuỳ chỉnh nội dung và hình ảnh" : "Tuỳ chỉnh nội dung, hình ảnh và giọng đọc";
+    const voiceLabel = veo && voice === "none" ? "Không âm thanh" : voices[voice];
     $("Format").textContent = level ? "Katja và Conrad · Phụ đề Đức – Việt" :
-      `${voices[voice]} · ${$("Subtitles").checked ? "Có phụ đề" : "Không phụ đề"}`;
-    $("VoiceInfo").textContent = level ? germanSpeech : voiceInfo(voice);
-    $("Length").textContent = valid ? `${fmt(count)} cảnh · ${renderer === "local" ? "tối đa" : "khoảng"} ${timeLabel(count * duration)}` :
-      `${minCount}–${fmt(maxCount)} cảnh, ${minDuration}–60 giây mỗi cảnh`;
+      `${voiceLabel} · ${$("Subtitles").checked ? "Có phụ đề" : "Không phụ đề"}`;
+    $("VoiceInfo").textContent = level ? germanSpeech : voiceInfo($("Voice"), veo);
+    $("Length").textContent = formatError || (valid ? `${fmt(count)} cảnh · ${renderer === "local" ? "tối đa" : "khoảng"} ${timeLabel(count * duration)}` :
+      `${minCount}–${fmt(maxCount)} cảnh, ${veo ? "4, 6 hoặc 8" : minDuration + "–60"} giây mỗi cảnh`);
     $("Generate").textContent = level ? "Viết kịch bản trước" : valid ? `Chỉ tạo ${fmt(count)} prompt` : "Chỉ tạo prompt";
     labelAuto();
-    $("Cost").textContent = valid ? renderCost(renderer, count, duration) : "";
+    $("Cost").textContent = valid && !formatError ? renderCost(renderer, count, duration) : "";
     $("Mode").textContent = writingInfo(provider, level, valid, count);
     $("Connect").hidden = provider !== "local" || $("Provider").options.length > 1;
     if (!draft && !parent) $("Intro").textContent = level ?
@@ -264,7 +291,7 @@
     for (const name of ["Copy", "CopyAll", "Txt", "Dialogue", "Srt", "Continue", "Revise", "Story", "Delete", "Muse"]) {
       $(name).disabled = locked || dirty || (incomplete && ["Continue", "Story", "Muse"].includes(name));
     }
-    $("Muse").textContent = draft ? `Chuyển ${fmt(draft.shots.length)} cảnh sang Muse →` : "Chuyển sang Muse →";
+    $("Muse").textContent = draft ? `Chuyển ${fmt(draft.shots.length)} cảnh sang ${transferEngine === "veo3" ? "Veo 3.1" : "Muse"} →` : "Chuyển sang Muse →";
   }
 
   async function run(fn) {
@@ -298,6 +325,7 @@
     $("GermanLevel").value = mode === "new" ? "" : source.brief.german_level || "";
     inGerman = !!$("GermanLevel").value;
     $("Renderer").value = inGerman ? $("DraftRenderer").value : "local";
+    $("VideoRenderer").value = mode === "new" || inGerman ? "muse" : transferEngine;
     $("Locks").open = mode === "revise";
     $("Idea").value = mode === "revise" ? source.brief.idea : "";
     for (const name of ["Audience", "Purpose", "Character", "Style", "Setting", "Count", "Duration", "Ratio"]) {
@@ -366,6 +394,7 @@
 
   function show(plan, renderer = "local") {
     draft = plan;
+    transferEngine = renderer === "veo3" ? "veo3" : "muse";
     parent = null;
     $("Form").hidden = true;
     $("Result").hidden = $("New").hidden = false;
@@ -478,17 +507,17 @@
     run(async () => {
       tell(provider === "local" ? "Đang chia cảnh trên máy…" : "Đang viết nhóm cảnh đầu tiên…");
       const plan = await request("", "POST", body);
-      show(plan, $("Renderer").value);
+      show(plan, chosenRenderer());
       await generateRest();
     });
   };
   $("Pause").onclick = () => { pause = true; $("Pause").disabled = true; tell("Đang hoàn tất nhóm hiện tại…"); };
   $("Resume").onclick = () => run(generateRest);
-  function openPlan(id) {
+  function openPlan(id, renderer) {
     $("History").value = "";
     if (!id || !canLeave()) return;
     if (!draft && $("Idea").value.trim() && !confirm("Mở kịch bản đã lưu và bỏ nội dung đang nhập?")) return;
-    run(async () => show(await request("/" + encodeURIComponent(id))));
+    run(async () => show(await request("/" + encodeURIComponent(id)), renderer));
   }
   $("History").onchange = () => openPlan($("History").value);
   $("Prev").onclick = () => choose((Math.floor(selected / pageSize) - 1) * pageSize);
@@ -515,7 +544,7 @@
     });
   };
   $("Delete").onclick = () => {
-    if (!confirm(`Xóa kịch bản “${draft.title}” đã lưu trên máy? Các video và lô Muse vẫn được giữ.`)) return;
+    if (!confirm(`Xóa kịch bản “${draft.title}” đã lưu trên máy? Các video và lô đã tạo vẫn được giữ.`)) return;
     run(async () => {
       await request(`/${draft.id}?revision=${draft.revision}`, "DELETE");
       await history();
@@ -543,7 +572,8 @@
   $("Muse").onclick = () => {
     const target = document.getElementById("musePrompts");
     const prompts = promptText(draft);
-    if (target.value.trim() && target.value.trim() !== prompts && !confirm("Thay danh sách prompt đang nhập ở Muse Pool? Các lô đã tạo vẫn được giữ.")) return;
+    if (target.value.trim() && target.value.trim() !== prompts && !confirm("Thay danh sách prompt đang nhập ở Muse & Veo 3.1? Các lô đã tạo vẫn được giữ.")) return;
+    pool.selectRenderer(transferEngine);
     target.value = prompts;
     document.getElementById("museRatio").value = draft.brief.ratio;
     document.getElementById("museCopies").value = "1";
@@ -561,7 +591,7 @@
   };
 
   function describeRejoin() {
-    $("RejoinInfo").textContent = voiceInfo($("RejoinVoice").value);
+    $("RejoinInfo").textContent = voiceInfo($("RejoinVoice"), film?.renderer === "veo3");
   }
   $("RejoinVoice").onchange = describeRejoin;
 
@@ -574,8 +604,10 @@
     }
     const german = data.voice === germanVoice;
     const local = data.renderer === "local";
+    const veo = data.renderer === "veo3";
     const rejoin = !german && data.can_resume && data.total && data.succeeded === data.total && data.can_change_tracks !== false;
     const reset = $("Rejoin").hidden || film?.id !== data.id;
+    film = data;
     $("Rejoin").hidden = !rejoin;
     if (rejoin) {
       // A previous export may have used a voice that is no longer installed.
@@ -584,7 +616,6 @@
       if (reset) $("RejoinSubtitles").checked = !!data.subtitles;
       describeRejoin();
     }
-    film = data;
     $("Film").hidden = data.status === "idle";
     $("FilmError").textContent = "";
     if ($("Film").hidden) return;
@@ -592,11 +623,14 @@
     // A paused storyboard may be open when its remaining prompts are
     // generated on the server. Do not leave a stale "Viết tiếp" action.
     if (!working() && !dirty && draft && draft.id === data.plan_id && draft.shots.length < data.planned) {
-      run(async () => show(await request("/" + encodeURIComponent(data.plan_id))));
+      run(async () => show(await request("/" + encodeURIComponent(data.plan_id)), data.renderer));
     }
     $("Film").dataset.status = data.status;
-    $("FilmTitle").textContent = [filmLabel(data), german && "Đức – Việt", data.title].filter(Boolean).join(" · ");
+    $("FilmTitle").textContent = [filmLabel(data), veo && "Veo 3.1", german && "Đức – Việt", data.title].filter(Boolean).join(" · ");
     $("FilmMuse").hidden = local;
+    $("FilmMuse").textContent = veo ? "Mở hàng đợi Veo" : "Mở Muse Pool";
+    $("FilmVeo").hidden = !veo;
+    if (veo) pool.prepareVeo();
     const recent = data.recent || [];
     $("Films").hidden = recent.length < 2;
     if (!$("Films").hidden) {
@@ -666,7 +700,7 @@
           filmError("Chưa tìm thấy phim này. Đang kiểm tra lại lịch sử…");
           timer = setTimeout(() => syncFilm(), 1500);
         } else {
-          filmError(typeof data?.detail === "string" ? data.detail : "Hãy kiểm tra thông tin phim và cấu hình Muse.");
+          filmError(typeof data?.detail === "string" ? data.detail : "Hãy kiểm tra thông tin phim và cài đặt tạo video.");
           if (response.status === 409 || working()) timer = setTimeout(() => syncFilm(), 2000);
         }
         return;
@@ -693,11 +727,13 @@
     tell();
     try {
       const german = !!plan.brief.german_level;
+      const options = renderer === "local" ? {} : renderer === "veo3" ? pool.veoOptions(plan.brief) : pool.filmOptions();
+      if (!options) return;
       const id = Array.from(crypto.getRandomValues(new Uint8Array(16)), b => b.toString(16).padStart(2, "0")).join("");
       return syncFilm(id, "create", {
         request_id: id, plan,
         ...(saved ? {plan_id: saved.id, revision: saved.revision} : {}),
-        ...(renderer === "local" ? {} : pool.filmOptions()),
+        ...options,
         ...(german ? {renderer, voice: germanVoice, subtitles: true} :
           {voice: $("Voice").value, subtitles: $("Subtitles").checked}),
       });
@@ -708,7 +744,7 @@
     if ($("Auto").disabled || !$("Form").reportValidity()) return;
     const plan = planRequest();
     if (!plan.brief.idea) return tell("Hãy nhập ý tưởng trước khi tạo phim.", true);
-    return startFilm(plan, plan.brief.german_level ? $("Renderer").value : "muse");
+    return startFilm(plan, chosenRenderer());
   };
   $("DraftAuto").onclick = () => {
     if ($("DraftAuto").disabled || !germanDraft()) return;
@@ -716,10 +752,12 @@
   };
   function continueFilm(action) {
     const local = film.renderer === "local";
-    if (action === "retry" && !local && !confirm(`Tạo lại ${fmt(film.failed)} cảnh lỗi hoặc thiếu thời lượng? Có thể dùng thêm hạn mức Muse.`)) return;
+    const veo = film.renderer === "veo3";
+    if (action === "retry" && !local && !veo && !confirm(`Tạo lại ${fmt(film.failed)} cảnh lỗi hoặc thiếu thời lượng? Có thể dùng thêm hạn mức Muse.`)) return;
     try {
       const rejoin = film.succeeded === film.total;
-      const body = rejoin || local ? {} : pool.filmOptions(film);
+      const body = rejoin || local ? {} : veo ? pool.resumeVeo(film, action) : pool.filmOptions(film);
+      if (!body) return;
       if (rejoin && !$("Rejoin").hidden) {
         if ($("RejoinVoice").value !== (film.voice || "none")) body.voice = $("RejoinVoice").value;
         if ($("RejoinSubtitles").checked !== !!film.subtitles) body.subtitles = $("RejoinSubtitles").checked;
@@ -731,12 +769,16 @@
   $("FilmResume").onclick = () => continueFilm("resume");
   $("FilmRetry").onclick = () => continueFilm("retry");
   $("Films").onchange = () => syncFilm($("Films").value);
-  $("FilmPlan").onclick = () => openPlan(film.plan_id);
-  $("Setup").onclick = $("FilmMuse").onclick = () => {
-    pool.selectFilmBatch(film?.batch_id);
+  $("FilmPlan").onclick = () => openPlan(film.plan_id, film.renderer);
+  function openQueue(renderer, batchId) {
+    pool.selectRenderer(renderer);
+    if (batchId) pool.selectFilmBatch(batchId);
     document.querySelector('[data-ctab="c-muse"]').click();
     document.getElementById("museTitle").scrollIntoView({block: "center"});
-  };
+  }
+  $("Setup").onclick = () => chosenRenderer() === "veo3" ? pool.configureVeo() : openQueue("muse");
+  $("FilmVeo").onclick = $("DraftVeo").onclick = () => pool.configureVeo();
+  $("FilmMuse").onclick = () => openQueue(film.renderer || "muse", film.batch_id);
 
   // A paused film can also be resumed from the Muse Pool tab.
   const pane = document.getElementById("c-plan");
