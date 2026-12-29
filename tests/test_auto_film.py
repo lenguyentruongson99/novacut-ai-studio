@@ -599,3 +599,33 @@ class AutoFilmTests(unittest.IsolatedAsyncioTestCase):
         shots = film_api.get_plan(complete["plan_id"]).shots
         self.assertEqual(shots[0].end, shots[1].start)
         self.assertEqual([t["prompt"] for t in self.tasks], [shot.prompt for shot in shots])
+
+    async def test_timed_muse_draft_blocks_after_partial_and_restarts_from_last_good_frame(self):
+        clip = self.root / "longer.mp4"
+        ffmpeg, _ = ensure_ffmpeg()
+        await asyncio.to_thread(
+            subprocess.run, [ffmpeg, "-v", "error", "-nostdin", "-f", "lavfi", "-i",
+                             "color=cyan:s=96x54:r=30:d=3", "-c:v", "libx264", str(clip)],
+            timeout=30, check=True,
+        )
+        self.clip = clip.read_bytes()
+        plan = {"brief": {"idea": "Một chú mèo đi tìm chuông", "target_seconds": 30, "ratio": "16:9"}}
+        draft = (await self.client.post("/api/creator/plans", json=plan)).json()
+        self.body.update(plan=plan, plan_id=draft["id"], revision=draft["revision"], concurrency=4)
+        self.partial_on = 2
+        await self.start()
+        failed = await self.finish("failed")
+        self.assertTrue(failed["can_retry"])
+        self.assertEqual((len(self.tasks), failed["failed"]), (2, 5))
+        self.assertNotIn("images", self.tasks[0])
+        self.assertEqual((await self.client.post(self.url + "/resume", json=AUTH)).status_code, 409)
+        self.partial_on = None
+        self.assertTrue((await self.client.post(self.url + "/retry", json=AUTH)).is_success)
+        result = await self.finish("completed")
+        self.assertEqual((len(self.tasks), result["succeeded"]), (7, 6))
+        self.assertEqual(self.tasks[1]["prompt"], self.tasks[2]["prompt"])
+        for task in self.tasks[1:]:
+            self.assertTrue(task["images"][0].startswith("data:image/jpeg;base64,"))
+        path = Path(result["assembly"]["saved_path"])
+        _, _, duration, _ = await muse_assembly._probe(self.ffprobe, path)
+        self.assertAlmostEqual(duration, 30, delta=.04)

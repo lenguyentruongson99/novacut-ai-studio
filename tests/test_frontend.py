@@ -56,6 +56,10 @@ class FrontendTests(unittest.TestCase):
     def test_storyboard_events(self):
         subprocess.run(["node", str(ROOT / "tests" / "plan_frontend.js")], check=True, timeout=20)
 
+    @unittest.skipUnless(shutil.which("node"), "Install Node.js to run the web film UI test")
+    def test_web_film_events(self):
+        subprocess.run(["node", str(ROOT / "tests" / "web_film_frontend.js")], check=True, timeout=20)
+
     @unittest.skipUnless(shutil.which("node"), "Install Node.js to run the GitHub tools UI test")
     def test_github_tools(self):
         subprocess.run(["node", str(ROOT / "tests" / "github_frontend.js")], check=True, timeout=20)
