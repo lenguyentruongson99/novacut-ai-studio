@@ -83,6 +83,7 @@ async def _normalize(ffmpeg: str, src: Path, dst: Path, size: tuple[int, int],
     seconds = target if target is not None else max(1, round(duration * 30)) / 30
     length = f"{seconds:.8f}"
     audio = [] if has_audio else ["-f", "lavfi", "-i", f"anullsrc=r=48000:cl=stereo:d={length}"]
+    retime_audio = False
     vf = "setpts=PTS-STARTPTS"
     af = "asetpts=PTS-STARTPTS,aresample=48000"
     if target is not None:
@@ -93,8 +94,9 @@ async def _normalize(ffmpeg: str, src: Path, dst: Path, size: tuple[int, int],
             # If narration outlasts the picture, fit the entire recording too.
             speed = max(duration, audio_seconds or 0.) / target
             if abs(speed - 1.) > .001:
+                retime_audio = True
                 steps = max(1, math.ceil(abs(math.log2(speed))))
-                af += ",apad=pad_dur=0.05" + f",atempo={speed**(1/steps):.10f}" * steps
+                af += f",atempo={speed**(1/steps):.10f}" * steps
         samples = 48_000 * target
         af += (f",apad=whole_len={samples},atrim=end_sample={samples},asetpts=N/SR/TB,"
                f"afade=t=in:ss=0:ns=720,afade=t=out:ss={samples-720}:ns=720")
@@ -105,15 +107,24 @@ async def _normalize(ffmpeg: str, src: Path, dst: Path, size: tuple[int, int],
     if target is not None:
         # fps may round down by one or two frames. Never insert black frames.
         vf += f",tpad=stop_mode=clone:stop_duration=0.5,trim=end_frame={30*target}"
-    await _run(
-        ffmpeg, "-nostdin", "-v", "error", "-xerror", "-abort_on", "empty_output_stream",
-        "-protocol_whitelist", "file", "-f", "mov", "-i", str(src), *audio,
-        "-map", "0:V:0", "-map", "0:a:0" if has_audio else "1:a:0", "-map_metadata", "-1",
-        "-vf", vf, *(["-r", "30"] if target is not None else []), "-af", af,
-        "-t", length, "-ac", "2", "-c:a", "pcm_s16le",
-        "-c:v", "libx264", "-threads", "4", "-preset", "veryfast", "-crf", "18",
-        "-pix_fmt", "yuv420p", "-bf", "0", "-movie_timescale", "48000", str(dst), timeout=600,
-    )
+    source = [ffmpeg, "-nostdin", "-v", "error", "-xerror", "-abort_on", "empty_output_stream",
+              "-protocol_whitelist", "file", "-f", "mov", "-i", str(src)]
+    audio_opts = ["-af", af, "-ac", "2", "-c:a", "pcm_s16le"]
+    # FFmpeg 8 can stall when atempo and setpts consume the same demuxer at
+    # different rates. Finish the bounded PCM track first, then copy it as-is.
+    with (tempfile.TemporaryDirectory(prefix=".retime-", dir=dst.parent) if retime_audio else nullcontext()) as tmp:
+        if retime_audio:
+            wav = str(Path(tmp) / "audio.wav")
+            await _run(*source, "-vn", "-map", "0:a:0", "-map_metadata", "-1",
+                       *audio_opts, "-t", length, wav, timeout=90)
+            audio = ["-f", "wav", "-i", wav]
+            audio_opts = ["-c:a", "copy"]
+        await _run(
+            *source, *audio, "-map", "0:V:0", "-map", "1:a:0" if audio else "0:a:0", "-map_metadata", "-1",
+            "-vf", vf, *(["-r", "30"] if target is not None else []), *audio_opts, "-t", length,
+            "-c:v", "libx264", "-threads", "4", "-preset", "veryfast", "-crf", "18",
+            "-pix_fmt", "yuv420p", "-bf", "0", "-movie_timescale", "48000", str(dst), timeout=600,
+        )
     return seconds
 
 
