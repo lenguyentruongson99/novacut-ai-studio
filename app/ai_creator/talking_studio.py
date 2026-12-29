@@ -43,6 +43,7 @@ async def create_talking_mc_video(
     uploaded_photo: Optional[Path] = None,
     progress_cb: Optional[Callable[[int, str], None]] = None,
 ) -> dict:
+    veo = req.veo_options() if req.cloud_mode == "veo3_talk" else {}
     width, height = target_dimensions(req.aspect_ratio)
     ffmpeg, _ = ensure_ffmpeg()
 
@@ -64,7 +65,9 @@ async def create_talking_mc_video(
 
         if progress_cb:
             progress_cb(15, "AI đang tạo hình ảnh Nữ MC người thật sắc nét...")
-        await asyncio.to_thread(fetch_photorealistic_image, full_p, avatar_jpg, width, height, req.seed)
+        await asyncio.to_thread(
+            fetch_photorealistic_image, full_p, avatar_jpg, width, height, req.seed, allow_credentials=not veo
+        )
 
     # 2. Synthesize sentence-by-sentence speech for accurate captions & syllable cadence
     sentences = _split_script_sentences(req.script_text)
@@ -118,13 +121,13 @@ async def create_talking_mc_video(
 
     # 3. Cloud Veo 3 / MuseTalk OR Instant Speech-Reactive Presenter Animation
     raw_vis = proj_dir / "mc_visual.mp4"
-    if req.cloud_mode == "veo3_talk" and (req.api_key or "").strip():
+    if req.cloud_mode == "veo3_talk":
         if progress_cb:
-            progress_cb(58, "Đang gọi Google Veo 3 tạo chuyển động Nữ MC nói chuyện...")
+            progress_cb(58, "Đang gọi Google Veo 3.1 tạo chuyển động Nữ MC nói chuyện...")
         await generate_veo3_clip(
             prompt="Photorealistic female presenter speaking naturally to camera with warm smile, subtle head nods, natural blinking, studio bokeh lighting",
             out_mp4=raw_vis,
-            api_key=req.api_key or "",
+            **veo,
             aspect_ratio=req.aspect_ratio,
             init_image_path=avatar_jpg,
         )

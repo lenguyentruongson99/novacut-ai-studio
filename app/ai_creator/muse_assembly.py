@@ -13,6 +13,7 @@ from pathlib import Path
 from ..config import ensure_ffmpeg
 from ..storage_manager import SUBFOLDER_MAP, get_output_root
 from .muse_pool import API_PREFIX, LOCAL_SOURCE, MIN_FREE_BYTES, MuseQueue, QueueError
+from .veo_gateway import is_veo
 
 log = logging.getLogger(__name__)
 
@@ -291,7 +292,8 @@ class MuseAssembly:
                 w, h, elapsed, audio = await _probe(ffprobe, film)
                 if (w, h) != size or not audio or abs(elapsed - total_seconds) > 0.1:
                     raise QueueError("Thời lượng hoặc luồng phim chưa khớp. Hãy kiểm tra lại các cảnh.")
-                prefix = "Deutsch" if dialogue else "Muse_phim"
+                veo = is_veo(self.queue.gateway_url(bid))
+                prefix = ("Veo_Deutsch" if dialogue else "Veo_phim") if veo else ("Deutsch" if dialogue else "Muse_phim")
                 dest = folder / f"{prefix}_{bid}_{uuid.uuid4().hex[:8]}.mp4"
                 if cues:
                     sidecar = work / "film.srt"

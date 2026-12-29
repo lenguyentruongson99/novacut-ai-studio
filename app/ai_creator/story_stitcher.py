@@ -261,6 +261,10 @@ async def create_seamless_story_movie(
     ):
         raise ValueError("Mỗi phân cảnh cần có đúng một tệp video tải lên.")
 
+    veo = req.veo_options() if req.video_engine == "veo3" and uploaded_clips is None else {}
+    if veo and any(not scene.veo3_prompt.strip() for scene in scenes):
+        raise ValueError("Nhập mô tả cho tất cả các cảnh trước khi tạo video Veo 3.1.")
+
     # Step 1: Synthesize expressive narration per scene so video clips match narration duration seamlessly
     if progress_cb:
         progress_cb(6, "Đang tạo giọng kể chuyện truyền cảm cho từng phân cảnh...")
@@ -368,13 +372,12 @@ async def create_seamless_story_movie(
             if progress_cb:
                 progress_cb(
                     pct_base,
-                    f"Đang gọi Google Veo 3 tạo cảnh #{idx + 1}/{n_scenes} (nối tiếp khung hình cuối cảnh trước)...",
+                    f"Đang gọi Google Veo 3.1 tạo cảnh #{idx + 1}/{n_scenes} (nối tiếp khung hình cuối cảnh trước)...",
                 )
             await generate_veo3_clip(
                 prompt=sc.veo3_prompt,
                 out_mp4=raw_clip,
-                api_key=req.gemini_api_key or "",
-                veo_model=req.veo_model,
+                **veo,
                 aspect_ratio=req.aspect_ratio,
                 init_image_path=prev_last_frame,
             )

@@ -1142,6 +1142,7 @@ async def prepare_fashion_model_portrait(
             req.hf_token,
             preset["id"],
             not has_custom_override,
+            allow_credentials=req.motion_mode != "veo3_dance",
         )
     preview_files.append(base_model_path.name)
 
@@ -1169,6 +1170,7 @@ async def prepare_fashion_model_portrait(
             req.seed,
             req.hf_token,
             req.muse_api_key,
+            allow_credentials=req.motion_mode != "veo3_dance",
         )
         # Put final dressed model FIRST in gallery so thumbnail & preview highlight the dressed result
         preview_files.insert(0, dressed_path.name)
@@ -1187,6 +1189,10 @@ async def create_female_dance_video(
     uploaded_driving_video: Optional[Path] = None,
 ) -> dict:
     width, height = target_dimensions(req.aspect_ratio)
+
+    if req.motion_mode == "veo3_dance" and req.tiktok_format != "standard_dance":
+        raise ValueError("Để dùng Veo 3.1, hãy chọn định dạng nhảy tiêu chuẩn.")
+    veo = req.veo_options() if req.motion_mode == "veo3_dance" else {}
 
     music_wav = proj_dir / "dance_music.wav"
     if uploaded_music and uploaded_music.exists():
@@ -1427,7 +1433,7 @@ async def create_female_dance_video(
             "motion_warning": None,
         }
 
-    has_cloud_gpu_key = any(motion_capabilities(req.hf_token, req.muse_api_key, req.gemini_api_key).values())
+    has_cloud_gpu_key = not veo and any(motion_capabilities(req.hf_token, req.muse_api_key).values())
     skip_anon_cloud_wait = (
         req.speed_mode == "turbo"
         and req.motion_mode == "wan22_realistic_dance"
@@ -1449,8 +1455,6 @@ async def create_female_dance_video(
     # MODE 1 (NEW DEFAULT): REALISTIC WAN 2.2 / VIGGLE MOTION-CLONE / KLING DANCE
     # =========================================================================
     if uses_cloud_engine:
-        if req.motion_mode == "veo3_dance" and not (req.gemini_api_key or "").strip():
-            raise ValueError("Chưa nhập Gemini API Key để gọi mô hình Google Veo 3.")
         if req.motion_mode == "musepose_cloud" and not (req.muse_api_key or "").strip():
             raise ValueError("Chưa nhập API Key Fal.ai cho chế độ Muse Cloud.")
         ref_img, preview_files, vton_used = await prepare_fashion_model_portrait(
@@ -1467,11 +1471,11 @@ async def create_female_dance_video(
         engine_used = ""
 
         if req.motion_mode == "veo3_dance":
-            n_clips = max(1, int(math.ceil(actual_dur / 6.0)))
+            n_clips = max(1, int(math.ceil(min(req.duration_seconds, actual_dur) / 6.0)))
             cur_frame = ref_img
             for ci in range(n_clips):
                 if progress_cb:
-                    progress_cb(25 + int(ci * 55 / n_clips), f"Google Veo 3 đang tạo đoạn nhảy #{ci + 1}/{n_clips}...")
+                    progress_cb(25 + int(ci * 55 / n_clips), f"Google Veo 3.1 đang tạo đoạn nhảy #{ci + 1}/{n_clips}...")
                 c_out = proj_dir / f"veo_dance_{ci + 1:02d}.mp4"
                 dance_p = (
                     f"{identity}. {poses_list[ci % len(poses_list)]}. "
@@ -1480,15 +1484,15 @@ async def create_female_dance_video(
                 await generate_veo3_clip(
                     prompt=dance_p,
                     out_mp4=c_out,
-                    api_key=req.gemini_api_key or "",
-                    veo_model=req.veo_model,
+                    **veo,
+                    duration=6,
                     aspect_ratio=req.aspect_ratio,
                     init_image_path=cur_frame,
                 )
                 raw_clips.append(c_out)
                 if ci + 1 < n_clips:
                     cur_frame = await asyncio.to_thread(extract_last_frame, c_out, proj_dir / f"veo_last_{ci + 1:02d}.png")
-            engine_used = "Google Veo 3"
+            engine_used = "Google Veo 3.1"
         elif req.motion_mode == "musepose_cloud":
             if progress_cb:
                 progress_cb(35, "Đang tạo chuyển động nhảy trên Fal.ai...")
@@ -1544,14 +1548,13 @@ async def create_female_dance_video(
                 seed=req.seed,
                 hf_token=req.hf_token,
                 fal_key=req.muse_api_key,
-                gemini_key=req.gemini_api_key,
                 preferred="kling",
                 aspect_ratio=req.aspect_ratio,
             )
             raw_clips.append(c1)
         if not raw_clips:
             if progress_cb:
-                progress_cb(40, "💃 Động cơ Chuyển Động Thật (Kling / Veo 3 / Wan 2.2) đang tạo múa tay, uốn eo, lắc hông & độ rũ vải thật...")
+                progress_cb(40, "💃 Động cơ Chuyển Động Thật (Kling / Wan 2.2) đang tạo múa tay, uốn eo, lắc hông & độ rũ vải thật...")
             try:
                 clip1_dur = min(5.0, max(3.5, actual_dur))
                 c1 = proj_dir / "wan_dance_01.mp4"
@@ -1563,7 +1566,6 @@ async def create_female_dance_video(
                     seed=req.seed,
                     hf_token=req.hf_token,
                     fal_key=req.muse_api_key,
-                    gemini_key=req.gemini_api_key,
                     preferred="auto",
                     aspect_ratio=req.aspect_ratio,
                 )
@@ -1584,7 +1586,6 @@ async def create_female_dance_video(
                             seed=req.seed + 7,
                             hf_token=req.hf_token,
                             fal_key=req.muse_api_key,
-                            gemini_key=req.gemini_api_key,
                             preferred="auto",
                             aspect_ratio=req.aspect_ratio,
                         )

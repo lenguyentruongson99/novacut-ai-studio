@@ -15,7 +15,7 @@ from . import film_api
 from .local_voice import available_voices, prepare_piper, prepare_vieneu
 from .muse_assembly import MuseAssembly
 from .muse_gateway import MuseError
-from .muse_pool import LOCAL_SOURCE, BatchOptions, MuseQueue, QueueError
+from .muse_pool import LOCAL_SOURCE, BatchOptions, MuseQueue, QueueError, renderer_for
 
 log = logging.getLogger(__name__)
 ACTIVE = {"checking", "planning", "rendering", "pausing", "assembling"}
@@ -38,9 +38,15 @@ class AutoFilm:
                     id TEXT PRIMARY KEY, updated REAL, status TEXT, message TEXT,
                     title TEXT, total INTEGER, planned INTEGER DEFAULT 0,
                     base_url TEXT, model TEXT, concurrency INTEGER,
-                    plan_id TEXT UNIQUE, plan_data TEXT, batch_id TEXT UNIQUE
+                    plan_id TEXT UNIQUE, plan_data TEXT, batch_id TEXT UNIQUE,
+                    duration INTEGER, ratio TEXT
                 )
             """)
+            columns = {row[1] for row in self.db.execute("PRAGMA table_info(auto_films)")}
+            if "duration" not in columns:
+                self.db.execute("ALTER TABLE auto_films ADD COLUMN duration INTEGER")
+            if "ratio" not in columns:
+                self.db.execute("ALTER TABLE auto_films ADD COLUMN ratio TEXT")
             # A reboot never starts a paid request. Reconcile clips from the queue on resume.
             self.db.executemany("UPDATE auto_films SET status='paused', message=? WHERE status=?",
                                 [(INTERRUPTED, state) for state in ACTIVE])
@@ -82,7 +88,8 @@ class AutoFilm:
             return {"status": "idle", "local_voices": available_voices()}
         row = self._row(run_id if run_id is not None else recent[0]["id"])
         result = {k: row[k] for k in ("id", "title", "total", "planned", "base_url", "batch_id", "status", "message")}
-        result["renderer"] = "local" if row["base_url"] == LOCAL_SOURCE else "muse"
+        result.update(renderer=renderer_for(row["base_url"]), model=row["model"],
+                      duration=row["duration"], ratio=row["ratio"])
         result.update(recent=recent, succeeded=0, failed=0, assembly=None,
                       plan_id=row["plan_id"] if row["planned"] else None)
         track = self.db.execute(
@@ -142,11 +149,11 @@ class AutoFilm:
         # Store only the validated plan, never the whole HTTP request with its keys.
         with self.db:
             self.db.execute("""
-                INSERT INTO auto_films (id,updated,title,total,base_url,model,concurrency,plan_id,plan_data,status)
-                VALUES (?,?,?,?,?,?,?,?,?,'checking')
+                INSERT INTO auto_films (id,updated,title,total,base_url,model,concurrency,plan_id,plan_data,duration,ratio,status)
+                VALUES (?,?,?,?,?,?,?,?,?,?,?,'checking')
             """, (run_id, time.time(), " ".join(brief.idea.split())[:80], brief.count, base_url,
                   "novacut-2d" if local else req.model, 1 if local else req.concurrency,
-                  plan_id, None if req.plan_id else req.plan.model_dump_json()))
+                  plan_id, None if req.plan_id else req.plan.model_dump_json(), brief.duration, brief.ratio))
             self.db.execute("INSERT INTO film_tracks(run_id,voice,subtitles) VALUES (?,?,?)",
                             (run_id, req.voice, req.subtitles))
         return self._launch(run_id, factory, folder)
@@ -301,6 +308,7 @@ class AutoFilm:
                 else:
                     self._save(rid, status="rendering", message=(
                         "Đang tạo giọng Đức và dựng hoạt hình 2D trên máy…" if row["base_url"] == LOCAL_SOURCE
+                        else "Veo 3.1 đang tạo và tải từng cảnh…" if renderer_for(row["base_url"]) == "veo3"
                         else "Muse đang tạo và tải từng cảnh…"))
                 await asyncio.shield(self.queue.runner)
             if self._paused(rid):
@@ -311,6 +319,12 @@ class AutoFilm:
                 return
             missing = row["total"] - batch["succeeded"]
             if missing:
+                if batch["renderer"] == "veo3" and self.db.execute("""
+                    SELECT 1 FROM items WHERE batch_id=? AND status='failed'
+                    AND rerender=1 AND task_id IS NULL LIMIT 1
+                """, (bid,)).fetchone():
+                    raise QueueError("Google Cloud có thể đã nhận cảnh nhưng chưa trả mã tác vụ. "
+                                     "Kiểm tra dự án trước khi thử lại để tránh tính phí hai lần.")
                 raise QueueError(f"Còn {missing} cảnh lỗi hoặc chưa đủ. Hãy thử lại các cảnh này để ghép phim.")
             self._save(rid, status="assembling", message="Đang ghép phim theo thứ tự cảnh…")
             if self.assembly.start(bid)["status"] == "running":

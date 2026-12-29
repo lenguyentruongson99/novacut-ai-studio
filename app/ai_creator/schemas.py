@@ -1,7 +1,9 @@
 from __future__ import annotations
 
 from typing import Literal, Optional
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, SecretStr
+
+from .veo_gateway import VEO_MODELS, normalize_project
 
 
 VideoEngineType = Literal["free_cinema", "veo3", "muse_cloud", "kling_cloud", "luma_cloud", "wan_cloud"]
@@ -41,7 +43,34 @@ class PromptDirectorResponse(BaseModel):
     scenes: list[ScenePlan]
 
 
-class StoryVideoRequest(BaseModel):
+class VeoOptions(BaseModel):
+    """Only resolve Google Cloud credentials for explicitly selected Veo jobs."""
+
+    veo_project: str = ""
+    veo_token: SecretStr = Field(default=SecretStr(""), exclude=True, repr=False)
+    veo_model: str = VEO_MODELS[0]
+    # Recognize old clients so their Gemini key cannot silently trigger gcloud billing.
+    gemini_api_key: Optional[SecretStr] = Field(default=None, exclude=True, repr=False)
+
+    def veo_options(self) -> dict[str, str]:
+        token = self.veo_token.get_secret_value()
+        project = self.veo_project.strip()
+        if not project and not token and (self.gemini_api_key or getattr(self, "api_key", None)):
+            raise ValueError("Veo 3.1 dùng dự án Google Cloud và OAuth hoặc gcloud. Hãy bỏ khóa API cũ.")
+        if self.veo_model not in VEO_MODELS:
+            raise ValueError("Hãy chọn Veo 3.1 Fast hoặc Standard trong cài đặt Veo.")
+        if not project:
+            from .veo_config import configured_veo_project
+
+            project = configured_veo_project()
+        return {
+            "veo_project": normalize_project(project),
+            "veo_token": token,
+            "veo_model": self.veo_model,
+        }
+
+
+class StoryVideoRequest(VeoOptions):
     story_title: str = "Phim AI Liền Mạch"
     profile_id: Optional[str] = None
     character_bible: str = ""
@@ -57,14 +86,12 @@ class StoryVideoRequest(BaseModel):
     transition: TransitionStyle = "fade"
     transition_duration: float = Field(default=0.65, ge=0.25, le=1.5)
 
-    gemini_api_key: Optional[str] = None
-    veo_model: str = "veo-3.0-generate-preview"
     muse_provider: Literal["fal", "replicate"] = "fal"
     muse_api_key: Optional[str] = None
     muse_model_endpoint: Optional[str] = None
 
 
-class DanceGenerateRequest(BaseModel):
+class DanceGenerateRequest(VeoOptions):
     title: str = "Người Mẫu AI Nhảy Bán Quần Áo"
     preset_id: str = "tt_shop_hallway_camisole"
     custom_character_prompt: str = ""
@@ -119,13 +146,11 @@ class DanceGenerateRequest(BaseModel):
     seed: int = 2026
 
     hf_token: Optional[str] = None
-    gemini_api_key: Optional[str] = None
-    veo_model: str = "veo-3.0-generate-preview"
     muse_api_key: Optional[str] = None
     muse_driving_video_url: Optional[str] = None
 
 
-class TalkingAvatarRequest(BaseModel):
+class TalkingAvatarRequest(VeoOptions):
     title: str = "Nữ MC AI Thuyết Minh"
     preset_id: str = "mc_news_studio"
     custom_avatar_prompt: str = ""
@@ -139,7 +164,7 @@ class TalkingAvatarRequest(BaseModel):
     api_key: Optional[str] = None
 
 
-class CookingVlogRequest(BaseModel):
+class CookingVlogRequest(VeoOptions):
     title: str = "Dậy Sớm Nấu Cơm Hộp Cho Chồng"
     preset_id: str = "kim_anh_lunchbox"
     dish_name: str = "Cơm trắng dẻo, canh bí đỏ cà rốt, gà áp chảo rắc tiêu đen, bắp cải luộc dưa leo cà chua bi"
@@ -165,12 +190,13 @@ class CookingVlogRequest(BaseModel):
     cut_cadence: Literal["hyper_0_6s", "rapid_1_0s", "lively_1_8s", "classic_4_2s"] = "rapid_1_0s"
     target_fps: Literal[30, 60] = 60
     motion_engine: Literal["auto", "wan", "kling", "veo3"] = "auto"
+    # A changed preset or rejected photo must not increase the confirmed cost.
+    veo_clip_limit: Optional[int] = Field(default=None, ge=1)
     require_real_motion: bool = False
     speed_mode: Literal["turbo", "quality"] = "turbo"
     seed: int = 2029
 
     hf_token: Optional[str] = None
-    gemini_api_key: Optional[str] = None
     muse_api_key: Optional[str] = None
 
 

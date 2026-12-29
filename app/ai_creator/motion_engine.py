@@ -1,21 +1,10 @@
-"""
-Unified REAL-MOTION engine for every AI human video (dance, cooking vlog, MC...).
-
-Tries, in order, every engine that can actually make a real human move (arms, hands, hips,
-hair, fabric, cooking actions) from a single real-human keyframe photo:
-
-  1. Kling AI 1.6 Image-to-Video on Fal.ai          (if a Fal key is configured — paid, unlimited, most stable)
-  2. Google Veo 3 Image-to-Video                      (if a Gemini key is configured — paid)
-  3. Wan 2.2 14B / Wan 2.1 / LTX on HF ZeroGPU        (free; ~10x quota with a free hf_ token, small anonymous quota)
-
-If none succeeds, the caller is told honestly (`is_real_motion=False`) so the UI can warn the user
-instead of silently shipping a still photo.
-"""
+"""Animate a keyframe with Kling or Wan, or with explicitly selected paid Veo 3.1."""
 from __future__ import annotations
 
 from pathlib import Path
 from typing import Optional
 
+from .veo_gateway import VEO_MODELS
 from .video_engines import (
     _resolve_fal_key,
     _resolve_hf_token,
@@ -25,23 +14,11 @@ from .video_engines import (
 )
 
 
-def _resolve_gemini_key(explicit: Optional[str]) -> str:
-    if explicit and explicit.strip():
-        return explicit.strip()
-    try:
-        from ..ai_hub import load_ai_connections
-
-        cfg = load_ai_connections()
-        return (getattr(cfg, "gemini_api_key", "") or "").strip()
-    except Exception:
-        return ""
-
-
-def motion_capabilities(hf_token: Optional[str] = None, fal_key: Optional[str] = None, gemini_key: Optional[str] = None) -> dict:
+def motion_capabilities(hf_token: Optional[str] = None, fal_key: Optional[str] = None) -> dict:
+    """Credentials available to automatic selection. Veo always requires explicit consent."""
     return {
         "hf_token": bool(_resolve_hf_token(hf_token)),
         "fal_key": bool(_resolve_fal_key(fal_key)),
-        "gemini_key": bool(_resolve_gemini_key(gemini_key)),
     }
 
 
@@ -53,9 +30,12 @@ async def animate_real_human_clip(
     seed: int = 2026,
     hf_token: Optional[str] = None,
     fal_key: Optional[str] = None,
-    gemini_key: Optional[str] = None,
+    *,
     preferred: str = "auto",
     aspect_ratio: str = "9:16",
+    veo_project: str = "",
+    veo_token: str = "",
+    veo_model: str = VEO_MODELS[0],
 ) -> tuple[Path, str]:
     """
     Returns (out_mp4, engine_name). Raises RuntimeError("NO_REAL_MOTION_ENGINE") if every engine failed.
@@ -63,8 +43,20 @@ async def animate_real_human_clip(
     """
     import asyncio
 
+    if preferred == "veo3":
+        await generate_veo3_clip(
+            prompt=motion_prompt,
+            out_mp4=out_mp4,
+            veo_project=veo_project,
+            veo_token=veo_token,
+            veo_model=veo_model,
+            aspect_ratio=aspect_ratio,
+            init_image_path=image_path,
+            duration=6,
+        )
+        return out_mp4, "Google Veo 3.1"
+
     fal = _resolve_fal_key(fal_key)
-    gem = _resolve_gemini_key(gemini_key)
     errors: list[str] = []
 
     async def _kling() -> str:
@@ -77,16 +69,6 @@ async def animate_real_human_clip(
             ref_image_path=image_path,
         )
         return "Kling AI 1.6 (Fal.ai)"
-
-    async def _veo() -> str:
-        await generate_veo3_clip(
-            prompt=motion_prompt,
-            out_mp4=out_mp4,
-            api_key=gem,
-            aspect_ratio=aspect_ratio,  # type: ignore[arg-type]
-            init_image_path=image_path,
-        )
-        return "Google Veo 3"
 
     async def _wan() -> str:
         _, name = await asyncio.to_thread(
@@ -102,16 +84,12 @@ async def animate_real_human_clip(
 
     order: list[tuple[str, object]] = []
     if preferred == "wan":
-        order = [("wan", _wan), ("kling", _kling), ("veo3", _veo)]
-    elif preferred == "veo3":
-        order = [("veo3", _veo), ("kling", _kling), ("wan", _wan)]
+        order = [("wan", _wan), ("kling", _kling)]
     else:  # auto / kling: paid keys first because they are the only ones guaranteed to move every time
-        order = [("kling", _kling), ("veo3", _veo), ("wan", _wan)]
+        order = [("kling", _kling), ("wan", _wan)]
 
     for tag, fn in order:
         if tag == "kling" and not fal:
-            continue
-        if tag == "veo3" and not gem:
             continue
         try:
             name = await fn()  # type: ignore[operator]
@@ -125,5 +103,5 @@ async def animate_real_human_clip(
 
 NO_MOTION_WARNING = (
     "ℹ️ Đang chạy trên máy (MoveNet 17-Khớp Xương & Đa Góc 60fps: tay, bàn tay, eo/hông và chân cử động trực tiếp trên máy mà không cần chờ hàng đợi GPU miễn phí). "
-    "Nếu muốn mở thêm Cloud Video 3D (Wan 2.2 14B / Kling / Veo 3), bạn có thể dán mã HuggingFace miễn phí (hf_...) hoặc khóa Fal.ai / Gemini ở thanh Token phía trên."
+    "Nếu muốn mở thêm Cloud Video 3D (Wan 2.2 14B / Kling), bạn có thể dán mã HuggingFace miễn phí (hf_...) hoặc khóa Fal.ai ở thanh Token phía trên."
 )

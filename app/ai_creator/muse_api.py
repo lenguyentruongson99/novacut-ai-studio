@@ -22,6 +22,8 @@ from .film_api import CreatePlan
 from .muse_assembly import MuseAssembly
 from .muse_gateway import MuseError, MuseGateway, normalize_base_url
 from .muse_pool import API_PREFIX, LOCAL_SOURCE, BatchOptions, MuseQueue, QueueError
+from .veo_config import configured_veo_project
+from .veo_gateway import VEO_MODELS, VeoGateway, is_veo, normalize_project
 
 DEFAULT_URL = "http://127.0.0.1:1412/v1"
 
@@ -53,14 +55,44 @@ def _connection(url: str, key: SecretStr):
 class Credentials(BaseModel):
     model_config = ConfigDict(extra="forbid")
     api_key: SecretStr = Field(default=SecretStr(""), max_length=4096)
+    veo_project: str = Field(default="", max_length=64)
+    veo_token: SecretStr = Field(default=SecretStr(""), max_length=8192, exclude=True)
 
 
 class Connection(Credentials):
     base_url: str = Field(default="", max_length=2048)
 
 
-class NewBatch(Connection, BatchOptions):
-    pass
+class VideoConnection(Connection):
+    renderer: Literal["muse", "veo3"] = "muse"
+
+
+class NewBatch(VideoConnection, BatchOptions):
+    request_id: str | None = Field(default=None, pattern=r"^[a-f0-9]{32}$")
+
+
+def _veo(req: Credentials, *, expected: str = ""):
+    if req.api_key.get_secret_value() or getattr(req, "base_url", ""):
+        raise QueueError("Cấu hình Veo không dùng địa chỉ hoặc khóa Muse.", 400)
+    project = normalize_project(req.veo_project or configured_veo_project())
+    if expected and "veo:" + project != expected:
+        raise QueueError("Hãy chọn lại đúng dự án Google Cloud đã tạo lô Veo này.")
+    return "veo:" + project, partial(VeoGateway, project, req.veo_token.get_secret_value().strip())
+
+
+def _validate_veo(req, clip):
+    if "model" not in req.model_fields_set:
+        req.model = VEO_MODELS[0]
+    if req.model not in VEO_MODELS or req.concurrency > 4:
+        raise QueueError("Chọn Veo 3.1 Fast hoặc Standard và 1–4 video chạy cùng lúc.", 400)
+    if clip.duration not in (4, 6, 8) or clip.ratio not in ("16:9", "9:16"):
+        raise QueueError("Veo 3.1 hỗ trợ cảnh dài 4, 6 hoặc 8 giây với tỷ lệ 9:16 hoặc 16:9.", 400)
+
+
+def _muse(req: Credentials, base: str = ""):
+    if req.veo_project or req.veo_token.get_secret_value():
+        raise QueueError("Chọn Veo 3.1 để dùng cấu hình Google Cloud.", 400)
+    return _connection(base or getattr(req, "base_url", ""), req.api_key)
 
 
 Voice = Literal["none", "system", "vieneu", "piper", "vi-VN-HoaiMyNeural", "vi-VN-NamMinhNeural", "de-dialogue"]
@@ -71,7 +103,7 @@ class NewFilm(Connection):
     plan: CreatePlan
     plan_id: str | None = Field(default=None, pattern=r"^[0-9a-f]{32}$")
     revision: int | None = Field(default=None, ge=1, strict=True)
-    renderer: Literal["local", "muse"] = "muse"
+    renderer: Literal["local", "muse", "veo3"] = "muse"
     model: str = Field(default="muse-video", min_length=1, max_length=256, pattern=r"\S")
     concurrency: int = Field(default=4, ge=1, le=100, strict=True)
     # Legacy clients keep the original soundtrack unless the user selects narration.
@@ -108,7 +140,7 @@ class MuseRoute(APIRoute):
                 error = exc.errors()[0]
                 field = "" if error["type"] == "extra_forbidden" else ".".join(map(str, error["loc"][1:]))
                 reason = "Mỗi lô chỉ được tạo tối đa 1.000 video." if error["type"] == "value_error" and request.url.path.endswith("/batches") else (
-                    f"Thông tin Muse không hợp lệ ({field or 'dữ liệu gửi lên'})."
+                    f"Thông tin tạo video không hợp lệ ({field or 'dữ liệu gửi lên'})."
                 )
                 raise HTTPException(422, reason) from None
             except QueueError as exc:
@@ -141,12 +173,13 @@ router = APIRouter(prefix=API_PREFIX, route_class=MuseRoute, lifespan=_lifespan,
 @router.get("/config")
 async def config():
     url, key = _settings()
-    return {"base_url": url, "has_key": bool(key), "free_bytes": shutil.disk_usage(_output()).free}
+    return {"base_url": url, "has_key": bool(key), "free_bytes": shutil.disk_usage(_output()).free,
+            "veo_project": configured_veo_project(), "veo_models": list(VEO_MODELS)}
 
 
 @router.post("/check")
-async def check(req: Connection):
-    factory = _connection(req.base_url, req.api_key)
+async def check(req: VideoConnection):
+    factory = _veo(req)[1] if req.renderer == "veo3" else _muse(req)
     async with factory() as gateway:
         return {"models": await gateway.check()}
 
@@ -165,8 +198,12 @@ async def film_status(request: Request, run_id: str):
 async def create_film(request: Request, req: NewFilm):
     if req.renderer == "local":
         return request.app.state.auto_film.start(req, LOCAL_SOURCE, None, _output())
+    if req.renderer == "veo3":
+        _validate_veo(req, req.plan.brief)
+        base, factory = _veo(req)
+        return request.app.state.auto_film.start(req, base, factory, _output())
     base = normalize_base_url(req.base_url) if req.base_url else _settings()[0]
-    return request.app.state.auto_film.start(req, base, _connection(base, req.api_key), _output())
+    return request.app.state.auto_film.start(req, base, _muse(req, base), _output())
 
 
 @router.post("/auto/{run_id}/pause")
@@ -179,13 +216,15 @@ def _continue_film(request: Request, run_id: str, req: Connection, retry: bool):
     state = film.status(run_id)
     factory = None
     # If every clip is saved, joining is local and does not require a working gateway.
-    if state["renderer"] != "local" and state["succeeded"] < state["total"]:
+    if state["renderer"] == "veo3" and state["succeeded"] < state["total"]:
+        _, factory = _veo(req, expected=state["base_url"])
+    elif state["renderer"] == "muse" and state["succeeded"] < state["total"]:
         base = state["base_url"]
         if req.base_url and normalize_base_url(req.base_url) != base:
             raise QueueError("Hãy chọn đúng Gateway ban đầu của phim này trong Muse Pool.")
         if not req.base_url and req.api_key.get_secret_value() and _settings()[0] != base:
             raise QueueError("Chọn lại địa chỉ Gateway của phim trước khi gửi khóa API.")
-        factory = _connection(base, req.api_key)
+        factory = _muse(req, base)
     options = req.model_dump(include={"voice", "subtitles"}, exclude_none=True)
     return film.resume(run_id, factory, _output(), retry, **options)
 
@@ -202,11 +241,21 @@ async def retry_film(request: Request, run_id: str, req: Connection):
 
 @router.post("/batches")
 async def create(request: Request, req: NewBatch):
-    request.app.state.auto_film.require_idle()
-    batch = await request.app.state.muse_queue.start(
-        _connection(req.base_url, req.api_key), options=req, folder=_output()
-    )
+    queue = request.app.state.muse_queue
     assembly = request.app.state.muse_assembly
+    if req.renderer == "veo3":
+        _validate_veo(req, req)
+        base, factory = _veo(req)
+        if req.request_id and queue.summaries(req.request_id):
+            if queue.gateway_url(req.request_id) != base:
+                raise QueueError("Mã yêu cầu này đã thuộc một dự án khác.")
+            return assembly.detail(queue.detail(req.request_id))
+    else:
+        factory = _muse(req)
+    request.app.state.auto_film.require_idle()
+    batch = await queue.start(
+        factory, options=req, folder=_output()
+    )
     assembly.register(batch, req.copies)
     return assembly.detail(batch)
 
@@ -232,7 +281,10 @@ async def _restart(request: Request, batch_id: str, req: Credentials, retry: boo
     queue = request.app.state.muse_queue
     request.app.state.auto_film.require_idle()
     base = queue.gateway_url(batch_id)
-    factory = None if base == LOCAL_SOURCE else _connection(base, req.api_key)
+    if is_veo(base):
+        _, factory = _veo(req, expected=base)
+    else:
+        factory = None if base == LOCAL_SOURCE else _muse(req, base)
     batch = await queue.start(factory, batch_id=batch_id, retry=retry)
     request.app.state.auto_film.follow_batch(batch_id)
     return request.app.state.muse_assembly.detail(batch)
