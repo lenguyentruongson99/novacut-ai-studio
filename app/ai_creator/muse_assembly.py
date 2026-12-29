@@ -295,7 +295,8 @@ class MuseAssembly:
                 dest = folder / f"{prefix}_{bid}_{uuid.uuid4().hex[:8]}.mp4"
                 if cues:
                     sidecar = work / "film.srt"
-                    sidecar.write_text("".join(cues), encoding="utf-8")
+                    # Keep cue separators identical in downloaded SRT files on all platforms.
+                    sidecar.write_text("".join(cues), encoding="utf-8", newline="\n")
                     sidecar.replace(dest.with_suffix(".srt"))
                 try:
                     film.replace(dest)
