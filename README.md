@@ -28,7 +28,19 @@ Bản này nhắm tới máy tính 64-bit. Chưa xác nhận Windows 7/8/8.1, Wi
 
 Mở **Tạo phim AI → Từ ý tưởng**. Bấm logo NovaCut để về đây từ bất kỳ phòng nào. Các phòng còn lại nằm trong **Công cụ**.
 
-### Tạo phim tự động
+### Hoạt hình tiếng Đức có phụ đề Đức – Việt
+
+1. Nhập ý tưởng, chẳng hạn “Gọi món ở quán cà phê”. Trong **Hoạt hình tiếng Đức**, chọn **A1**, **A2**, **B1**, **B2** hoặc **C1**.
+2. Giữ **Hoạt hình 2D trên máy** rồi bấm **Tạo hoạt hình tiếng Đức** theo trình độ đã chọn. NovaCut chia cảnh, phân vai nữ Katja và nam Conrad, tạo giọng Đức qua Microsoft Edge, dựng chuyển động theo lời và chèn hai dòng phụ đề. Cần Internet để gửi lời thoại đến Microsoft Edge và nhận âm thanh.
+3. Xem kết quả ngay dưới ô ý tưởng. Chọn **Tải MP4** hoặc **Tải phụ đề Đức – Việt .srt**. Phim 2D tự rút ngắn mỗi cảnh theo câu nói. Thời gian trong SRT xuất cùng phim khớp với bản dựng cuối.
+
+**Viết trên máy** dùng 45 hội thoại soạn sẵn, gồm 5 trình độ cho 9 chủ đề. Bạn có thể chọn làm quen, gọi món ở quán cà phê, đi siêu thị, hỏi đường, bị lạc ở Berlin, mua vé tàu, đặt phòng khách sạn, thuê nhà hoặc phỏng vấn xin việc. Mỗi phim mẫu có 2–6 lượt thoại, mỗi cảnh một lượt. Đặt **Giây mỗi cảnh** từ 4 trở lên. Chọn 6 cảnh để nghe trọn hội thoại.
+
+**Ý tưởng riêng** cần mô hình viết kịch bản. Trong **Cách viết**, chọn Ollama đã cài mô hình hỗ trợ tiếng Đức và tiếng Việt hoặc dịch vụ AI đã kết nối. Bạn có thể bấm **Viết kịch bản trước**, sửa từng câu thoại và bản dịch, lưu cảnh rồi bấm **Tạo phim từ kịch bản này**.
+
+**Hoạt hình 2D trên máy** dùng hai nhân vật và các bối cảnh có sẵn, không cần Muse. Muốn tạo hình ảnh riêng theo kịch bản, chọn **Hoạt hình AI qua Muse**. Tùy chọn này cần Muse Gateway và dùng hạn mức theo số cảnh.
+
+### Tạo phim tự động qua Muse
 
 1. Lần đầu, thêm các tài khoản của bạn vào Muse Gateway. Trong **Cài đặt Muse**, kiểm tra địa chỉ Gateway, khóa API nếu cần, mô hình và số video chạy đồng thời. Có thể đặt `MUSE_GATEWAY_URL` và `MUSE_GATEWAY_API_KEY` trong `.env` để dùng cho những lần sau.
 2. Nhập ý tưởng, chẳng hạn “Một chú mèo vàng đeo khăn đỏ đi tìm chiếc chuông bạc trong khu chợ đêm Hội An”. Nếu đã có dàn ý, viết từng hành động trên một dòng. Mặc định là 6 cảnh dọc × 8 giây, tổng dự kiến 48 giây. Bạn có thể chọn từ 1 đến 1.000 cảnh, chỉnh thời lượng, khung hình và đặc điểm của nhân vật.
@@ -49,7 +61,7 @@ Bạn có thể đóng tab trong lúc chạy. Giữ máy, NovaCut và Gateway ho
 - **Linh** dùng giọng tiếng Việt của macOS. NovaCut thử tạo một câu ngắn trên máy trước khi gửi cảnh. Nếu macOS chưa cài giọng hoặc không tạo được âm thanh, hãy chọn giọng khác.
 - **VieNeu** dùng giọng Hải Đăng nếu đã cài v3 Turbo ngoại tuyến. Trên máy mới, nút **Cài đặt** dùng v3 Nano với giọng Minh Quân.
 - **Piper** đọc bằng giọng tiếng Việt `vi_VN-vais1000-medium` trên máy. Với bản cài riêng, cần tệp `.onnx` và `.onnx.json` cùng tên. Giọng cục bộ không tự chuyển sang nhà cung cấp trực tuyến nếu gặp lỗi.
-- Dù viết và đọc trên máy, phần tạo video vẫn cần Muse Gateway. Khi chọn giọng Microsoft Edge hoặc dịch vụ AI trực tuyến, dữ liệu tương ứng được gửi đến nhà cung cấp đã chọn.
+- Phim thường và hoạt hình AI qua Muse cần Muse Gateway để tạo hình ảnh. Khi chọn giọng Microsoft Edge hoặc dịch vụ AI trực tuyến, dữ liệu tương ứng được gửi đến nhà cung cấp đã chọn.
 
 ### Công cụ GitHub
 
