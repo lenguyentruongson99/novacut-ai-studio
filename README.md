@@ -40,6 +40,8 @@ Muse nhận yêu cầu 5 giây mỗi cảnh. Với Veo, NovaCut yêu cầu 6 gi�
 
 ### Dùng tài khoản Muse hoặc Google Flow mà không cần API video
 
+**Gửi cảnh từ NovaCut sau khi đăng nhập.** Nếu dùng Chrome hoặc Edge trên máy tính, bạn có thể [cài tiện ích đi kèm](browser_bridge/README.md). Mở trang quản lý tiện ích, bật chế độ nhà phát triển và chọn **Tải tiện ích đã giải nén** với thư mục `browser_bridge`. Tải lại cả hai tab. Làm bước 1 và 2 bên dưới rồi mở dự án, chọn chế độ video và kiểm tra chi phí trên trang dịch vụ. Quay lại NovaCut, chọn cảnh, bấm **Tạo video cho cảnh này** và xác nhận. Dùng **Kiểm tra video** để tìm kết quả. Vẫn cần tải clip và nhập vào NovaCut trước khi ghép. Tiện ích đang thử nghiệm, tùy giao diện trang và quyền tài khoản. Nếu không nhận ra nút hoặc ô nhập, kiểm tra lịch sử tạo trên trang dịch vụ rồi dùng cách thủ công dưới đây.
+
 1. Chọn **Muse · Tài khoản web** hoặc **Veo · Google Flow trên web** ở **Cách dựng**. Bấm **Viết kịch bản cho Muse** hoặc **Viết kịch bản cho Google Flow**. Nếu đã có kịch bản, mở lại và chọn **Dùng tài khoản web**.
 2. Bấm **Đăng nhập Muse** hoặc **Đăng nhập Google Flow**. Đăng nhập tại [Muse](https://muse.ai/) hoặc [Google Flow](https://flow.google.com/) trong trình duyệt. Phiên đăng nhập ở lại trên trang của dịch vụ. NovaCut không yêu cầu mật khẩu hay cookie.
 3. Chọn cảnh, bấm **Sao chép mô tả**, dán trên trang vừa mở rồi tự tạo và tải clip về. Tính năng tạo video và số lượt dùng tùy tài khoản. Sau khi **Nhập clip** vào NovaCut, bấm **Tải ảnh cuối để tạo cảnh tiếp** và dùng ảnh này làm khung đầu trên trang tạo video nếu có hỗ trợ.
@@ -47,6 +49,17 @@ Muse nhận yêu cầu 5 giây mỗi cảnh. Với Veo, NovaCut yêu cầu 6 gi�
 5. Xem trước các cảnh rồi bấm **Ghép và xuất phim**. Tải MP4 và phụ đề khi hoàn tất. Chọn **Viết trên máy** nếu muốn dùng kịch bản có sẵn. Các giọng Microsoft Edge cần Internet.
 
 NovaCut nhận MP4 hoặc MOV, tối đa 512 MiB cho mỗi clip và 2 GiB cho một video cần chia. Với bốn mốc thời lượng có sẵn, mỗi cảnh nhập phải dài từ 2,5 đến 120 giây. Nên dùng clip gần 5 giây và cùng tỉ lệ khung hình để chuyển động tự nhiên.
+
+### Podcast đa ngôn ngữ từ 30 giây đến 90 phút
+
+Vào **Tạo phim AI → Podcast** để làm video luyện nghe với hai giọng đọc, tranh minh họa theo chương, chữ trên màn hình và khoảng nghỉ cho người nghe nhắc lại.
+
+1. **Thử trước** với *Chuyến tàu cuối*, B1, 10 phút 30 giây. Bấm **Viết kịch bản** để xem bốn chương, 96 lượt thoại của Mara và Jonas. Mẫu có các bản cắt 30 giây, 1, 2, 3, 5 và 10 phút. Lời Đức, Việt, Anh cùng tiêu đề mẫu ở mười ngôn ngữ có sẵn trên máy.
+2. **Viết tập riêng** bằng cách nhập ý tưởng hoặc mở **Gợi ý tập mới** để chọn trong 571 gợi ý theo chủ đề, trình độ A1–C1 và thời lượng. Đây là các đề bài, nhiều đề cùng tình huống với diễn biến khác nhau. Chọn Ollama đã cài hoặc kết nối AI đám mây. Mô hình viết theo chương và nhận tóm tắt, hai vai cùng các câu cuối của chương trước. AI đám mây có thể tính phí cho từng chương. Bạn cũng có thể chọn **Tự nhập kịch bản**, nhập mỗi dòng một lượt thoại hoặc mở tệp JSON đã lưu.
+3. **Minh họa và tiêu đề** dùng bốn tranh ở ga tàu nếu chưa chọn ảnh. Với câu chuyện khác, thêm tối đa tám ảnh tĩnh của bạn, ảnh đầu làm bìa. Chọn ngôn ngữ ảnh bìa độc lập với video, chỉnh từng tiêu đề nếu muốn rồi tạo JPG 1280 × 720. NovaCut tự bố trí chữ, không tự vẽ tranh mới cho mỗi ý tưởng.
+4. **Xuất bản** bằng cách chọn tiếng Đức, Việt, Anh, Pháp, Tây Ban Nha, Ý, Bồ Đào Nha, Nhật, Hàn hoặc Trung. Có thể tắt dòng phụ đề thứ hai. Khi đảo tiếng đọc thành ngôn ngữ phụ đề, tiếng gốc chuyển xuống dòng hai. Mỗi bản gồm JPG, JSON, SRT và MP4 H.264/AAC 720p. Tải kết quả ở **Lịch sử podcast** hoặc tìm thư mục `Podcast_…` trong thư mục video đã chỉnh sửa.
+
+Giọng Edge cần Internet và gửi lời thoại đến Microsoft. Với bản Việt, có thể cài Piper và VieNeu Turbo ở **Công cụ GitHub** rồi bật **Đọc tiếng Việt trên máy**. Khi thiếu bản dịch, NovaCut gửi phần cần dịch đến Google Translate. Khi bị giới hạn dịch, thử lại sau hoặc tự điền bản dịch và tiêu đề. Máy cần phông chữ tương ứng cho tiếng Nhật, Trung, Hàn. Nếu thu âm bị gián đoạn, mở tập trong lịch sử và xuất lại để dùng các câu đã thu. Tránh thay đổi giọng hoặc cấp độ nếu muốn dùng lại bộ nhớ đệm.
 
 ### Hoạt hình tiếng Đức có phụ đề Đức – Việt
 
