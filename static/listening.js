@@ -9,14 +9,27 @@
     pt: "Bồ Đào Nha", ja: "Nhật", ko: "Hàn", zh: "Trung"};
   const codes = Object.keys(languages);
   const sample = {idea: "Chuyến tàu cuối", lang: "de", second: "vi", level: "B1", seconds: 630, provider: "local"};
-  const kinds = {draft: "Kịch bản", covers: "Ảnh bìa", render: "Podcast"};
+  const kinds = {draft: "Kịch bản", covers: "Ảnh bìa", render: "Podcast", preview: "Nghe thử"};
+  const languageTags = {de:"Deutsch", vi:"Tiếng Việt", en:"English", fr:"Français", es:"Español", it:"Italiano",
+    pt:"Português", ja:"日本語", ko:"한국어", zh:"中文"};
+  const storyTags = {de:"Deutsch-Podcast", vi:"Podcast luyện nghe", en:"Listening Podcast", fr:"Podcast en français",
+    es:"Podcast en español", it:"Podcast in italiano", pt:"Podcast em português", ja:"日本語ポッドキャスト",
+    ko:"한국어 팟캐스트", zh:"中文播客"};
+  const classicTags = {de:"Geschichten zum Hören", vi:"Truyện luyện nghe", en:"Listening stories", fr:"Histoires à écouter",
+    es:"Historias para escuchar", it:"Storie da ascoltare", pt:"Histórias para ouvir", ja:"物語で聞く練習",
+    ko:"이야기로 듣기 연습", zh:"故事听力练习"};
+  const sampleTitles = {de:"Der letzte Zug", vi:"Chuyến tàu cuối", en:"The Last Train", fr:"Le dernier train",
+    es:"El último tren", it:"L'ultimo treno", pt:"O último trem", ja:"最終列車", ko:"마지막 열차", zh:"末班列车"};
   const states = {running: "Đang chạy", done: "Hoàn tất", failed: "Có lỗi", cancelled: "Đã dừng"};
   const sampleLengths = [30, 60, 120, 180, 300, 600, 630];
   const presets = [...sampleLengths, 900, 1200, 1800, 2700, 3600, 5400];
   const chapterNames = {de: "Kapitel 1", vi: "Chương 1", en: "Chapter 1", fr: "Chapitre 1", es: "Capítulo 1",
     it: "Capitolo 1", pt: "Capítulo 1", ja: "第1章", ko: "제1장", zh: "第一章"};
   const checks = {covers: {}, render: {}}, titles = {};
-  let draft, pages = [], page = 0, dirty = false, images = [], selectedImage = 0, hasFiles = false;
+  const coverStyle = () => $("CoverStyle").value === "classic" ? "classic" : "story";
+  const natural = () => $("VoiceMode").value !== "practice";
+  const fitVoice = () => natural() && $("FitVoice").checked === true;
+  let draft, pages = [], page = 0, dirty = false, images = [], hasFiles = false;
   let current, timer, busy = false, historyToken = 0, initialized = false;
   const locked = () => busy || !!current;
   const visible = () => !document.hidden && !panel.classList.contains("hidden") &&
@@ -76,6 +89,55 @@
   }
   function localSample(c) {
     return /^(chuyến tàu cuối|der letzte zug)$/iu.test(c.idea) && c.level === "B1" && sampleLengths.includes(c.seconds);
+  }
+  const measure = node("canvas").getContext?.("2d");
+  function fitTitle() {
+    if (!measure || coverStyle() === "classic") return;
+    const field = $("ArtTitle"), text = field.textContent.toUpperCase().trim();
+    measure.font = '900 100px NovaCutMontserrat, "Arial Black", system-ui, sans-serif';
+    const width = s => measure.measureText(s).width;
+    const total = width(text);
+    let size = Math.min(102, 85200 / Math.max(1, total));
+    if (total > 1430) {
+      const cjk = ["ja","ko","zh"].includes(field.lang);
+      const words = cjk ? [...text] : text.split(/\s+/);
+      if (words.length > 1) {
+        const space = cjk ? 0 : width(" ");
+        let row = 0, longest = total;
+        for (const word of words) {
+          row += width(word);
+          longest = Math.min(longest, Math.max(row, total - row - space));
+          row += space;
+        }
+        size = Math.min(72, 85200 / Math.max(1, longest));
+      }
+    }
+    field.style.setProperty("--title-size", Math.max(30, size) / 12.8 + "cqw");
+  }
+  function artPreview() {
+    const c = config(), classic = coverStyle() === "classic";
+    const episode = matchesDraft() ? draft.episode : null;
+    const sampleReady = c.provider === "local" && $("Provider").value !== "manual" && localSample(c);
+    const source = episode?.title || (sampleReady ? sampleTitles[c.lang] : c.idea) || "Podcast mới";
+    let code = episode && selected("covers")[0] || c.lang;
+    let title = episode && titles[code].input.value.trim();
+    if (!title && code === c.second) title = episode?.subtitle;
+    if (!title && sampleReady && source === sampleTitles[c.lang]) title = sampleTitles[code];
+    // Don't pretend a new title is translated before the author requests it.
+    if (!title) { title = source; code = c.lang; }
+    $("ArtFrame").dataset.layout = coverStyle();
+    $("Badge").textContent = c.level;
+    $("ArtLanguage").textContent = languageTags[code];
+    $("ArtTitle").textContent = title.slice(0, 120);
+    $("ArtSubtitle").textContent = classic ? classicTags[code] : storyTags[code];
+    for (const field of ["ArtTitle", "ArtSubtitle", "ArtLanguage"]) $(field).lang = code;
+    const size = [...title].length * (["ja", "ko", "zh"].includes(code) ? 1.6 : 1);
+    $("ArtTitle").dataset.size = size < 17 ? "short" : size < 31 ? "medium" : "long";
+    fitTitle();
+    const url = images[0]?.url || base + (classic ? "/art/station" : "/art/story");
+    if ($("Art").dataset.url !== url) {
+      $("Art").src = $("Art").dataset.url = url;
+    }
   }
 
   // Keep the optional catalog out of the startup path and separate from jobs.
@@ -171,10 +233,6 @@
     const sampleReady = local && localSample(c);
     const summary = c.level + " · " + (valid ? clock(c.seconds) : "30–5.400 giây");
     $("Summary").textContent = summary + " · " + languages[c.lang] + (c.second ? " – " + languages[c.second] : "");
-    $("Badge").textContent = summary;
-    $("ArtTitle").textContent = matchesDraft() ? draft.episode.title : c.idea || "Podcast mới";
-    $("ArtSubtitle").textContent = matchesDraft() ? draft.episode.subtitle :
-      sampleReady ? "Mara và Jonas ở sân ga" : "Tiếng " + languages[c.lang];
     $("Manual").hidden = !manual;
     $("Connect").hidden = !["ollama", "cloud"].includes(c.provider);
     $("Draft").textContent = manual ? "Mở để chỉnh sửa" : "Viết kịch bản";
@@ -189,6 +247,7 @@
   }
   const selected = kind => codes.filter(code => checks[kind][code].checked);
   function describeOutput() {
+    artPreview();
     if (!draft) return;
     const cfg = draft.config, mismatch = !matchesDraft();
     $("Restore").hidden = !mismatch;
@@ -201,12 +260,33 @@
     $("Covers").disabled = mismatch || !covers.length;
     $("Render").disabled = mismatch || !videos.length;
     $("Covers").textContent = covers.length ? "Tạo " + covers.length + " ảnh bìa" : "Chọn ngôn ngữ ảnh bìa";
-    $("Render").textContent = videos.length ? "Dựng " + videos.length + " video × " + clock(cfg.seconds) : "Chọn ngôn ngữ video";
+    $("FitGroup").hidden = !natural();
+    if (!natural()) $("FitVoice").checked = false;
+    $("Render").textContent = videos.length ? "Dựng " + videos.length + " video" +
+      (fitVoice() ? " theo nhịp thoại" : " × " + clock(cfg.seconds)) : "Chọn ngôn ngữ video";
+    const chosen = $("PreviewLang").value;
+    $("PreviewLang").replaceChildren(...videos.map(code => new Option("Tiếng " + languages[code], code)));
+    $("PreviewLang").value = videos.includes(chosen) ? chosen : videos[0] || "";
+    $("PreviewLang").disabled = !videos.length;
+    $("Preview").disabled = mismatch || !videos.length;
+    $("Preview").textContent = videos.length ? "Nghe thử " + Math.min(4, draft.episode.lines.length) +
+      " câu đầu · " + languages[$("PreviewLang").value] : "Chọn ngôn ngữ video để nghe thử";
+    $("ModeInfo").textContent = fitVoice() ? "Đọc một lần, ngắt ngắn giữa các lượt nói. Thời lượng từng video theo giọng đọc, có thể ngắn hoặc dài hơn " +
+      clock(cfg.seconds) + "." : natural() ? "Ngắt ngắn giữa các lượt nói. Để đủ " + clock(cfg.seconds) +
+      ", NovaCut có thể phát lại hội thoại." : "Chừa khoảng nghỉ để bạn nhắc lại sau mỗi câu.";
     $("Offline").hidden = !videos.includes("vi");
+    $("OfflineLabel").textContent = natural() ? "Đọc tiếng Việt trên máy bằng hai giọng VieNeu Turbo" :
+      "Đọc tiếng Việt trên máy bằng Piper và VieNeu Turbo";
+    $("OpenAI").hidden = !natural();
+    if (!natural()) $("Expressive").checked = false;
+    const paid = $("Expressive").checked;
+    $("FeeBox").hidden = !paid;
     const local = videos.includes("vi") && $("LocalVi").checked;
+    $("SetupVoices").hidden = !local;
     $("RenderInfo").textContent = "Mỗi bản gồm MP4, SRT và ảnh bìa. " +
-      (local ? "Cài sẵn cả hai giọng Việt trong Công cụ GitHub. " : "") +
-      (videos.some(code => code !== "vi" || !local) ? "Giọng Edge cần Internet. " : "") +
+      (local ? "Giọng AI tiếng Việt chạy trên máy. Nếu chưa có Turbo, mở thiết lập VieNeu và bấm Cài Turbo cho Podcast." +
+        (natural() ? " " : " Chế độ luyện nhắc lại cần thêm Piper. ") : "") +
+      (!paid && videos.some(code => code !== "vi" || !local) ? "Giọng AI Edge cần Internet. " : "") +
       "NovaCut dùng Google Translate khi cần dịch.";
     for (const code of codes) titles[code].label.hidden = !(covers.includes(code) || videos.includes(code));
   }
@@ -237,7 +317,7 @@
       input.type = "text";
       input.maxLength = 120;
       input.lang = code;
-      input.oninput = markDirty;
+      input.oninput = () => { markDirty(); artPreview(); };
       titles[code] = {label, input};
       label.append(input);
       $("Titles").append(label);
@@ -247,6 +327,7 @@
   function markDirty() {
     dirty = true;
     if (hasFiles) $("ResultInfo").textContent = "Bản xuất trước khi chỉnh sửa";
+    if (!$("Audition").hidden) $("AudioNote").textContent = "Mẫu trước khi chỉnh sửa. Nghe thử lại để cập nhật.";
   }
   const leaveDraft = () => !dirty || confirm("Thay kịch bản đang chỉnh sửa? Hãy lưu tệp .json nếu muốn dùng lại.");
   function cleanEpisode(source, c) {
@@ -335,6 +416,9 @@
     const episode = cleanEpisode(source, c);
     const names = episode.speakers;
     draft = {episode, config: c, manual, names};
+    $("Expressive").checked = false;
+    $("PreviewLang").value = "";
+    audition();
     if (manual) $("Transcript").value = episode.lines.map(line =>
       (line.speaker === "female" ? "Nữ: " : "Nam: ") + line.text + (line.translation ? " | " + line.translation : "")).join("\n");
     dirty = false;
@@ -364,7 +448,8 @@
   };
   function download(type) {
     const {episode, config: c} = draft;
-    const text = type === "json" ? JSON.stringify({config: c, episode, titles: customTitles(codes)}, null, 2) :
+    const settings = {...c, natural: natural(), fit_voice: fitVoice(), cover_style: coverStyle(), local_vi: $("LocalVi").checked};
+    const text = type === "json" ? JSON.stringify({config: settings, episode, titles: customTitles(codes)}, null, 2) :
       [episode.title, episode.subtitle, ...episode.lines.map((line, i) => [
         line.chapter && line.chapter !== episode.lines[i-1]?.chapter ? line.chapter : "",
         (line.speaker === "female" ? "Nữ" : "Nam") + " · " + line.text, line.translation,
@@ -399,14 +484,14 @@
       c.idea ||= "Podcast";
       edit(data?.episode || data, c, true);
       restoreTitles(data?.titles);
+      restorePublication(cfg);
       files([]);
       message("Đã nhập kịch bản. Kiểm tra giọng và phụ đề trước khi xuất.");
     });
   };
 
   function backgrounds() {
-    selectedImage = Math.min(Math.max(0, images.length - 1), selectedImage);
-    $("Art").src = images[selectedImage]?.url || base + "/art/station";
+    artPreview();
     $("ImageCount").textContent = images.length ? images.length + "/8 ảnh nền" : "Nền mặc định";
     $("Images").hidden = $("Reset").hidden = !images.length;
     $("Pick").disabled = images.length >= 8;
@@ -416,11 +501,10 @@
       icon.src = image.url;
       const preview = button("", () => {
         images.unshift(images.splice(i, 1)[0]);
-        selectedImage = 0;
         backgrounds();
       });
       preview.title = "Đặt làm ảnh bìa";
-      preview.setAttribute("aria-pressed", String(i === selectedImage));
+      preview.setAttribute("aria-pressed", String(i === 0));
       preview.append(icon);
       const remove = button("×", () => { images.splice(i, 1); backgrounds(); });
       remove.setAttribute("aria-label", "Bỏ ảnh nền " + (i + 1));
@@ -429,7 +513,7 @@
     }));
   }
   $("Pick").onclick = () => $("File").click();
-  $("Reset").onclick = () => { images = []; selectedImage = 0; backgrounds(); };
+  $("Reset").onclick = () => { images = []; backgrounds(); };
   $("File").onchange = async () => {
     const list = Array.from($("File").files || []);
     $("File").value = "";
@@ -444,12 +528,32 @@
         const image = await api("/images", file, true);
         if (!image.id || !mediaURL(image.url)) throw Error("Chưa nhận được ảnh hợp lệ từ NovaCut.");
         images.push(image);
-        selectedImage = images.length - 1;
         backgrounds();
       }
       message("Đã thêm ảnh nền. Bấm ảnh nhỏ để chọn làm bìa.");
     });
   };
+  function audition(job, preserved = false) {
+    const audio = $("Audio");
+    audio.pause();
+    audio.removeAttribute("src");
+    audio.load();
+    $("AudioLink").removeAttribute("href");
+    $("Audition").hidden = true;
+    if (!job) return;
+    const file = job.files?.find(x => mediaURL(x.url) && /\.wav(?:$|\?)/i.test(x.url));
+    if (!file) return message("Không đọc được tệp nghe thử. Hãy thử lại.", true);
+    const c = job.config, code = c.languages[0];
+    const engine = c.expressive ? "OpenAI" : c.local_vi && code === "vi" ?
+      c.natural === false ? "Piper + VieNeu" : "VieNeu" : "Edge";
+    $("AudioLabel").textContent = "Tiếng " + languages[code] + " · " + engine +
+      (c.natural === false ? " · Nhắc lại" : " · Tự nhiên");
+    $("AudioNote").textContent = preserved ? "Mẫu đã lưu. Kịch bản đang chỉnh vẫn được giữ." : "";
+    audio.src = file.url;
+    $("AudioLink").href = file.url + (file.url.includes("?") ? "&" : "?") + "download=true";
+    $("Audition").hidden = false;
+    $("Audition").scrollIntoView({block: "nearest"});
+  }
   function preview(file) {
     $("Video").pause();
     $("Video").removeAttribute("src");
@@ -496,13 +600,22 @@
     catch (err) { message(err.message || "Chưa thể hoàn tất. Bấm Cập nhật để kiểm tra lại.", true); }
     finally { busy = false; controls(); }
   }
+  function historyLabel(job) {
+    const c = job.config || {}, langs = c.languages || [c.lang];
+    const spoken = ["render", "preview"].includes(job.kind);
+    const mode = !spoken ? "" : c.fit_voice ? "Một lượt" : c.natural ? "Tự nhiên" : "Nhắc lại";
+    const style = job.kind === "covers" ? c.cover_style === "story" ? "Minh họa" : "Cổ điển" : "";
+    const engine = !spoken ? "" : c.expressive ? "OpenAI" : c.local_vi ? "Cục bộ" : "Edge";
+    return [kinds[job.kind], langs.join("/").toUpperCase(), mode, style, engine,
+      c.idea?.slice(0, 46), states[job.status]].filter(Boolean).join(" · ");
+  }
   async function history(recover = false) {
     const token = ++historyToken;
     try {
       const jobs = await api("/jobs");
       if (token !== historyToken || !Array.isArray(jobs)) return;
       $("History").replaceChildren(new Option("Lịch sử podcast (" + jobs.length + ")", ""),
-        ...jobs.map(j => new Option([kinds[j.kind], j.config?.idea?.slice(0, 46), states[j.status]].filter(Boolean).join(" · "), j.id)));
+        ...jobs.map(j => new Option(historyLabel(j), j.id)));
       $("History").value = "";
       const job = jobs.find(j => j.status === "running");
       if (recover && job && !current && !busy && !draft) await openJob(job.id);
@@ -513,6 +626,21 @@
   function schedule() {
     clearTimeout(timer);
     if (current && visible()) timer = setTimeout(checkJob, 1800);
+  }
+  function restorePublication(c, kind) {
+    // An older completed export predates the new modes. Never enable a
+    // billable provider from history, imported JSON or a new manuscript.
+    const legacy = kind === "render" || kind === "covers";
+    $("CoverStyle").value = c.cover_style === "classic" || (legacy && !c.cover_style) ? "classic" : "story";
+    $("VoiceMode").value = c.natural === false || (legacy && c.natural == null) ? "practice" : "natural";
+    $("FitVoice").checked = c.fit_voice === true;
+    $("LocalVi").checked = Boolean(c.local_vi);
+    $("Expressive").checked = false;
+    const group = checks[kind === "preview" ? "render" : kind];
+    if (group && c.languages) {
+      for (const code of codes) group[code].checked = c.languages.includes(code);
+    }
+    describeOutput();
   }
   function receive(job) {
     if (!current || current.id !== job.id) return;
@@ -528,25 +656,25 @@
     }
     clearTimeout(timer);
     const load = current.restore;
+    const sampleJob = job.kind === "preview";
+    const keepDraft = sampleJob && draft && dirty;
     current = null;
-    if (job.episode && (load || job.kind === "draft")) {
+    if (job.episode && !keepDraft && (load || job.kind === "draft")) {
       const c = job.config;
       edit(job.episode, c, c.provider === "local" && !localSample(c));
       if (load) {
         images = (c.images || []).map(id => ({id, url: base + "/images/" + encodeURIComponent(id)}));
-        selectedImage = 0;
         backgrounds();
-        if (checks[job.kind] && c.languages) {
-          for (const code of codes) checks[job.kind][code].checked = c.languages.includes(code);
-        }
-        $("LocalVi").checked = Boolean(c.local_vi);
         restoreTitles(c.titles);
-        describeOutput();
+        restorePublication(c, job.kind);
+        if (sampleJob) files([]);
       }
     } else if (status === "done" && job.kind === "draft") {
       throw Error("Chưa đọc được kịch bản. Mở lại từ Lịch sử podcast.");
     }
-    if (status === "done" || load || job.files?.length) files(job.kind === "draft" ? [] : job.files);
+    if (sampleJob) {
+      if (status === "done") audition(job, load && keepDraft);
+    } else if (status === "done" || load || job.files?.length) files(job.kind === "draft" ? [] : job.files);
     history();
   }
   async function checkJob() {
@@ -593,13 +721,15 @@
     $("History").value = "";
     return openJob(id);
   };
-  $("Connect").onclick = () => document.getElementById("openAiHubBtn").click();
+  $("Connect").onclick = $("ConnectVoice").onclick = () => document.getElementById("openAiHubBtn").click();
   $("Sample").onclick = () => {
     if (locked() || !leaveDraft()) return;
     draft = null;
     dirty = false;
     $("Workspace").hidden = true;
     $("Transcript").value = "";
+    audition();
+    restorePublication({});
     restore(sample);
     files([]);
     message("Đã chọn Chuyến tàu cuối. Bấm Viết kịch bản để bắt đầu.");
@@ -640,28 +770,46 @@
   }
   function output(kind) {
     if (!draft || locked() || !matchesDraft()) return;
-    const selectedLanguages = selected(kind);
+    const auditionOnly = kind === "preview";
+    const selectedLanguages = auditionOnly ? selected("render").filter(code => code === $("PreviewLang").value) : selected(kind);
     if (!selectedLanguages.length) return;
     const c = draft.config;
     let episode;
     try { episode = cleanEpisode(draft.episode, c); }
     catch (err) { return message(err.message, true); }
-    if (kind === "render" && c.seconds > episode.lines.length * 32) {
+    if (kind === "render" && !fitVoice() && c.seconds > episode.lines.length * 32) {
       return message("Tập " + clock(c.seconds) + " cần ít nhất " + Math.ceil(c.seconds / 32) +
         " câu. Thêm lời thoại hoặc rút ngắn thời lượng.", true);
     }
     const summary = selectedLanguages.map(code => languages[code]).join(", ");
-    const local_vi = kind === "render" && selectedLanguages.includes("vi") && $("LocalVi").checked;
-    const voiceNote = local_vi ? " Bản Việt dùng hai giọng trên máy." +
+    const voice = kind === "render" || auditionOnly;
+    const expressive = voice && natural() && $("Expressive").checked === true;
+    const local_vi = voice && !expressive && selectedLanguages.includes("vi") && $("LocalVi").checked === true;
+    const voiceNote = expressive ? " Lời thoại sẽ được gửi đến OpenAI Realtime để tạo giọng AI. Yêu cầu này có thể tính phí vào tài khoản API của bạn." :
+      local_vi ? " Bản Việt dùng hai giọng AI trên máy." +
       (selectedLanguages.length > 1 ? " Các bản còn lại gửi lời thoại đến Microsoft Edge." : "") :
-      " Microsoft Edge sẽ nhận lời thoại để tạo giọng.";
-    const question = kind === "render" ?
-      "Dựng " + selectedLanguages.length + " video, mỗi bản " + clock(c.seconds) + " (" + summary + ")?" + voiceNote :
-      "Tạo ảnh bìa theo các ngôn ngữ đã chọn (" + summary + ")?";
+      " Microsoft Edge sẽ nhận lời thoại để tạo giọng AI.";
+    let question = "Tạo ảnh bìa theo các ngôn ngữ đã chọn (" + summary + ")?";
+    if (auditionOnly) question = "Nghe thử " + Math.min(4, episode.lines.length) + " câu đầu bằng tiếng " + summary + "?" + voiceNote;
+    if (kind === "render") {
+      const length = fitVoice() ? "đọc một lượt theo nhịp thoại, từng bản có thể ngắn hoặc dài hơn " : "mỗi bản ";
+      question = "Dựng " + selectedLanguages.length + " video (" + summary + "), " + length + clock(c.seconds) + "?" + voiceNote;
+    }
     if (!confirm(question + " NovaCut dùng Google Translate nếu cần bản dịch.")) return;
-    return launch(kind, {...c, episode, local_vi, languages: selectedLanguages, titles: customTitles(selectedLanguages), images: images.map(x => x.id)});
+    if (auditionOnly) audition();
+    return launch(kind, {...c, episode, local_vi, ...(voice ? {expressive} : {}),
+      ...(kind === "render" ? {fit_voice: fitVoice()} : {}),
+      cover_style: coverStyle(), natural: natural(), languages: selectedLanguages,
+      titles: customTitles(selectedLanguages), images: images.map(x => x.id)});
   }
-  $("LocalVi").onchange = describeOutput;
+  $("VoiceMode").onchange = $("LocalVi").onchange = $("Expressive").onchange = event => {
+    if (event.target === $("LocalVi") && $("LocalVi").checked) $("Expressive").checked = false;
+    if (event.target === $("Expressive") && $("Expressive").checked) $("LocalVi").checked = false;
+    if (!$("Audition").hidden) $("AudioNote").textContent = "Bạn đã đổi cài đặt giọng. Nghe thử lại để cập nhật.";
+    describeOutput();
+  };
+  $("FitVoice").onchange = $("PreviewLang").onchange = describeOutput;
+  $("Preview").onclick = () => output("preview");
   $("Covers").onclick = () => output("covers");
   $("Render").onclick = () => output("render");
 
@@ -672,6 +820,11 @@
     else if (!initialized) { initialized = true; history(true); }
   }
   setupLanguages();
+  $("CoverStyle").value = "story";
+  $("VoiceMode").value = "natural";
+  $("Expressive").checked = false;
+  $("FitVoice").checked = false;
+  document.fonts?.addEventListener("loadingdone", fitTitle);
   restore(sample);
   controls();
   const observer = new MutationObserver(visibility);

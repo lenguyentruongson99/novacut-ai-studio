@@ -2640,11 +2640,25 @@
               </div>
             </div>
             <div class="ls-column">
-              <div class="ls-art">
-                <img id="listenArt" alt="Hình nền xem trước" loading="lazy" src="/api/listening/art/station" />
-                <div><span id="listenBadge">B1 · 10:30</span><strong id="listenArtTitle">Chuyến tàu cuối</strong>
-                  <span id="listenArtSubtitle">Mara và Jonas ở sân ga</span>
-                </div>
+              <label class="ls-layout">Bố cục ảnh bìa
+                <select id="listenCoverStyle">
+                  <option value="story" selected>Minh họa · Chữ xanh viền trắng</option>
+                  <option value="classic">Cổ điển · Chữ trắng và vàng</option>
+                </select>
+              </label>
+              <div id="listenArtFrame" class="ls-art" data-layout="story" role="group" aria-label="Bố cục xem trước">
+                <img id="listenArt" alt="Hình nền xem trước" loading="lazy" src="/api/listening/art/story" />
+                <span id="listenBadge">B1</span>
+                <span id="listenTag">
+                  <span id="listenArtLanguage">DEUTSCH</span>
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" aria-hidden="true">
+                    <path d="M3 15v-3a9 9 0 0 1 18 0v3"/>
+                    <rect x="3" y="12" width="5" height="9" rx="2"/><rect x="16" y="12" width="5" height="9" rx="2"/>
+                  </svg>
+                </span>
+                <strong id="listenArtTitle">Der letzte Zug</strong>
+                <span id="listenArtSubtitle">Deutsch-Podcast</span>
+                <span class="ls-signature" aria-hidden="true">NOVACUT</span>
               </div>
               <div id="listenImages" class="ls-images" hidden></div>
               <div class="ls-row">
@@ -2699,8 +2713,38 @@
             <div class="ls-group">
               <div class="ls-row"><h4>Video MP4 và phụ đề SRT</h4><button type="button" id="listenAllVideos">Chọn tất cả</button></div>
               <div id="listenVideoLanguages" class="ls-checks" role="group" aria-label="Ngôn ngữ video"></div>
+              <div class="ls-pair">
+                <label>Nhịp đọc
+                  <select id="listenVoiceMode" aria-describedby="listenModeInfo">
+                    <option value="natural" selected>Hội thoại tự nhiên</option>
+                    <option value="practice">Luyện nhắc lại</option>
+                  </select>
+                </label>
+                <label>Nghe thử bằng<select id="listenPreviewLang"></select></label>
+              </div>
+              <div id="listenFitGroup" class="ls-checks">
+                <label><input type="checkbox" id="listenFitVoice" aria-describedby="listenModeInfo" />Theo nhịp thoại · chỉ đọc một lượt</label>
+              </div>
+              <p id="listenModeInfo"></p>
               <div id="listenOffline" class="ls-checks" hidden>
-                <label><input type="checkbox" id="listenLocalVi" />Đọc tiếng Việt trên máy bằng Piper và VieNeu Turbo</label>
+                <label><input type="checkbox" id="listenLocalVi" /><span id="listenOfflineLabel">Đọc tiếng Việt trên máy</span></label>
+              </div>
+              <button type="button" id="listenSetupVoices" aria-haspopup="dialog" aria-controls="ghDialog" hidden>Mở thiết lập VieNeu Turbo</button>
+              <div id="listenOpenAI" class="ls-checks">
+                <label><input type="checkbox" id="listenExpressive" aria-describedby="listenFee" />Diễn cảm bằng OpenAI · tính phí</label>
+              </div>
+              <div id="listenFeeBox" hidden>
+                <p id="listenFee">Giọng AI Marin và Cedar qua OpenAI Realtime. Nghe thử và dựng phim đều gửi lời thoại đến OpenAI và có thể tính phí. Mở Kết nối AI để nhập khóa API OpenAI. Đăng nhập ChatGPT trên web chưa đủ để dùng API.</p>
+                <button type="button" id="listenConnectVoice">Kết nối AI</button>
+              </div>
+              <button type="button" id="listenPreview" aria-controls="listenAudition">Nghe thử giọng</button>
+              <div id="listenAudition" hidden>
+                <div class="ls-row">
+                  <strong id="listenAudioLabel">Giọng đọc mẫu</strong>
+                  <a id="listenAudioLink" download>Tải WAV</a>
+                </div>
+                <audio id="listenAudio" controls preload="metadata" aria-labelledby="listenAudioLabel"></audio>
+                <p id="listenAudioNote" role="status"></p>
               </div>
               <p id="listenRenderInfo"></p>
               <button type="button" class="ls-primary" id="listenRender">Dựng podcast</button>
@@ -4663,6 +4707,13 @@
         </div>
         <p id="ghDescription"></p>
         <p id="ghState" role="status"></p>
+        <fieldset id="ghPodcast" hidden>
+          <legend>Giọng tiếng Việt cho Podcast</legend>
+          <div class="gh-line">
+            <button type="button" class="gh-primary" id="ghInstallTurbo" aria-describedby="ghTurboState" hidden>Cài Turbo cho Podcast</button>
+            <p id="ghTurboState" role="status"></p>
+          </div>
+        </fieldset>
         <fieldset id="ghActions">
           <legend>Dùng công cụ</legend>
           <div id="ghJump" hidden>

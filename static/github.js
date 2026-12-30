@@ -44,7 +44,7 @@
 
   function controls() {
     const locked = pending || refreshing || running();
-    for (const name of ["Install", "Start", "Source", "All", "Actions"]) $(name).disabled = locked;
+    for (const name of ["Install", "InstallTurbo", "Start", "Source", "All", "Actions"]) $(name).disabled = locked;
     $("Refresh").disabled = pending || refreshing;
     $("Choose").disabled = $("Projects").inert = pending || refreshing;
   }
@@ -153,6 +153,12 @@
     $("Setup").open = !current.ready;
     $("Guide").textContent = current.setup || "";
     $("Install").hidden = !current.can_install;
+    const turbo = id === "vieneu" && current.can_install_turbo === true;
+    $("Podcast").hidden = !turbo && !(id === "vieneu" && current.turbo_ready);
+    $("InstallTurbo").hidden = !turbo;
+    $("TurboState").textContent = current.turbo_ready ?
+      "Đã có VieNeu Turbo cho Podcast. Chọn Đọc tiếng Việt trên máy trong mục Podcast để nghe thử." :
+      "Hai giọng Việt cho Podcast. Bộ Turbo và trình giải mã MOSS cài riêng, giữ nguyên bản Nano nếu đã có.";
     $("Start").hidden = !current.can_start;
     $("Source").hidden = !!current.source_present;
     $("Present").hidden = !current.source_present;
@@ -252,10 +258,13 @@
   }
 
   async function setup(action, all = false) {
+    if (pending || refreshing || running()) return;
+    if (action === "install-turbo" && (current?.id !== "vieneu" || !current.can_install_turbo)) return;
     const name = all ? "tất cả dự án chưa tải" : current.name;
     const question = {
       source: "Tải mã nguồn của " + name + " về máy? Cần Internet và có thể tốn nhiều dung lượng. Mã nguồn không tự chạy.",
       install: "Tải và cài " + name + " trên máy này? Quá trình cài đặt có thể cần thêm dung lượng và tải các thư viện đi kèm.",
+      "install-turbo": "Tải và cài riêng VieNeu v3 Turbo cùng bộ giải mã MOSS để đọc tiếng Việt trong Podcast? Gói tùy chọn này cần Internet và dung lượng trống trên ổ đĩa. NovaCut sẽ giữ nguyên bản Nano nếu đã cài.",
       start: "Khởi động " + name + " trên máy này?",
     }[action];
     if (!confirm(question)) return;
@@ -269,13 +278,14 @@
   }
   $("Source").onclick = () => setup("source");
   $("Install").onclick = () => setup("install");
+  $("InstallTurbo").onclick = () => setup("install-turbo");
   $("Start").onclick = () => setup("start");
   $("All").onclick = () => setup("source", true);
   $("Choose").onchange = () => choose($("Choose").value);
   $("Refresh").onclick = () => refresh();
   $("Close").onclick = () => dialog.close();
   dialog.addEventListener("keydown", e => e.stopPropagation());
-  $("Open").onclick = () => {
+  async function openDialog(project) {
     if (!dialog.open) dialog.showModal();
     const idea = plan("Idea").value.trim();
     for (const field of ["Prompt", "Topic"]) {
@@ -286,8 +296,11 @@
     }
     const ratio = plan("Ratio").value;
     if (["9:16", "16:9", "1:1"].includes(ratio)) $("Ratio").value = $("Aspect").value = ratio;
-    return refresh();
-  };
+    await refresh();
+    if (project && dialog.open) choose(project);
+  }
+  $("Open").onclick = () => openDialog();
+  document.getElementById("listenSetupVoices").onclick = () => openDialog("vieneu");
 
   $("Go").onclick = () => {
     const id = current.id;
