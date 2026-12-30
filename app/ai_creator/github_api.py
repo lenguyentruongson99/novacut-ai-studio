@@ -182,6 +182,9 @@ async def overview(request: Request):
                              url="https://github.com/" + meta["repo"], commit=meta["commit"],
                              source_present=sources[key], can_install=not installed and _can_install(key),
                              can_start=not online.get(key) and github_setup.can_start(key)))
+        if key == "vieneu":
+            turbo = github_setup.installed("vieneu-turbo")
+            projects[-1].update(turbo_ready=turbo, can_install_turbo=not turbo and _can_install("vieneu-turbo"))
     jobs = request.app.state.github_jobs
     return dict(projects=projects, models=models, selected_model=model, checkpoints=images["comfyui"]["checkpoints"],
                 free_gb=round(shutil.disk_usage(BASE_DIR).free / 1e9, 1), job=next(reversed(jobs.values()), None))
@@ -196,7 +199,7 @@ class Selection(Payload):
 
 
 class Setup(Payload):
-    action: Literal["source", "install", "start"]
+    action: Literal["source", "install", "install-turbo", "start"]
 
 
 class Topic(Payload):
@@ -280,6 +283,9 @@ async def setup(request: Request, project: str, req: Setup):
         raise HTTPException(404, "Không có công cụ này.")
     if req.action == "source":
         return _submit(request, project, github_sources.download, project)
+    if (req.action == "install-turbo" and project == "vieneu"
+            and _can_install("vieneu-turbo") and not github_setup.installed("vieneu-turbo")):
+        return _submit(request, project, _install, "vieneu-turbo")
     if req.action == "install" and _can_install(project):
         return _submit(request, project, _install, project)
     if req.action == "start" and github_setup.can_start(project):

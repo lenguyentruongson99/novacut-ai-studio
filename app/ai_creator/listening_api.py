@@ -61,6 +61,10 @@ class Episode(BaseModel):
 
 class Publication(Options):
     local_vi: bool = False
+    natural: bool = True
+    fit_voice: bool = False
+    expressive: bool = Field(default=False, strict=True)
+    cover_style: Literal["classic", "story"] = "story"
     languages: list[Lang] = Field(min_length=1, max_length=10)
     titles: dict[Lang, Annotated[str, StringConstraints(max_length=120)]] = Field(default_factory=dict)
     images: list[ID] = Field(default_factory=list, max_length=8)
@@ -70,6 +74,10 @@ class Publication(Options):
     def targets(self):
         if len(set(self.languages)) != len(self.languages):
             raise ValueError("Mỗi ngôn ngữ chỉ chọn một lần.")
+        if self.expressive and (self.local_vi or not self.natural):
+            raise ValueError("Chỉ chọn một nguồn giọng. Giọng diễn cảm cần chế độ hội thoại tự nhiên.")
+        if self.fit_voice and not self.natural:
+            raise ValueError("Chọn hội thoại tự nhiên để theo nhịp giọng đọc.")
         return self
 
 
@@ -180,8 +188,14 @@ class Job:
             else:
                 await self.localize()
             self.check()
-            self.state.update(status="done",progress=100,message="Đã viết xong kịch bản." if self.kind=="draft"
-                              else "Đã lưu kết quả trong thư mục video đã chỉnh sửa.")
+            messages = {"draft": "Đã viết xong kịch bản.",
+                        "preview": "Đã tạo bản nghe thử bằng giọng AI. Bấm phát để kiểm tra hai vai."}
+            if self.kind == "render" and self.state.get("durations"):
+                times = [f"{code.upper()} {round(sec)//60}:{round(sec)%60:02}"
+                         for code,sec in self.state["durations"].items()]
+                messages["render"] = "Đã lưu video với giọng AI · " + " · ".join(times)
+            self.state.update(status="done", progress=100, message=messages.get(
+                self.kind, "Đã lưu kết quả trong thư mục video đã chỉnh sửa."))
         except asyncio.CancelledError:
             self.state.update(status="cancelled",message="Đã dừng. Bạn vẫn có thể tải các tệp đã hoàn tất.")
         except ValidationError:
@@ -196,6 +210,25 @@ class Job:
 
     async def localize(self):
         req, episode = self.req, self.state["episode"]
+        if self.kind == "preview":
+            lang = req.languages[0]
+            sample = dict(episode, lines=episode["lines"][:4])
+            # Audition only the requested spoken track. No artwork, subtitle
+            # translation, or expensive processing of the remaining chapters.
+            if lang == req.second and all(t["translation"].strip() for t in sample["lines"]):
+                sample["lines"] = [dict(t, text=t["translation"]) for t in sample["lines"]]
+                sample["lang"] = lang
+            elif lang != req.lang:
+                sample = await asyncio.to_thread(_version, sample, lang, "",
+                                                 lambda p,m: self.advance(p * .15, m))
+            self.check()
+            await listening_render.render_preview(
+                sample, lang, req.level, self.folder,
+                lambda n, t, m: self.advance(15 + n * 84 / max(1,t), m),
+                lambda: self.cancelled, voice_cache=ROOT, local_vi=req.local_vi and lang == "vi",
+                natural=req.natural, expressive=req.expressive)
+            self.publish(self.folder / "preview.wav", f"NovaCut-{req.level}-{lang}-preview.wav")
+            return
         pics = _pictures(req)
         total = len(req.languages)
         for idx, lang in enumerate(req.languages):
@@ -214,17 +247,21 @@ class Job:
                 title = await asyncio.to_thread(_title,req,lang,episode)
             self.check()
             cover = self.folder / (lang+".jpg")
-            await asyncio.to_thread(draw_cover,pics[0],cover,lang,req.level,title)
+            source = ART / "story.png" if req.cover_style == "story" and not req.images else pics[0]
+            await asyncio.to_thread(draw_cover, source, cover, lang, req.level, title, style=req.cover_style)
             self.publish(cover,prefix+".jpg")
             if self.kind == "covers": continue
             _json(self.folder/"script.json", content)
             self.publish(self.folder/"script.json",prefix+".json")
             dest = self.folder / lang
             dest.mkdir(exist_ok=True)
-            await listening_render.render_episode(
+            duration = await listening_render.render_episode(
                 content,lang,second,req.level,req.seconds,pics,dest,
                 lambda n,t,m:update(15+84*n/max(t,1),m),lambda:self.cancelled,
-                voice_cache=ROOT, local_vi=req.local_vi and lang == "vi")
+                voice_cache=ROOT, local_vi=req.local_vi and lang == "vi",
+                natural=req.natural, expressive=req.expressive, fit_voice=req.fit_voice)
+            if duration:
+                self.state.setdefault("durations",{})[lang] = duration
             for ext in ("srt","mp4"):
                 self.publish(dest/("movie.mp4" if ext=="mp4" else "subtitles.srt"),prefix+"."+ext)
 
@@ -250,9 +287,13 @@ def _start(request,kind,req):
     active = request.app.state.listening_active
     if active:
         raise HTTPException(409,"Đang xử lý một tập. Chờ hoàn tất hoặc dừng tập đang chạy.")
-    if kind == "render" and req.seconds > 32*len(req.episode.lines):
+    if kind == "render" and not req.fit_voice and req.seconds > 32*len(req.episode.lines):
         raise HTTPException(422,"Kịch bản quá ngắn. Hãy thêm câu hoặc giảm thời lượng.")
-    if isinstance(req, Publication): _pictures(req)
+    if kind == "preview" and len(req.languages) != 1:
+        raise HTTPException(422,"Chọn một ngôn ngữ để nghe thử.")
+    if kind == "covers" and req.expressive:
+        raise HTTPException(422,"Chế độ ảnh bìa không sử dụng giọng đọc.")
+    if kind in ("render", "covers"): _pictures(req)
     job = Job(kind,req)
     task = asyncio.create_task(job.run())
     active[job.id] = (job,task)
@@ -273,6 +314,11 @@ async def covers(request:Request, req:Publication):
 @router.post("/render",status_code=202)
 async def render(request:Request, req:Publication):
     return _start(request,"render",req)
+
+
+@router.post("/preview",status_code=202)
+async def preview(request:Request, req:Publication):
+    return _start(request,"preview",req)
 
 
 def _status(request,jid):
@@ -318,13 +364,13 @@ def file(jid:ID,name:str,download:bool=False):
     data = _read_job(jid)
     folder = Path(data["output"])
     path = folder/name
-    if (not re.fullmatch(r"NovaCut-[a-zA-Z0-9-]+\.(?:jpg|mp4|srt|json)",name)
+    if (not re.fullmatch(r"NovaCut-[a-zA-Z0-9-]+\.(?:jpg|mp4|srt|json|wav)",name)
             or folder.name!="Podcast_"+jid or folder.is_symlink() or path.is_symlink() or not path.is_file()
             or not any(file["label"]==name for file in data["files"])):
         raise HTTPException(404,"Tệp đã được di chuyển hoặc không tồn tại.")
     return FileResponse(path,filename=name,content_disposition_type="attachment" if download else "inline",
                         media_type={".mp4":"video/mp4",".jpg":"image/jpeg",".json":"application/json",
-                                    ".srt":"application/x-subrip"}[path.suffix])
+                                    ".srt":"application/x-subrip", ".wav":"audio/wav"}[path.suffix])
 
 
 @router.post("/images")
@@ -363,3 +409,13 @@ def picture(iid:ID):
 @router.get("/art/station")
 def station():
     return FileResponse(ART/"station.png",media_type="image/png")
+
+
+@router.get("/art/story")
+def story():
+    return FileResponse(ART/"story.png", media_type="image/png")
+
+
+@router.get("/art/font")
+def display_font():
+    return FileResponse(ART/"Montserrat.ttf", media_type="font/ttf")

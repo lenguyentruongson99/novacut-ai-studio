@@ -16,13 +16,15 @@ from dotenv import dotenv_values
 
 from ..config import BASE_DIR, venv_executable
 from . import github_checkout
-from .local_voice import _PENDING, _isolated_python, available_voices
+from .local_voice import (_PENDING, _TURBO_MARKER, PODCAST_PRESETS, _isolated_python,
+                          available_voices, podcast_python)
 from .muse_pool import QueueError
 
 Progress = Callable[[int, str], None]
 _PYTHON = {
     "piper": ("3.12", "piper-tts==1.9.2"),
     "vieneu": ("3.12", "vieneu==3.9.2"),
+    "vieneu-turbo": ("3.13", "vieneu==3.8.4"),
     "iopaint": ("3.11", "IOPaint==1.6.0"),
     "webui": ("3.12", "open-webui==0.14.3"),
 }
@@ -33,6 +35,34 @@ _PORTS = {"webui": 8081, "iopaint": 8089, "comfyui": 8188, "moneyprinter": 8080,
 _SOURCES = {"comfyui": "NOVACUT_COMFYUI_DIR", "moneyprinter": "NOVACUT_MPT_DIR"}
 _services: dict[str, asyncio.subprocess.Process] = {}
 _busy: set[str] = set()
+
+# Use only the CPU inference dependencies. The upstream web UI and training
+# stack are unnecessary for Podcast and can be incompatible with the main app.
+_TURBO_DEPS = (
+    "sea-g2p==0.10.0", "onnxruntime>=1.20,<2", "numpy>=2,<3", "soundfile>=0.12",
+    "soxr>=0.5", "kaldi-native-fbank>=1.20", "tokenizers>=0.20", "huggingface_hub>=1,<3", "PyYAML",
+)
+_TURBO_CHECK = """
+import os, sys
+os.environ.update(HF_HUB_DISABLE_TELEMETRY="1", HF_HUB_DISABLE_IMPLICIT_TOKEN="1")
+offline = sys.argv[1] == "check"
+if offline:
+    os.environ.update(HF_HUB_OFFLINE="1", TRANSFORMERS_OFFLINE="1")
+    from functools import partial
+    import huggingface_hub as hub
+    hub.hf_hub_download = partial(hub.hf_hub_download, local_files_only=True)
+    hub.snapshot_download = partial(hub.snapshot_download, local_files_only=True)
+from vieneu import Vieneu
+engine = Vieneu(mode="v3turbo", device="cpu", threads=3)
+voices = {name for _, name in engine.list_preset_voices()}
+for choices in %s:
+    name = next(voice for voice in choices if voice in voices)
+    if offline:
+        import numpy as np
+        samples = engine.infer("Xin chào.", voice=name, temperature=.74)
+        if len(samples) < 1000 or not np.isfinite(samples).all() or np.max(np.abs(samples)) < .001:
+            raise ValueError("Missing audio")
+""" % ascii(list(PODCAST_PRESETS.values()))
 
 
 def _root() -> Path:
@@ -141,6 +171,8 @@ def can_install(project: str) -> bool:
 
 
 def installed(project: str) -> bool:
+    if project == "vieneu-turbo":
+        return podcast_python() is not None
     if project == "ollama":
         return bool(_tool("ollama"))
     if project in _SOURCES:
@@ -223,11 +255,23 @@ async def _install_python(project: str, path: Path, progress: Progress) -> None:
         await _run([uv, "--no-config", "venv", "--python", version, str(path)], path.parent, "Tạo môi trường")
     if not _executable(python):
         raise QueueError("Môi trường Python riêng bị thiếu hoặc hỏng.")
-    if project == "vieneu":
+    if project in ("vieneu", "vieneu-turbo"):
         # The import is available before the separate model fetch finishes.
         # An interrupted download must remain ineligible until a successful retry.
         (path / _PENDING).touch()
     progress(28, f"Đang cài {package}.")
+    if project == "vieneu-turbo":
+        pip = [uv, "--no-config", "pip", "install", "--python", str(python)]
+        await _run([*pip, *_TURBO_DEPS], path, "Cài thư viện đọc tiếng Việt")
+        await _run([*pip, "--no-deps", package], path, "Cài VieNeu Turbo")
+        check = [str(python), "-I", "-B", "-X", "utf8", "-c", _TURBO_CHECK]
+        progress(60, "Đang tải mô hình VieNeu Turbo và bộ giải mã MOSS.")
+        await _run([*check, "download"], path, "Tải VieNeu Turbo và MOSS")
+        progress(90, "Đang thử hai giọng Podcast khi ngoại tuyến.")
+        await _run([*check, "check"], path, "Kiểm tra hai giọng ngoại tuyến")
+        (path / _TURBO_MARKER).touch()
+        (path / _PENDING).unlink()
+        return
     # IOPaint 1.6 ships Gradio 4 and an older Typer extension.
     compat = ["numpy<2", "typer<0.16", "click<8.2", "pydantic<2.11"] if project == "iopaint" else []
     await _run([uv, "--no-config", "pip", "install", "--python", str(python), package, *compat],

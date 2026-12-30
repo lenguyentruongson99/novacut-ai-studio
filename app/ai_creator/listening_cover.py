@@ -4,6 +4,7 @@ from __future__ import annotations
 import os
 import sys
 import unicodedata
+from functools import lru_cache
 from pathlib import Path
 from PIL import Image, ImageOps, ImageDraw, ImageFont, UnidentifiedImageError
 
@@ -84,7 +85,7 @@ def _layout(text, lang, width):
     raise ValueError("Tiêu đề quá dài để đọc rõ trên ảnh bìa. Hãy chia từ dài hoặc đặt tiêu đề ngắn hơn.")
 
 
-def draw_cover(image: Path, output: Path, lang: str, level: str, title: str):
+def _classic_cover(image: Path, output: Path, lang: str, level: str, title: str):
     page = artwork(image)
     # Keep the right side free for the subject. The opposite side carries
     # typography in the same position across all language editions.
@@ -111,3 +112,120 @@ def draw_cover(image: Path, output: Path, lang: str, level: str, title: str):
         d.rounded_rectangle((x,634-height//2,x+4,634+height//2),radius=2,fill=gold)
     d.text((141,632),TAGS[lang],font=_font(31,lang),anchor="lm",fill=white)
     page.save(output,"JPEG",quality=94,subsampling=0,optimize=True)
+
+
+PODCAST_TAGS = {
+    "de": "Deutsch-Podcast", "vi": "Podcast luyện nghe", "en": "Listening Podcast",
+    "es": "Podcast en español", "it": "Podcast in italiano", "pt": "Podcast em português",
+    "fr": "Podcast en français", "ja": "日本語ポッドキャスト", "ko": "한국어 팟캐스트", "zh": "中文播客",
+}
+
+
+@lru_cache(maxsize=36)
+def _display_font(size, lang, weight=900):
+    if lang in CJK:
+        return _font(size,lang,True)
+    # Montserrat includes Vietnamese marks in the same face as the Latin titles.
+    # The unmodified font and its OFL are distributed alongside this module.
+    font = ImageFont.truetype(str(Path(__file__).with_name("Montserrat.ttf")), size)
+    font.set_variation_by_axes([weight])
+    return font
+
+
+def _story_lines(title, lang):
+    text = " ".join(unicodedata.normalize("NFC",title).upper().split())
+    if not text:
+        raise ValueError("Nhập tiêu đề ảnh bìa.")
+    # A short hook reads best on a single line. For a longer title balance
+    # both lines by rendered width, including marks and wide glyphs.
+    units = list(text) if lang in CJK else text.split()
+    joiner = "" if lang in CJK else " "
+    def widths(f):
+        return [f.getlength(s) for s in units], f.getlength(joiner)
+    measure = _display_font(100,lang)
+    total = measure.getlength(text)
+    options = [[text]]
+    if total > 1430 and len(units)>1:
+        spans,space = widths(measure)
+        target = sum(spans)+space*(len(units)-1)
+        cuts = [(abs(sum(spans[:i])+space*(i-1)-(target-space)/2),i) for i in range(1,len(units))]
+        i = min(cuts)[1]
+        options.insert(0,[joiner.join(units[:i]).strip(),joiner.join(units[i:]).strip()])
+    for rows in options:
+        size = min(102 if len(rows)==1 else 72, int(86900/max(1, max(measure.getlength(s) for s in rows))))
+        while size>=30:
+            font = _display_font(size,lang)
+            boxes = [font.getbbox(s) for s in rows]
+            h = sum(b-t for l,t,r,b in boxes)
+            if h <= (112 if len(rows)==1 else 135) and max(r-l for l,t,r,b in boxes)<=871:
+                return font,rows,boxes
+            size -= 1
+    raise ValueError("Tiêu đề bìa quá dài. Đặt tiêu đề ngắn hơn để đọc rõ trên điện thoại.")
+
+
+def _center(draw, xy, label, font, fill, stroke=0, edge=None):
+    l,t,r,b = font.getbbox(label)
+    draw.text((round(xy[0]-(l+r)/2), round(xy[1]-(t+b)/2)), label, font=font,
+              fill=fill, stroke_width=stroke, stroke_fill=edge or fill)
+
+
+def _badge(page, level):
+    # Draw the circular badge at double resolution so the rings stay
+    # smooth on the 1280px export, including when reduced to phone size.
+    badge = Image.new("RGBA",(696,696))
+    d = ImageDraw.Draw(badge)
+    d.ellipse((46,52,654,660),fill=(46,28,26,72))
+    d.ellipse((47,47,649,649),fill="#fffefa")
+    for box,start,end,w in [((30,34,665,667),-138,178,6),((20,44,678,657),30,289,4),
+                            ((39,13,665,680),155,402,4),((12,25,688,684),244,353,3)]:
+        d.arc(box,start,end,fill=(255,255,255,246),width=w)
+    size=370
+    font = _display_font(size,"en")
+    if font.getlength(level)>538:
+        font=_display_font(int(size*538/font.getlength(level)),"en")
+    _center(d,(348,354),level,font,"#ffd43d",14,"#fff1a4")
+    _center(d,(348,348),level,font,"#ffac00",5,"#ffd538")
+    small=badge.resize((348,348),Image.Resampling.LANCZOS)
+    page.paste(small,(3,360),small)
+
+
+def _language_chip(draw,lang):
+    label=LABELS[lang]
+    font=_display_font(40,lang,900)
+    width=round(font.getlength(label))
+    x=1259-107-width
+    draw.rounded_rectangle((x,16,1259,92),radius=23,fill="#112750",outline="#fffdf3",width=3)
+    _center(draw,(x+22+width/2,54),label,font,"#ffffff",1 if lang in CJK else 0)
+    # Small original headphones mark; keep the language readable at a glance.
+    draw.ellipse((1191,23,1252,84),fill="#ffcc36")
+    draw.arc((1202,35,1240,74),180,360,fill="#102753",width=6)
+    for left in (1202,1229):
+        draw.rounded_rectangle((left,52,left+11,69),radius=4,fill="#102753")
+
+
+def draw_cover(image: Path, output: Path, lang: str, level: str, title: str, *, style="story"):
+    if style=="classic":
+        return _classic_cover(image,output,lang,level,title)
+    if style!="story":
+        raise ValueError("Kiểu ảnh bìa chưa được hỗ trợ.")
+    page=artwork(image)
+    fade=Image.new("L",(1,720))
+    fade.putdata([round(169*(max(0,y-355)/365)**1.02) for y in range(720)])
+    page=Image.composite(Image.new("RGB",page.size,"#1b1123"),page,fade.resize(page.size))
+    _badge(page,level)
+    draw=ImageDraw.Draw(page)
+    _language_chip(draw,lang)
+    font,rows,boxes=_story_lines(title,lang)
+    heights=[b-t for l,t,r,b in boxes]
+    gap=max(11,round(font.size*.23))
+    y=551-sum(heights)-gap*(len(rows)-1)
+    for row,h in zip(rows,heights):
+        center=round(y+h/2)
+        outline=max(4,round(font.size*.081))
+        _center(draw,(802,center+5),row,font,"#252237",outline+2)
+        _center(draw,(802,center),row,font,"#fcfefa",outline)
+        _center(draw,(802,center),row,font,"#00bade",2 if lang in CJK else 0)
+        y+=h+gap
+    _center(draw,(802,599),PODCAST_TAGS[lang],_display_font(48,lang,850),"#ffffff",3,"#3e3039")
+    _center(draw,(802,660),"N O V A C U T",_display_font(28,"en",750),"#fff7e5",2,"#422f30")
+    page.save(output,"JPEG",quality=95,subsampling=0,optimize=True)

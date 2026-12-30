@@ -3,8 +3,10 @@ from __future__ import annotations
 
 import asyncio
 import hashlib
+import json
 import math
 import os
+import re
 import tempfile
 import threading
 import unicodedata
@@ -19,6 +21,7 @@ from PIL import Image, ImageDraw, ImageFont, ImageOps
 
 from ..config import ensure_ffmpeg
 from ..frame_designer import load_system_font
+from .local_voice import PODCAST_PRESETS as _VI_PRESETS
 from .muse_assembly import _run, _streams, _timestamp
 
 RATE = 24_000
@@ -37,6 +40,7 @@ VOICES = {
     "zh": ("zh-CN-XiaoxiaoNeural", "zh-CN-YunxiNeural"),
 }
 SPEED = {"A1": "-14%", "A2": "-9%", "B1": "-5%", "B2": "-2%", "C1": "+0%"}
+NATURAL_SPEED = {"A1": "-6%", "A2": "-3%", "B1": "+0%", "B2": "+0%", "C1": "+0%"}
 NAMES = {"de": "Deutsch", "vi": "Tiếng Việt", "en": "English", "es": "Español", "it": "Italiano",
          "fr": "Français", "pt": "Português", "ko": "한국어", "zh": "中文", "ja": "日本語"}
 PRACTICE = {"de": "Nachsprechen", "vi": "Nhắc lại", "en": "Your turn", "fr": "À vous",
@@ -83,7 +87,7 @@ def _valid_voice(path):
         return False
 
 
-def _save_turn(raw, wav):
+def _save_turn(raw, wav, *, natural=True):
     samples = np.frombuffer(raw, dtype="<f4")
     if not RATE // 20 <= len(samples) < 90 * RATE or not np.isfinite(samples).all():
         raise ValueError("invalid recording")
@@ -91,12 +95,24 @@ def _save_turn(raw, wav):
     if peak < .001:
         raise ValueError("silent recording")
     audible = np.flatnonzero(np.abs(samples) > peak * .003)
-    samples = samples[max(0, audible[0] - RATE // 25):audible[-1] + RATE // 15]
+    samples = samples[max(0, audible[0] - RATE // 25):audible[-1] + RATE // (12 if natural else 15)]
     if len(samples) < RATE // 20:
         raise ValueError("empty recording")
     # Match the two voices by active speech level, leaving headroom for AAC.
-    rms = np.sqrt(np.mean(np.square(samples[np.abs(samples) > .035 * peak])))
-    normalized = samples * min(.82 / peak, .17 / rms)
+    if natural:
+        # Gate quiet 20 ms windows for loudness matching only. Keep breaths,
+        # fricatives and sentence tails in the signal, with no syllable AGC.
+        block = RATE // 50
+        windows = samples[:len(samples) // block * block].reshape(-1, block)
+        energy = np.mean(windows * windows, axis=1)
+        active = energy[energy > np.max(energy) * .005]
+        if not len(active):
+            raise ValueError("empty recording")
+        rms = np.sqrt(np.mean(active))
+        normalized = samples * min(.86 / peak, .135 / rms)
+    else:
+        rms = np.sqrt(np.mean(np.square(samples[np.abs(samples) > .035 * peak])))
+        normalized = samples * min(.82 / peak, .17 / rms)
     edge = RATE // 160
     ramp = np.sin(np.linspace(0, np.pi / 2, edge)) ** 2
     normalized[:edge] *= ramp
@@ -122,7 +138,7 @@ async def _speak(text: str, voice: str, speed: str, path: Path, ffmpeg: str):
 # episode and force cached files even on Hub versions that probe the network
 # before applying HF_HUB_OFFLINE. Only plain UTF-8 text travels through stdin.
 _TURBO = """
-import os, sys
+import json, os, sys
 from functools import partial
 os.environ.update(HF_HUB_OFFLINE="1", TRANSFORMERS_OFFLINE="1", HF_HUB_DISABLE_TELEMETRY="1")
 import huggingface_hub as hub
@@ -131,11 +147,19 @@ hub.snapshot_download = partial(hub.snapshot_download, local_files_only=True)
 from vieneu import Vieneu
 engine = Vieneu(mode="v3turbo", device="cpu", threads=3)
 for line in sys.stdin.buffer:
-    engine.save(engine.infer(line.decode("utf-8").strip()), "male.wav")
+    text, candidates = json.loads(line)
+    if candidates:
+        available = {voice_id for _, voice_id in engine.list_preset_voices()}
+        voice = next(name for name in candidates if name in available)
+        samples = engine.infer(text, voice=voice, temperature=.74)
+    else:
+        samples = engine.infer(text)
+    engine.save(samples, "turbo.wav")
     print("\\nNOVACUT_WAV_READY", flush=True)
 """
 _PIPER_ERROR = "Chưa đọc được giọng nữ. Cài Piper và giọng tiếng Việt VAIS1000 trong mục công cụ trên máy."
-_TURBO_ERROR = "Chưa đọc được giọng nam. Cài VieNeu v3 Turbo và bộ giải mã MOSS trên máy."
+_TURBO_ERROR = ("Chưa đọc được giọng trên máy. Mở Công cụ GitHub → VieNeu-TTS → Cài Turbo cho Podcast. "
+                "Nếu muốn dùng Edge qua Internet, bỏ chọn Đọc tiếng Việt trên máy.")
 
 
 @asynccontextmanager
@@ -145,8 +169,8 @@ async def _turbo_session(python, work):
         stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.DEVNULL,
     )
 
-    async def infer(text):
-        proc.stdin.write((text + "\n").encode("utf-8"))
+    async def infer(text, candidates):
+        proc.stdin.write((json.dumps([text, candidates], ensure_ascii=False) + "\n").encode("utf-8"))
         await proc.stdin.drain()
         while data := await proc.stdout.readline():
             if data.strip() == b"NOVACUT_WAV_READY":
@@ -164,7 +188,7 @@ async def _turbo_session(python, work):
         await proc.wait()
 
 
-async def _local_dialogue(jobs, duplicates, level, folder, ffmpeg, progress, cancel):
+async def _local_dialogue(jobs, duplicates, level, folder, ffmpeg, progress, cancel, natural):
     from . import local_voice
     from .muse_pool import QueueError
 
@@ -181,13 +205,13 @@ async def _local_dialogue(jobs, duplicates, level, folder, ffmpeg, progress, can
     if not missing:
         return
     piper = python = None
-    if any(row[2] for row in missing):
+    if not natural and any(row[2] for row in missing):
         piper = local_voice._piper_settings()
         if not piper:
             raise ListeningError(_PIPER_ERROR)
-    if any(not row[2] for row in missing):
-        python = local_voice._isolated_python("vieneu", "vieneu")
-        if not python or not local_voice.vieneu_turbo():
+    if natural or any(not row[2] for row in missing):
+        python = local_voice.podcast_python()
+        if not python:
             raise ListeningError(_TURBO_ERROR)
     with tempfile.TemporaryDirectory(prefix=".voice-", dir=folder) as tmp:
         work = Path(tmp)
@@ -196,23 +220,29 @@ async def _local_dialogue(jobs, duplicates, level, folder, ffmpeg, progress, can
             async with _turbo_session(python, work) if python else nullcontext() as infer:
                 for index, text, female, path in missing:
                     _check(cancel)
-                    error = _PIPER_ERROR if female else _TURBO_ERROR
-                    raw = work / ("female.wav" if female else "male.wav")
+                    use_piper = female and not natural
+                    error = _PIPER_ERROR if use_piper else _TURBO_ERROR
+                    raw = work / ("female.wav" if use_piper else "turbo.wav")
                     raw.unlink(missing_ok=True)
-                    if female:
+                    if use_piper:
                         command, model = piper
                         await local_voice._voice_command(
                             [*command, "-m", str(model), "-f", "voice.wav", "--length-scale", "1.32",
                              "--noise-scale", ".45", "--noise-w-scale", ".30"], text, raw, error, 90)
                     else:
-                        await asyncio.wait_for(infer(text), 180)
-                    tempo = (.85 if female else .81) * (100 + int(SPEED[level][:-1])) / 95
+                        presets = _VI_PRESETS["female" if female else "male"] if natural else ()
+                        await asyncio.wait_for(infer(text, presets), 180)
+                    tempo = (1 + int(NATURAL_SPEED[level][:-1]) / 100 if natural
+                             else (.85 if female else .81) * (100 + int(SPEED[level][:-1])) / 95)
+                    # Native playback is clearer than a speed filter set to 1.
+                    filters = [] if tempo == 1 else [
+                        "-af", f"adelay=120:all=1,apad=pad_dur=0.18,atempo={tempo:.6f}"]
                     pcm = await _run(
                         ffmpeg, "-nostdin", "-v", "error", "-xerror", "-protocol_whitelist", "file",
-                        "-f", "wav", "-i", str(raw), "-af", f"adelay=120:all=1,apad=pad_dur=0.18,atempo={tempo:.6f}",
+                        "-f", "wav", "-i", str(raw), *filters,
                         "-t", "90", "-ar", str(RATE), "-ac", "1", "-f", "f32le", "pipe:1", timeout=45)
                     wav = work / "turn.wav"
-                    _save_turn(pcm, wav)
+                    _save_turn(pcm, wav, natural=natural)
                     wav.replace(path)
                     done += duplicates[path]
                     progress(done, count, f"Đã thu giọng trên máy cho lượt {index}")
@@ -222,30 +252,72 @@ async def _local_dialogue(jobs, duplicates, level, folder, ffmpeg, progress, can
 
 async def prepare_voices(episode: dict, lang: str, level: str, dest: Path,
                          progress=lambda done, total, note: None, cancel=lambda: False,
-                         *, local_vi: bool = False) -> list[Path]:
+                         *, local_vi: bool = False, natural: bool = True, expressive: bool = False) -> list[Path]:
     """Pre-render dialogue independently of the artwork. Unchanged lines share a cache key."""
     _check(cancel)
     lines = episode.get("lines")
     if lang not in VOICES or level not in SPEED or not isinstance(lines, list) or not lines:
         raise ListeningError("Kiểm tra ngôn ngữ, trình độ và lời thoại của bài nghe.")
-    speed = SPEED[level]
-    local = local_vi and lang == "vi"
-    folder = Path(dest) / ("voices-vi-local" if local else "voices")
+    speed = (NATURAL_SPEED if natural else SPEED)[level]
+    local = local_vi and lang == "vi" and not expressive
+    if expressive:
+        from . import listening_director as director
+    folder = Path(dest) / ("voices-expressive" if expressive else "voices-vi-local" if local else "voices")
     folder.mkdir(parents=True, exist_ok=True)
-    paths, jobs = [], {}
+    paths, jobs, directions = [], {}, {}
     for index, line in enumerate(lines, 1):
         if not isinstance(line, dict) or line.get("speaker") not in ("female", "male") or not _text(line.get("text")):
             raise ListeningError(f"Lượt {index} thiếu người nói hoặc nội dung.")
         text = _text(line["text"])
-        voice = VOICES[lang][line["speaker"] == "male"]
-        key = hashlib.sha256(f"v1|{voice}|{speed}|{text}".encode()).hexdigest()
+        role = line["speaker"]
+        voice = VOICES[lang][role == "male"]
+        if expressive:
+            voice = director.VOICES[role]
+            instruction = director.direction(lines, index-1, lang, level)
+            identity = json.dumps(["director-v1", director.MODEL, lang, level, voice, text, instruction])
+        elif natural:
+            if lang == "vi":
+                # Keep source text, on-screen spelling and subtitle files intact.
+                text = re.sub(r"\bJonas\b", "Yô nas", text, flags=re.I)
+                text = re.sub(r"\bMara\b", "Ma ra", text, flags=re.I)
+            model = _VI_PRESETS[role] if local else voice
+            identity = json.dumps(["conversation-v1", model, lang, speed, text])
+        else:
+            # Retain the existing practice recordings, even after upgrading.
+            identity = f"v1|{voice}|{speed}|{text}"
+        key = hashlib.sha256(identity.encode()).hexdigest()
         path = folder / (key + ".wav")
         paths.append(path)
         jobs.setdefault(path, (index, text, voice))
+        if expressive:
+            directions[path] = instruction
     duplicates = Counter(paths)
     ffmpeg = (await asyncio.to_thread(ensure_ffmpeg))[0]
     if local:
-        await _watch(_local_dialogue(jobs, duplicates, level, folder, ffmpeg, progress, cancel), cancel)
+        await _watch(_local_dialogue(jobs, duplicates, level, folder, ffmpeg, progress, cancel, natural), cancel)
+        return paths
+    if expressive:
+        # One explicit paid request per missing line. Never silently retry a
+        # chargeable request or send the script to a different service.
+        done = 0
+        for path, (index, text, voice) in jobs.items():
+            _check(cancel)
+            if not await asyncio.to_thread(_valid_voice, path):
+                progress(done, len(lines), f"Đang thu giọng biểu cảm cho lượt {index}")
+                try:
+                    with tempfile.TemporaryDirectory(prefix=".voice-", dir=folder) as tmp:
+                        wav = Path(tmp) / "expressive.wav"
+                        await _watch(director.record(text, voice, directions[path], wav, ffmpeg), cancel)
+                        if not await asyncio.to_thread(_valid_voice, wav):
+                            raise ListeningError("Bản thu không có âm thanh hợp lệ.")
+                        wav.replace(path)
+                except ListeningError as exc:
+                    raise ListeningError(f"Lượt {index}. {exc}") from None
+                except Exception:
+                    raise ListeningError(f"Chưa thu được giọng biểu cảm cho lượt {index}. "
+                                         "Kiểm tra tài khoản và kết nối trước khi thử lại.") from None
+            done += duplicates[path]
+            progress(done, len(lines), "Đã có giọng biểu cảm")
         return paths
     pending = iter(jobs.items())
     lock = asyncio.Lock()
@@ -286,7 +358,75 @@ async def prepare_voices(episode: dict, lang: str, level: str, dest: Path,
     return paths
 
 
-async def _timeline(paths, lines, seconds, work, ffmpeg, cancel):
+def _turn_pause(lines, idx):
+    """Silence ticks in addition to each recording's own breath and decay."""
+    if idx == len(lines)-1 or lines[idx].get("chapter") != lines[idx+1].get("chapter"):
+        return 13
+    line = lines[idx]
+    if line["speaker"] == lines[idx+1]["speaker"]:
+        return 3
+    text = line["text"].rstrip()
+    if text.endswith(("…", "...")):
+        return 8
+    return 4 if text.endswith(("?", "？", "!", "！")) else 5
+
+
+async def render_preview(episode, lang, level, dest, progress, cancel, *, voice_cache,
+                         local_vi=False, natural=True, expressive=False):
+    """Audition up to four actual turns. The movie reuses these exact WAVs."""
+    _check(cancel)
+    if not isinstance(episode.get("lines"), list) or not 1 <= len(episode["lines"]) <= 4:
+        raise ListeningError("Chọn từ một đến bốn lượt thoại để nghe thử.")
+    lines = episode["lines"]
+    steps = len(lines)+1
+    paths = await prepare_voices(episode, lang, level, voice_cache or dest,
+                                 lambda n, _, note: progress(n, steps, note), cancel,
+                                 local_vi=local_vi, natural=natural, expressive=expressive)
+    dest = Path(dest)
+    dest.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(prefix=".preview-", dir=dest) as tmp:
+        output = Path(tmp) / "preview.wav"
+        if natural:
+            # A voice-fit plan never calls FFmpeg for tempo changes.
+            schedule = await _timeline(paths, lines, 0, Path(tmp), None, cancel, fit_voice=True)
+        with sf.SoundFile(output, "w", samplerate=RATE, channels=1, subtype="PCM_16") as track:
+            for idx, path in enumerate(paths):
+                _check(cancel)
+                samples, rate = await asyncio.to_thread(sf.read, path, dtype="int16")
+                if rate != RATE:
+                    raise ListeningError("Bản thu nghe thử không đúng tần số.")
+                if natural:
+                    _, _, _, start, lead, _, end = schedule[idx]
+                    tail = (end-start-lead)*TICK - len(samples)
+                else:
+                    lead, tail = 5, 11*TICK
+                _silence(track, lead*TICK)
+                track.write(samples)
+                _silence(track, tail)
+        _check(cancel)
+        output.replace(dest / "preview.wav")
+    progress(steps, steps, "Đã tạo bản nghe thử.")
+
+
+def _trim_dead_air(path, output):
+    """Shorten only very quiet *internal* TTS gaps, leaving breaths and the cache intact."""
+    samples, rate = sf.read(path, dtype="int16")
+    # Require about 700 ms of uninterrupted digital silence. Retain a clear
+    # sentence break on both sides of the cut. Never trim spoken word endings.
+    on = np.flatnonzero(np.abs(samples.astype(np.int32)) > 24)
+    cuts = np.flatnonzero(np.diff(on) > round(.70*rate))
+    if not len(cuts):
+        return path
+    pieces, begin = [], 0
+    for i in cuts:
+        pieces.append(samples[begin:on[i]+rate//4])
+        begin = on[i+1]-rate//4
+    pieces.append(samples[begin:])
+    sf.write(output, np.concatenate(pieces), rate, subtype="PCM_16")
+    return output
+
+
+async def _timeline(paths, lines, seconds, work, ffmpeg, cancel, *, natural=True, fit_voice=False):
     """Plan full utterances at 40 ms resolution, sharing spare time across natural pauses."""
     total = seconds * FPS
     chapter, chapters = 0, []
@@ -294,13 +434,43 @@ async def _timeline(paths, lines, seconds, work, ffmpeg, cancel):
         if not i or line.get("chapter") != lines[i-1].get("chapter"):
             chapter += 1
         chapters.append(chapter)
-    pause = [15 if i == len(lines)-1 or chapters[i] != chapters[i+1] else 8 for i in range(len(lines))]
+    pause = ([_turn_pause(lines, i) for i in range(len(lines))] if natural else
+             [15 if i == len(lines)-1 or chapters[i] != chapters[i+1] else 8 for i in range(len(lines))])
+    if natural:
+        cleaned = {}
+        for i, path in enumerate(paths):
+            _check(cancel)
+            if path not in cleaned:
+                cleaned[path] = await asyncio.to_thread(_trim_dead_air, path, work / f"gap{i}.wav")
+            paths[i] = cleaned[path]
     lengths = [math.ceil(sf.info(p).frames / TICK) for p in paths]
     required = sum(lengths) + sum(pause)
-    if required > total:
+    if fit_voice:
+        if not natural:
+            raise ListeningError("Thời lượng theo giọng đọc chỉ dùng cho hội thoại tự nhiên.")
+        if required > 5400*FPS:
+            raise ListeningError("Bản đọc vượt 90 phút. Chia kịch bản thành hai tập ngắn hơn.")
+        total = required
+    # A few frames should not turn an almost complete second pass into long
+    # silences after every line. Give up spare gap time before changing tempo.
+    double = natural and 185*required <= 100*total < 200*required
+    budget = total // 2 if double else total
+    if natural and required > budget:
+        reserve = [p - (9 if p == 13 else 2) for p in pause]
+        capacity = sum(reserve)
+        remove = min(capacity, required - budget)
+        used = freed = 0
+        for idx, ticks in enumerate(reserve):
+            used += ticks
+            cumulative = round(remove * used / capacity)
+            pause[idx] -= cumulative - freed
+            freed = cumulative
+        required -= freed
+    if required > budget:
         # Mild, pitch-preserving compression only. Retain the originals for
         # subsequent edits and remeasure atempo's actual output before placement.
-        speed = 1.02 * sum(lengths) / max(1, total - sum(pause) - len(paths))
+        speed = (1.007 * sum(lengths) / max(1, budget - sum(pause) - .5*len(paths)) if natural
+                 else 1.02 * sum(lengths) / max(1, budget - sum(pause) - len(paths)))
         if speed > 1.2:
             raise ListeningError(f"Lời thoại quá dài. Hãy rút ngắn bài hoặc chọn ít nhất {math.ceil(required/FPS)} giây.")
         faster = {}
@@ -314,27 +484,32 @@ async def _timeline(paths, lines, seconds, work, ffmpeg, cancel):
             paths[i] = faster[path]
             lengths[i] = math.ceil(sf.info(paths[i]).frames / TICK)
         required = sum(lengths) + sum(pause)
-        if required > total:
+        if required > budget:
             raise ListeningError("Lời thoại quá dài. Tăng thời lượng để nghe trọn các câu.")
     # If there is time for a complete replay, replay all chapters in sequence.
     # Otherwise the remaining time is a chance to repeat each line out loud.
-    passes = min(3, max(1, total // (required + 12 * len(paths))))
+    passes = min(3, max(1, total // (required + (0 if natural else 12 * len(paths)))))
     weights = [length + 30 for length in lengths]
     extra = total - passes * required
-    weighted = sum(weights) * passes
+    # Reserve the initial reading at conversational pace. Additional time is
+    # used for practice during replays, not dead air after each first exchange.
+    fluent = natural and passes > 1
+    weighted = sum(weights) * (passes - int(fluent))
     elapsed = weight = distributed = 0
     schedule = []
     for repeat in range(passes):
         for idx, length in enumerate(lengths):
-            weight += weights[idx]
+            if repeat or not fluent:
+                weight += weights[idx]
             cumulative = round(extra * weight / weighted)
             gap = pause[idx] + cumulative - distributed
             distributed = cumulative
             start = elapsed
             elapsed += length + gap
-            lead = min(9, gap // 3)
+            lead = (min(3 if idx == 0 else 1, gap-1) if natural else min(9, gap // 3))
             if gap - lead > max(7*FPS, min(12*FPS, length + 2*FPS)):
-                raise ListeningError("Kịch bản quá ngắn cho thời lượng đã chọn. Thêm lượt thoại hoặc rút ngắn bài nghe.")
+                raise ListeningError(f"Kịch bản quá ngắn cho thời lượng đã chọn. Thêm lượt thoại hoặc chọn "
+                                     f"khoảng {math.ceil(required / FPS)} giây để nghe một lượt.")
             schedule.append((idx, repeat, chapters[idx], start, lead, start + lead + length, elapsed))
     return schedule
 
@@ -439,12 +614,14 @@ def _slide(scene, episode, lang, second, level, slot, chapters, practice=False):
         x = 56 + 7*j
         draw.rounded_rectangle((x, 418-h/2, x+3, 418+h/2), 2, fill=accent)
     _block(draw, name, lang, accent, 112, 397, 480, 40, 30)
+    passes = episode.get("_passes", 1)
     if practice:
-        draw.text((1030, 418), PRACTICE[second or lang], accent, _font(23, second or lang), anchor="rm")
-    elif repeat:
+        draw.text((907 if passes > 1 else 1030, 418), PRACTICE[second or lang], accent,
+                  _font(23, second or lang), anchor="rm")
+    if passes > 1:
         draw.arc((958, 407, 979, 428), -75, 231, fill=accent, width=3)
         draw.polygon(((955, 407), (964, 410), (956, 417)), fill=accent)
-        draw.text((993, 418), str(repeat+1), accent, _font(23, "en"), anchor="lm")
+        draw.text((993, 418), f"{repeat+1}/{passes}", accent, _font(23, "en"), anchor="lm")
     draw.text((1226, 418), f"{idx+1:02} / {len(lines):02}", paper, _font(23, "en"), anchor="rm")
     _block(draw, _text(line["text"]), lang, paper, 54, 450, 1172, 115 if second else 204, 47 if second else 55)
     if second:
@@ -462,6 +639,7 @@ def _silence(track, samples):
 
 
 def _compose(episode, lang, second, level, images, paths, schedule, work, progress, cancel):
+    episode = {**episode, "_passes": schedule[-1][1]+1}
     lines = episode["lines"]
     chapters = schedule[-1][2]
     current = None
@@ -524,7 +702,8 @@ def _publish(work, dest):
 
 async def render_episode(episode: dict, lang: str, second: str, level: str, seconds: int,
                          images: list[Path], dest: Path, progress, cancel, *, voice_cache: Path | None = None,
-                         local_vi: bool = False) -> None:
+                         local_vi: bool = False, natural: bool = True, expressive: bool = False,
+                         fit_voice: bool = False) -> float:
     """Render the entire conversation, including breaks for shadowing, as H.264/AAC."""
     _check(cancel)
     if type(seconds) is not int or not 30 <= seconds <= 5400:
@@ -536,7 +715,9 @@ async def render_episode(episode: dict, lang: str, second: str, level: str, seco
     lines = episode.get("lines")
     if not isinstance(lines, list) or not lines:
         raise ListeningError("Chưa có lời thoại cho bài nghe.")
-    if seconds > len(lines) * 3 * (90+12):
+    if fit_voice and not natural:
+        raise ListeningError("Thời lượng theo giọng đọc chỉ dùng cho hội thoại tự nhiên.")
+    if not fit_voice and seconds > len(lines) * 3 * (90+12):
         raise ListeningError("Kịch bản quá ngắn. Hãy thêm lượt thoại hoặc giảm thời lượng bài nghe.")
     if second and any(not isinstance(s, dict) or not _text(s.get("translation")) for s in lines):
         raise ListeningError("Còn thiếu bản dịch. Bổ sung phần dịch hoặc tắt dòng phụ đề thứ hai.")
@@ -547,11 +728,14 @@ async def render_episode(episode: dict, lang: str, second: str, level: str, seco
     dest.mkdir(parents=True, exist_ok=True)
     steps = 2*len(lines) + 1
     paths = await prepare_voices(episode, lang, level, voice_cache or dest,
-                                 lambda n, _, note: progress(n, steps, note), cancel, local_vi=local_vi)
+                                 lambda n, _, note: progress(n, steps, note), cancel,
+                                 local_vi=local_vi, natural=natural, expressive=expressive)
     ffmpeg, probe = await asyncio.to_thread(ensure_ffmpeg)
     with tempfile.TemporaryDirectory(prefix=".episode-", dir=dest) as tmp:
         work = Path(tmp)
-        schedule = await _watch(_timeline(paths, lines, seconds, work, ffmpeg, cancel), cancel)
+        schedule = await _watch(_timeline(paths, lines, seconds, work, ffmpeg, cancel,
+                                          natural=natural, fit_voice=fit_voice), cancel)
+        seconds = schedule[-1][-1] / FPS
         loop = asyncio.get_running_loop()
 
         def on_progress(done, count):
@@ -594,3 +778,4 @@ async def render_episode(episode: dict, lang: str, second: str, level: str, seco
         _check(cancel)
         _publish(work, dest)
     progress(steps, steps, "Đã xuất phim và phụ đề.")
+    return seconds
