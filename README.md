@@ -59,7 +59,15 @@ Vào **Tạo phim AI → Podcast** để làm video luyện nghe với hai giọ
 3. **Minh họa và tiêu đề** dùng bốn tranh ở ga tàu nếu chưa chọn ảnh. Với câu chuyện khác, thêm tối đa tám ảnh tĩnh của bạn, ảnh đầu làm bìa. Chọn ngôn ngữ ảnh bìa độc lập với video, chỉnh từng tiêu đề nếu muốn rồi tạo JPG 1280 × 720. NovaCut tự bố trí chữ, không tự vẽ tranh mới cho mỗi ý tưởng.
 4. **Xuất bản** bằng cách chọn tiếng Đức, Việt, Anh, Pháp, Tây Ban Nha, Ý, Bồ Đào Nha, Nhật, Hàn hoặc Trung. Có thể tắt dòng phụ đề thứ hai. Khi đảo tiếng đọc thành ngôn ngữ phụ đề, tiếng gốc chuyển xuống dòng hai. Mỗi bản gồm JPG, JSON, SRT và MP4 H.264/AAC 720p. Tải kết quả ở **Lịch sử podcast** hoặc tìm thư mục `Podcast_…` trong thư mục video đã chỉnh sửa.
 
-Giọng Edge cần Internet và gửi lời thoại đến Microsoft. Với bản Việt, có thể cài Piper và VieNeu Turbo ở **Công cụ GitHub** rồi bật **Đọc tiếng Việt trên máy**. Khi thiếu bản dịch, NovaCut gửi phần cần dịch đến Google Translate. Khi bị giới hạn dịch, thử lại sau hoặc tự điền bản dịch và tiêu đề. Máy cần phông chữ tương ứng cho tiếng Nhật, Trung, Hàn. Nếu thu âm bị gián đoạn, mở tập trong lịch sử và xuất lại để dùng các câu đã thu. Tránh thay đổi giọng hoặc cấp độ nếu muốn dùng lại bộ nhớ đệm.
+#### Chọn giọng, nhịp đọc và ảnh bìa
+
+- **Hội thoại tự nhiên** điều chỉnh khoảng nghỉ theo lượt nói và giữ nhịp chuyển vai. Bật **Theo nhịp thoại · chỉ đọc một lượt** nếu muốn nghe như một cuộc trò chuyện. Thời lượng video lúc đó phụ thuộc vào lời đọc. Để giữ số phút đã chọn, bỏ dấu tích. Nếu đủ thời gian, tập sẽ phát lại để luyện tập. **Luyện nhắc lại** giữ cách đọc chậm và khoảng nghỉ của phiên bản trước.
+- **Nghe thử giọng** đọc tối đa bốn lượt đầu bằng ngôn ngữ đã chọn. NovaCut lưu bản thu cục bộ và dùng lại các câu phù hợp khi xuất video. Nếu đã đổi lời, giọng, chế độ hoặc cấp độ, hãy nghe thử lại. Video có thể điều chỉnh nhẹ tốc độ khi cần khớp thời lượng.
+- **Edge** là giọng mặc định. Cần Internet để gửi lời thoại đến Microsoft. Để dùng hai giọng tiếng Việt ngoại tuyến, chọn **Việt** trong nhóm video, bật **Đọc tiếng Việt trên máy** rồi bấm **Mở thiết lập VieNeu Turbo**. Nếu đã có Turbo, đóng hộp thoại và nghe thử. Nếu chưa có, chọn **Cài Turbo cho Podcast** và xác nhận tải VieNeu v3 Turbo cùng bộ giải mã MOSS. Đợi cài xong rồi chọn **Tiếng Việt** ở **Nghe thử bằng**. Chế độ **Luyện nhắc lại** cần cài thêm **Piper** với giọng nữ VAIS1000.
+- **Diễn cảm bằng OpenAI** là lựa chọn có phí, mặc định tắt. Dùng khóa API OpenAI trực tiếp trong **Kết nối AI** với quyền Realtime. Sau khi xác nhận, lời thoại cần thu được gửi tới OpenAI để tạo giọng AI Marin và Cedar. Cả nghe thử và xuất phim đều có thể tính phí. Nếu lời đọc trả về khác chữ, NovaCut dừng để bạn kiểm tra. Nên viết số bằng chữ. Mỗi lần chọn chế độ này đều cần xác nhận, kể cả khi mở lại lịch sử. Khi xuất bản hãy cho người nghe biết đây là giọng AI.
+- **Minh họa · Chữ xanh viền trắng** dùng ảnh toàn khung, huy hiệu cấp độ tròn bên trái và tiêu đề ở dưới. **Cổ điển** giữ nền tối với chữ trắng, vàng ở bên trái. Chọn ảnh đầu trong danh sách để đổi tranh bìa. Tiêu đề ngắn giúp người xem đọc rõ trên điện thoại. Kiểu minh họa dùng phông Montserrat kèm [giấy phép OFL](app/ai_creator/Montserrat-OFL.txt).
+
+Khi thiếu bản dịch, NovaCut gửi phần cần dịch đến Google Translate. Khi bị giới hạn dịch, thử lại sau hoặc tự điền bản dịch và tiêu đề. Máy cần phông chữ tương ứng cho tiếng Nhật, Trung, Hàn. Nếu thu âm bị gián đoạn, mở tập trong lịch sử và xuất lại để dùng các câu đã thu.
 
 ### Hoạt hình tiếng Đức có phụ đề Đức – Việt
 
@@ -106,7 +114,7 @@ Bạn có thể đóng tab trong lúc chạy. Giữ máy, NovaCut và Gateway ho
 
 - **Viết trên máy** dùng mẫu và dàn ý, không cần cài mô hình. Nếu đã có Ollama, mở **Công cụ GitHub → Ollama** để chọn mô hình đã tải. Lựa chọn lưu tại `workspace/ollama_model.txt` và được ưu tiên hơn `NOVACUT_OLLAMA_MODEL` trong `.env`. NovaCut gọi `127.0.0.1:11434/api/chat`. Chọn mô hình có thể trả về JSON tiếng Việt.
 - **Linh** dùng giọng tiếng Việt của macOS. NovaCut thử tạo một câu ngắn trên máy trước khi gửi cảnh. Nếu macOS chưa cài giọng hoặc không tạo được âm thanh, hãy chọn giọng khác.
-- **VieNeu** dùng giọng Hải Đăng nếu đã cài v3 Turbo ngoại tuyến. Trên máy mới, nút **Cài đặt** dùng v3 Nano với giọng Minh Quân.
+- **VieNeu-TTS** có hai lựa chọn cài đặt trong **Công cụ GitHub**. Nút **Cài đặt** ở mục **Thiết lập và mã nguồn** tải v3 Nano cho lời dẫn phim. Nút **Cài Turbo cho Podcast** tải riêng v3 Turbo và bộ giải mã MOSS. Gói tùy chọn này cần Internet và dung lượng ổ đĩa, giữ nguyên bản Nano đang có. Nếu máy đã có bản Turbo tương thích, NovaCut có thể dùng lại bản đó.
 - **Piper** đọc bằng giọng tiếng Việt `vi_VN-vais1000-medium` trên máy. Với bản cài riêng, cần tệp `.onnx` và `.onnx.json` cùng tên. Giọng cục bộ không tự chuyển sang nhà cung cấp trực tuyến nếu gặp lỗi.
 - Chỉ chế độ **Muse Pool · API** cần Muse Gateway. Khi chọn giọng Microsoft Edge hoặc dịch vụ AI trực tuyến, dữ liệu tương ứng được gửi đến nhà cung cấp đã chọn.
 
@@ -122,7 +130,7 @@ Mở **Tạo phim AI → Từ ý tưởng → Công cụ GitHub**. Dấu xanh ch
 | [IOPaint](https://github.com/Sanster/IOPaint) | Tô vùng cần xóa hoặc chọn ảnh mặt nạ | Cổng 8089 và mô hình LaMa |
 | [Upscayl](https://github.com/upscayl/upscayl) | Phóng to ảnh 2× hoặc 4× | GPU hỗ trợ Vulkan. Bản đi kèm dành cho Windows x64, Linux x64 và macOS từ 12.7 |
 | [Faster-Whisper](https://github.com/SYSTRAN/faster-whisper) | Nhận dạng lời thoại và tạo phụ đề | Đi kèm NovaCut, tải mô hình khi cần |
-| [VieNeu-TTS](https://github.com/pnnbao97/VieNeu-TTS) | Đọc lời dẫn cho từng cảnh | Chọn giọng trong Tùy chỉnh |
+| [VieNeu-TTS](https://github.com/pnnbao97/VieNeu-TTS) | Đọc lời dẫn phim và hội thoại Podcast tiếng Việt | Chọn **Cài Turbo cho Podcast** khi cần hai giọng trên máy |
 | [Piper](https://github.com/rhasspy/piper) | Đọc tiếng Việt bằng ONNX | Trình cài dùng [gói đang được duy trì](https://github.com/OHF-Voice/piper1-gpl) |
 | [Remotion](https://github.com/remotion-dev/remotion) | Dựng MP4 xem trước bằng chữ chuyển động, không có âm thanh | Node.js, npm và kịch bản đủ cảnh. Có thể dùng **Chỉ tạo prompt** trước |
 | [MoneyPrinterTurbo](https://github.com/harry0703/MoneyPrinterTurbo) | Dựng một video từ chủ đề với tư liệu Pexels, giọng Việt và phụ đề | API ở cổng 8080, cấu hình AI và khóa Pexels trong `config.toml` |
