@@ -64,6 +64,24 @@ class GitHubAPITests(unittest.IsolatedAsyncioTestCase):
         self.assertIsNone(data["job"])
         self.assertIn(BASE + "/images/{tool}", self.app.openapi()["paths"])
 
+    async def test_turbo_setup_is_separate_from_narration_and_scoped_to_vieneu(self):
+        payload = {"action": "install-turbo"}
+        with (patch.object(api, "available_voices", return_value=["vieneu"]),
+              patch.object(api.github_setup, "can_install", return_value=True),
+              patch.object(api.github_setup, "install", new=AsyncMock(return_value=None)) as install,
+              patch.object(api.shutil, "disk_usage", return_value=SimpleNamespace(free=10**10))):
+            row = next(p for p in (await self.client.get(BASE)).json()["projects"] if p["id"] == "vieneu")
+            self.assertTrue(row["ready"] and row["can_install_turbo"])
+            self.assertFalse(row["turbo_ready"] or row["can_install"])
+            self.assertEqual((await self.client.post(BASE + "/setup/piper", json=payload)).status_code, 409)
+            self.assertEqual((await self.client.post(BASE + "/setup/vieneu-turbo", json=payload)).status_code, 404)
+            done = await self.finish(await self.client.post(BASE + "/setup/vieneu", json=payload))
+            self.assertEqual((done["status"], done["project"]), ("completed", "vieneu"))
+            self.assertEqual(install.await_args.args[0], "vieneu-turbo")
+            api.github_setup.installed.return_value = True
+            self.assertEqual((await self.client.post(BASE + "/setup/vieneu", json=payload)).status_code, 409)
+            install.assert_awaited_once()
+
     async def test_ollama_select_and_revalidate(self):
         path = BASE + "/ollama/model"
         for name in ("bad:cloud", "server", "secret", "   !"):

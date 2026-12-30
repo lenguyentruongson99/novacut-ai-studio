@@ -14,6 +14,7 @@ import soundfile as sf
 from PIL import Image
 
 from app.ai_creator import listening_render as lr
+from app.ai_creator import listening_director as director
 from app.ai_creator import local_voice
 from app.config import ensure_ffmpeg
 
@@ -77,7 +78,7 @@ class ListeningRenderTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(len(self.calls), 6)
         self.assertLessEqual(self.peak, 3)
         self.assertGreater(self.peak, 1)
-        self.assertTrue(all(rate == "-5%" for _, _, rate in self.calls))
+        self.assertTrue(all(rate == "+0%" for _, _, rate in self.calls))
         self.assertEqual({a[0] for a in self.calls}, {line["text"] for line in self.episode["lines"]})
         media = json.loads(subprocess.check_output([
             self.probe, "-v", "error", "-show_streams", "-of", "json", str(self.movie),
@@ -122,8 +123,8 @@ class ListeningRenderTests(unittest.IsolatedAsyncioTestCase):
     async def test_shared_cache_and_replay_reuse_unchanged_text_and_repair_bad_wav(self):
         self.duration = .8
         await self.render(second="")
-        self.assertEqual(len(self.srt), 12)
-        self.assertEqual([turn.splitlines()[2] for turn in self.srt], [s["text"] for s in self.episode["lines"]]*2)
+        self.assertEqual(len(self.srt), 18)
+        self.assertEqual([turn.splitlines()[2] for turn in self.srt], [s["text"] for s in self.episode["lines"]]*3)
         self.assertTrue(all(len(entry.splitlines()) == 3 for entry in self.srt))
         self.assertEqual(len(self.calls), 6)
         self.dest = self.root / "other"
@@ -207,27 +208,26 @@ class ListeningRenderTests(unittest.IsolatedAsyncioTestCase):
 import sys, shutil
 for line in sys.stdin.buffer:
     assert line.decode('utf-8').strip()
-    shutil.copyfile({str(sample)!r}, "male.wav")
+    shutil.copyfile({str(sample)!r}, "turbo.wav")
     print("NOVACUT_WAV_READY", flush=True)
 """
         with (patch.object(lr, "_TURBO", script),
               patch.object(local_voice, "_piper_settings", return_value=(["piper"], self.root / "test.onnx")),
               patch.object(local_voice, "_voice_command", fake_piper),
-              patch.object(local_voice, "vieneu_turbo", return_value=True),
-              patch.object(local_voice, "_isolated_python", return_value=Path(sys.executable)) as installed):
+              patch.object(local_voice, "podcast_python", return_value=Path(sys.executable)) as installed):
             await asyncio.wait_for(lr.render_episode(
                 self.episode, "vi", "de", "B1", 30, self.images, self.dest,
-                lambda *args: None, lambda: False, voice_cache=self.cache, local_vi=True,
+                lambda *args: None, lambda: False, voice_cache=self.cache, local_vi=True, natural=False,
             ), 30)
-            installed.assert_called_once_with("vieneu", "vieneu")
+            installed.assert_called_once_with()
         self.assertTrue((self.dest / "movie.mp4").is_file())
         self.assertEqual(calls, [line["text"] for line in self.episode["lines"][::2]])
         self.assertFalse(self.calls)
         with (patch.object(local_voice, "_piper_settings", side_effect=AssertionError),
-              patch.object(local_voice, "_isolated_python", side_effect=AssertionError)):
-            local = await lr.prepare_voices(self.episode, "vi", "B1", self.cache, local_vi=True)
+              patch.object(local_voice, "podcast_python", side_effect=AssertionError)):
+            local = await lr.prepare_voices(self.episode, "vi", "B1", self.cache, local_vi=True, natural=False)
             self.assertFalse(self.calls)
-            online = await lr.prepare_voices(self.episode, "vi", "B1", self.cache)
+            online = await lr.prepare_voices(self.episode, "vi", "B1", self.cache, natural=False)
             self.assertEqual(len(self.calls), 6)
             self.assertEqual([p.name for p in online], [p.name for p in local])
             self.assertTrue(all(p.parent.name == "voices-vi-local" for p in local))
@@ -238,12 +238,136 @@ for line in sys.stdin.buffer:
     async def test_missing_local_models_are_reported_without_network_fallback(self):
         with patch.object(local_voice, "_piper_settings", return_value=None):
             with self.assertRaisesRegex(lr.ListeningError, "Piper"):
-                await lr.prepare_voices(self.episode, "vi", "B1", self.cache, local_vi=True)
+                await lr.prepare_voices(self.episode, "vi", "B1", self.cache, local_vi=True, natural=False)
         with (patch.object(local_voice, "_piper_settings", return_value=(["piper"], self.root / "test.onnx")),
-              patch.object(local_voice, "_isolated_python", return_value=None)):
+              patch.object(local_voice, "podcast_python", return_value=None)):
             with self.assertRaisesRegex(lr.ListeningError, "VieNeu"):
                 await lr.prepare_voices(self.episode, "vi", "B1", self.cache, local_vi=True)
         self.assertFalse(self.calls)
+
+    async def test_natural_local_duet_uses_two_turbo_presets_and_keeps_written_names(self):
+        episode = {"lines": [
+            {"speaker": "female", "text": "Jonas, về thôi!"},
+            {"speaker": "male", "text": "Ừ, Mara."},
+        ]}
+        sample = self.root / "turn.wav"
+        sf.write(sample, .35*np.sin(520*2*np.pi*np.arange(lr.RATE)/lr.RATE), lr.RATE)
+        script = f"""
+import json, sys, shutil
+for i, line in enumerate(sys.stdin.buffer):
+    text, presets = json.loads(line)
+    assert presets == [['Đoan Trang', 'Trúc Ly'], ['Xuân Vĩnh', 'Hải Đăng']][i]
+    assert text == ['Yô nas, về thôi!', 'Ừ, Ma ra.'][i]
+    shutil.copyfile({str(sample)!r}, "turbo.wav")
+    print("NOVACUT_WAV_READY", flush=True)
+"""
+        with (patch.object(lr, "_TURBO", script),
+              patch.object(local_voice, "_piper_settings", side_effect=AssertionError),
+              patch.object(local_voice, "podcast_python", return_value=Path(sys.executable))):
+            takes = await lr.prepare_voices(episode, "vi", "B1", self.cache, local_vi=True, natural=True)
+        self.assertEqual(episode["lines"][0]["text"], "Jonas, về thôi!")
+        self.assertEqual(episode["lines"][1]["text"], "Ừ, Mara.")
+        self.assertTrue(all(abs(sf.info(w).duration-1.) < .02 for w in takes))
+        self.assertFalse(self.calls)
+
+    async def test_preview_matches_first_dialogue_pass_and_separates_practice_cache(self):
+        snippet = {**self.episode, "lines": self.episode["lines"][:4]}
+        await lr.render_preview(snippet, "de", "B1", self.dest, lambda *args: self.updates.append(args),
+                                lambda: False, voice_cache=self.cache)
+        preview, rate = sf.read(self.dest / "preview.wav")
+        self.assertEqual(rate, lr.RATE)
+        self.assertEqual(self.updates[-1][:2], (5, 5))
+        paths = await lr.prepare_voices(self.episode, "de", "B1", self.cache)
+        self.assertEqual(len(self.calls), 6)
+        slots = await lr._timeline(paths, self.episode["lines"], 60, self.root, self.ff, lambda: False)
+        self.assertEqual((len(slots), slots[-1][-1]), (12, 60*lr.FPS))
+        self.assertLess(slots[0][-1]-slots[0][-2], slots[6][-1]-slots[6][-2])
+        self.assertLess(slots[5][-1], 27*lr.FPS)
+        for i, _, _, start, lead, _, _ in slots[:4]:
+            raw = sf.read(paths[i])[0]
+            pos = (start+lead) * lr.TICK
+            np.testing.assert_array_equal(preview[pos:pos+len(raw)], raw)
+        old = await lr.prepare_voices(snippet, "de", "B1", self.cache, natural=False)
+        self.assertTrue(all(path not in paths for path in old))
+        self.assertTrue(all(s[2] == "-5%" for s in self.calls[-4:]))
+        with self.assertRaisesRegex(lr.ListeningError, "bốn"):
+            await lr.render_preview(self.episode, "de", "B1", self.dest, lambda *args: None,
+                                    lambda: False, voice_cache=self.cache)
+
+    async def test_fit_voice_single_pass_exact_movie_and_rejection_of_oversize(self):
+        async def export(natural):
+            return await lr.render_episode(self.episode, "de", "vi", "B1", 5400, self.images, self.dest,
+                                           lambda *args: None, lambda: False, voice_cache=self.cache,
+                                           natural=natural, fit_voice=True)
+        with self.assertRaisesRegex(lr.ListeningError, "tự nhiên"):
+            await export(False)
+        self.assertFalse(self.calls)
+        duration = await export(True)
+        self.assertTrue(24 < duration < 27)
+        self.assertEqual(len(self.calls), 6)
+        srt = (self.dest / "subtitles.srt").read_text(encoding="utf-8")
+        self.assertEqual(srt.count("-->"), 6)
+        self.assertIn("--> " + lr._timestamp(duration), srt)
+        probe = subprocess.check_output([self.probe, "-v", "error", "-show_entries", "stream=duration",
+                                         "-of", "json", str(self.dest / "movie.mp4")], timeout=15)
+        for s in json.loads(probe)["streams"]:
+            self.assertAlmostEqual(float(s["duration"]), duration, delta=.005)
+        wave = next((self.cache / "voices").glob("*.wav"))
+        with self.assertRaisesRegex(lr.ListeningError, "90 phút"):
+            await lr._timeline([wave]*1500, self.episode["lines"]*250, 0, self.root, self.ff,
+                               lambda: False, fit_voice=True)
+
+    async def test_near_double_reserves_replay_and_never_edits_cached_wave(self):
+        paths = await lr.prepare_voices(self.episode, "de", "B1", self.cache)
+        original = [p.read_bytes() for p in paths]
+        for target in (51, 49):
+            slots = await lr._timeline(paths.copy(), self.episode["lines"], target,
+                                       self.root, self.ff, lambda: False)
+            self.assertEqual(len(slots), 12)
+            self.assertEqual(slots[-1][-1], target*lr.FPS)
+            self.assertLess(max(s[-1]-s[-2] for s in slots), lr.FPS)
+        self.assertEqual([p.read_bytes() for p in paths], original)
+
+    async def test_shorten_long_silence_but_leave_breaths_and_recording_untouched(self):
+        path, output = self.root / "original.wav", self.root / "trimmed.wav"
+        tone = np.sin(np.arange(lr.RATE)*.1)*.35
+        sf.write(path, np.concatenate([tone, np.zeros(lr.RATE), tone]), lr.RATE)
+        self.assertEqual(lr._trim_dead_air(path, output), output)
+        self.assertAlmostEqual(sf.info(output).duration, 2.5, places=3)
+        self.assertEqual(sf.info(path).duration, 3.)
+        sf.write(path, np.concatenate([tone, tone*.01, tone]), lr.RATE)
+        self.assertEqual(lr._trim_dead_air(path, output), path)
+
+    async def test_expressive_preview_is_opt_in_and_cache_matches_voice_direction_and_model(self):
+        snippet = {**self.episode, "lines": self.episode["lines"][:2]}
+        async def record(text, voice, instruction, output, ffmpeg):
+            sf.write(output, .3*np.sin(350*2*np.pi*np.arange(lr.RATE)/lr.RATE), lr.RATE)
+        with patch.object(director, "record", side_effect=record) as take:
+            await lr.prepare_voices(snippet, "de", "B1", self.cache)
+            take.assert_not_called()
+            await lr.render_preview(snippet, "de", "B1", self.dest, lambda *args: None, lambda: False,
+                                    voice_cache=self.cache, expressive=True)
+            self.assertEqual([c.args[1] for c in take.await_args_list], ["marin", "cedar"])
+            await lr.prepare_voices(snippet, "de", "B1", self.cache, expressive=True)
+            self.assertEqual(take.await_count, 2)
+            with patch.object(director, "direction", return_value="new mood"):
+                await lr.prepare_voices(snippet, "de", "B1", self.cache, expressive=True)
+            with patch.object(director, "MODEL", "other"):
+                await lr.prepare_voices(snippet, "de", "B1", self.cache, expressive=True)
+            self.assertEqual(take.await_count, 6)
+            self.assertEqual(len(self.calls), 2)
+
+    async def test_expressive_audio_no_auto_retry_no_edge_fallback_no_partial_cache(self):
+        async def fail(text, voice, instruction, output, ffmpeg):
+            sf.write(output, np.ones(lr.RATE)*.1, lr.RATE)
+            raise RuntimeError("private")
+        with patch.object(director, "record", side_effect=fail) as take:
+            with self.assertRaisesRegex(lr.ListeningError, "lượt 1") as failure:
+                await lr.prepare_voices(self.episode, "de", "B1", self.cache, expressive=True)
+            take.assert_awaited_once()
+            self.assertNotIn("private", str(failure.exception))
+            self.assertFalse(self.calls)
+            self.assertFalse(list((self.cache / "voices-expressive").iterdir()))
 
     async def test_edge_adapter_uses_selected_role_and_decodes_an_actual_mp3(self):
         mp3 = self.root / "test.mp3"

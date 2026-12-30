@@ -63,7 +63,7 @@ class ListeningApiTests(unittest.IsolatedAsyncioTestCase):
         self.session.callback(self.release.set)
 
     async def fake_render(self, episode, lang, second, level, seconds, images, dest, progress, cancel, *,
-                          voice_cache, local_vi=False):
+                          voice_cache, local_vi=False, natural=True, expressive=False, fit_voice=False):
         if local_vi:
             self.assertEqual(lang, "vi")
         progress(1, 3, "Recording")
@@ -232,6 +232,52 @@ class ListeningApiTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(image.format, "PNG")
             self.assertGreater(image.width, image.height)
         self.assertEqual((await self.client.get(f"{URL}/jobs")).json(), [])
+
+    async def test_story_assets_and_original_cover_stay_available(self):
+        for resource, mime in (("story","image/png"), ("font","font/ttf")):
+            response = await self.client.get(f"{URL}/art/{resource}")
+            self.assertEqual(response.status_code, 200)
+            self.assertEqual(response.headers["content-type"], mime)
+        for style in ("story","classic"):
+            job = await self.finish(await self.start("covers", self.publication(cover_style=style)))
+            self.assertEqual(job["status"], "done")
+            body = (await self.client.get(job["files"][0]["url"])).content
+            with Image.open(io.BytesIO(body)) as cover:
+                self.assertEqual(cover.size, (1280,720))
+                self.assertEqual(min(cover.getpixel((175,420)))>230, style=="story")
+        self.assertEqual((await self.client.post(f"{URL}/covers", json=self.publication(cover_style="bad"))).status_code,422)
+
+    async def test_audition_is_limited_to_four_lines_and_keeps_the_full_script(self):
+        async def clip(episode, lang, level, dest, progress, cancel, **kwargs):
+            (dest/"preview.wav").write_bytes(b"RIFF-voice")
+        ep=api.listening_script.write_episode("Der letzte Zug", "B1", "de", "vi", 630)
+        pub=self.publication(episode=ep, languages=["vi"], local_vi=True)
+        with patch.object(api.listening_render,"render_preview",side_effect=clip) as recording:
+            job=await self.finish(await self.start("preview",pub))
+        self.assertEqual(job["episode"]["lines"],ep["lines"])
+        sample=recording.await_args.args[0]["lines"]
+        self.assertEqual([s["text"] for s in sample],[s["translation"] for s in ep["lines"][:4]])
+        self.assertTrue(recording.await_args.kwargs["local_vi"])
+        self.assertFalse(recording.await_args.kwargs["expressive"])
+        self.assertEqual(len(job["files"]),1)
+        response=await self.client.get(job["files"][0]["url"])
+        self.assertEqual(response.headers["content-type"], "audio/wav")
+        self.assertEqual(response.content,b"RIFF-voice")
+        self.render.assert_not_called()
+        self.translate.assert_not_called()
+
+    async def test_no_ambiguous_or_unrequested_billed_modes(self):
+        for kind,changes in [
+                ("covers",dict(expressive=True)), ("preview",dict(languages=["de","vi"])),
+                ("preview",dict(expressive="yes")), ("render",dict(local_vi=True,expressive=True)),
+                ("render",dict(natural=False,expressive=True)), ("render",dict(natural=False,fit_voice=True))]:
+            response=await self.client.post(f"{URL}/{kind}",json=self.publication(**changes))
+            self.assertEqual(response.status_code,422)
+        self.render.assert_not_called()
+        job=await self.finish(await self.start("render", self.publication(fit_voice=True,seconds=5400)))
+        self.assertEqual(job["status"],"done")
+        self.assertTrue(self.render.await_args.kwargs["fit_voice"])
+        self.assertFalse(self.render.await_args.kwargs["expressive"])
 
     async def test_image_upload_and_real_custom_cover(self):
         image = await self.client.post(f"{URL}/images", content=picture(), headers={"content-type": "image/png"})
