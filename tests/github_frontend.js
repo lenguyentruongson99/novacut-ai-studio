@@ -6,7 +6,7 @@ const path = require("node:path");
 const vm = require("node:vm");
 const read = file => fs.readFileSync(path.join(__dirname, "..", "static", file), "utf8");
 const html = read("index.html");
-const dom = new Map(), listeners = {}, jumps = [], calls = [];
+const dom = new Map(), listeners = {}, jumps = [], calls = [], confirmations = [];
 let accept = false, timer, disconnected = false;
 
 class Element {
@@ -58,6 +58,8 @@ const projects = ids.map(id => ({
 }));
 const catalog = {projects, models: ["a", "b"], selected_model: "b", checkpoints: ["image.safetensors"], free_gb: 12};
 const piper = projects.find(p => p.id === "piper");
+const vieneu = projects.find(p => p.id === "vieneu");
+Object.assign(vieneu, {can_install_turbo: true, turbo_ready: false});
 const media = {url: "/api/storage/stream?rel=out", saved_path: "out"};
 const respond = (value, ok = true) => ({ok, json: async () => JSON.parse(JSON.stringify(value))});
 const posts = () => calls.filter(c => c.body);
@@ -78,7 +80,7 @@ async function request(url, options = {}) {
   return respond(catalog.job);
 }
 const ctx = vm.createContext({
-  document, fetch: request, confirm: () => accept, URL, FormData,
+  document, fetch: request, confirm: question => { confirmations.push(question); return accept; }, URL, FormData,
   CustomEvent: class { constructor(type, {detail}) { Object.assign(this, {type, detail}); } },
   Option: class { constructor(text, value) { Object.assign(this, {text, value}); } },
   MutationObserver: class { observe() {} },
@@ -139,6 +141,45 @@ async function run() {
   await flush();
   assert.equal(plan("Voice").value, "piper");
   assert.equal(plan("Idea").value, "Chiếc chuông");
+
+  // A Nano install already exists. Turbo must remain discoverable even with
+  // setup collapsed, and visiting the Podcast shortcut must not install it.
+  const before = posts().length;
+  await dom.get("listenSetupVoices").onclick();
+  assert.equal($("Choose").value, "vieneu");
+  assert($("Dialog").open && !$("Setup").open && $("Install").hidden);
+  assert(!$("Podcast").hidden && !$("InstallTurbo").hidden);
+  assert(html.indexOf('id="ghInstallTurbo"') < html.indexOf('id="ghSetup"'));
+  assert.equal(posts().length, before);
+  accept = false;
+  await $("InstallTurbo").onclick();
+  assert.equal(posts().length, before);
+  assert.match(confirmations.at(-1), /VieNeu v3 Turbo.*MOSS.*Internet.*dung lượng.*Nano/);
+  accept = true;
+  await $("InstallTurbo").onclick();
+  assert.deepEqual(posts().at(-1), {url: api + "/setup/vieneu", body: {action: "install-turbo"}});
+  assert($("InstallTurbo").disabled && $("Install").disabled);
+  await $("InstallTurbo").onclick();
+  assert.equal(posts().length, before + 1);
+  Object.assign(vieneu, {turbo_ready: true, can_install_turbo: false});
+  catalog.job.status = "completed";
+  await timer();
+  await flush();
+  assert(!$("Podcast").hidden && $("InstallTurbo").hidden);
+  assert.match($("TurboState").textContent, /Đã có VieNeu Turbo/);
+  assert(vieneu.ready && $("Install").hidden);
+  await $("InstallTurbo").onclick();
+  assert.equal(posts().length, before + 1, "Never reinstall an existing Turbo model");
+  // Fresh machine with neither model installed.
+  Object.assign(vieneu, {ready: false, can_install: true, turbo_ready: false, can_install_turbo: true});
+  await $("Refresh").onclick();
+  assert($("Setup").open && !$("Install").hidden && !$("InstallTurbo").hidden);
+  assert($("Actions").hidden && !$("Podcast").hidden);
+  choose("piper");
+  assert($("Podcast").hidden && $("InstallTurbo").hidden);
+  await $("InstallTurbo").onclick();
+  assert.equal(posts().length, before + 1, "Do not route Turbo through another project");
+  $("Close").onclick();
 
   await $("Open").onclick();
   $("Choose").value = "comfyui";

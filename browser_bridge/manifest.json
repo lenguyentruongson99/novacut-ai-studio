@@ -1,0 +1,13 @@
+{
+  "manifest_version": 3,
+  "name": "NovaCut · Tạo cảnh bằng tài khoản web",
+  "version": "1.0.0",
+  "description": "Gửi từng mô tả từ NovaCut đến tab Muse hoặc Google Flow đã mở, sau khi bạn xác nhận.",
+  "permissions": ["storage"],
+  "host_permissions": ["https://muse.ai/*", "https://www.muse.ai/*", "https://flow.google.com/*", "https://labs.google/fx/*"],
+  "background": {"service_worker":"worker.js"},
+  "content_scripts": [
+    {"matches":["http://127.0.0.1/*","http://localhost/*"],"js":["studio.js"],"run_at":"document_idle","all_frames":false},
+    {"matches":["https://muse.ai/*","https://www.muse.ai/*","https://flow.google.com/*","https://labs.google/fx/*"],"js":["provider.js"],"run_at":"document_idle","all_frames":false}
+  ]
+}

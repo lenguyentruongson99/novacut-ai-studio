@@ -23,6 +23,7 @@ _PIPER_ERROR = "Chưa chạy được Piper. Kiểm tra chương trình, giọng
 _VIENEU_ERROR = "Chưa nạp được VieNeu-TTS. Kiểm tra gói vieneu và mô hình v3 Nano trên máy."
 _TURBO_ERROR = "Không đọc được giọng Hải Đăng. Kiểm tra mô hình VieNeu v3 Turbo và bộ giải mã MOSS trên máy."
 _TURBO_MARKER = ".novacut-v3turbo"
+PODCAST_PRESETS = {"female": ("Đoan Trang", "Trúc Ly"), "male": ("Xuân Vĩnh", "Hải Đăng")}
 
 
 def _executable(path: Path) -> bool:
@@ -45,6 +46,16 @@ def vieneu_turbo() -> bool:
     """Only a verified managed installation opts into the cached Turbo engine."""
     python = _isolated_python("vieneu", "vieneu")
     return bool(python and (python.parent.parent / _TURBO_MARKER).is_file())
+
+
+def podcast_python() -> Path | None:
+    """Use the dedicated two-speaker environment or a verified legacy Turbo install."""
+    python = _isolated_python("vieneu-turbo", "vieneu")
+    if python and (python.parent.parent / _TURBO_MARKER).is_file():
+        return python
+    if vieneu_turbo():
+        return _isolated_python("vieneu", "vieneu")
+    return None
 
 
 def _piper_settings() -> tuple[list[str], Path] | None:

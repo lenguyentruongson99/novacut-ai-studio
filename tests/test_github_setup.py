@@ -72,7 +72,7 @@ class SetupTest(unittest.IsolatedAsyncioTestCase):
             (folder / "pyvenv.cfg").touch()
         if "pip" in argv:
             self.assertEqual(argv[argv.index("--python") + 1], str(venv_executable(cwd)))
-            if cwd.name == "vieneu":
+            if cwd.name in ("vieneu", "vieneu-turbo"):
                 lib = "Lib" if os.name == "nt" else "lib/python3.12"
                 path = cwd / lib / "site-packages/vieneu"
                 path.mkdir(parents=True, exist_ok=True)
@@ -151,6 +151,37 @@ class SetupTest(unittest.IsolatedAsyncioTestCase):
             await setup.install("vieneu", self.progress)
         self.assertTrue(setup.installed("vieneu"))
         self.assertIn("vieneu", local_voice.available_voices())
+
+    async def test_turbo_isolated_from_nano_and_requires_offline_probe(self):
+        async def fail_offline(argv, cwd, step):
+            if argv[-1] == "check":
+                self.assertIsNone(local_voice.podcast_python())
+                self.assertIn("HF_HUB_OFFLINE", argv[-2])
+                compile(argv[-2], "probe", "exec")
+                raise QueueError("MOSS unavailable")
+            await self.fake_run(argv, cwd, step)
+
+        with patch.object(setup, "_run", side_effect=fail_offline):
+            await setup.install("vieneu", self.progress)
+            with self.assertRaisesRegex(QueueError, "MOSS"):
+                await setup.install("vieneu-turbo", self.progress)
+        self.assertFalse(setup.installed("vieneu-turbo"))
+        self.assertTrue(setup.installed("vieneu"))
+        with patch.object(setup, "_run", side_effect=self.fake_run) as run:
+            await setup.install("vieneu-turbo", self.progress)
+            self.assertEqual([c.args[0][-1] for c in run.await_args_list if "-c" in c.args[0]],
+                             ["download", "check"])
+        self.assertFalse(local_voice.vieneu_turbo())
+        self.assertEqual(local_voice.podcast_python(), venv_executable(self.root / "vieneu-turbo"))
+        self.assertEqual(local_voice._isolated_python("vieneu", "vieneu"), venv_executable(self.root / "vieneu"))
+
+    async def test_verified_existing_turbo_still_works(self):
+        with patch.object(setup, "_run", side_effect=self.fake_run):
+            await setup.install("vieneu", self.progress)
+        self.assertIsNone(local_voice.podcast_python())
+        (self.root / "vieneu" / local_voice._TURBO_MARKER).touch()
+        self.assertEqual(local_voice.podcast_python(), venv_executable(self.root / "vieneu"))
+        self.assertTrue(setup.installed("vieneu-turbo"))
 
     async def test_cannot_reinstall_into_unrelated_folder(self):
         path = self.root / "vieneu"

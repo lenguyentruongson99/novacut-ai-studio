@@ -6,6 +6,10 @@ Tổ hợp sản xuất, tải, phiên dịch lồng tiếng, đọc kịch bả
 
 > **Phiên bản hiện tại: `v11.0.0` — DramaHub Pro** (9 phòng chức năng, phím tắt `Alt+1..9`).
 
+## Làm hoạt hình What If 3D
+
+Mở **Tạo phim AI → What If 3D**, chọn một chủ đề và bấm **Xuất phim**. Có kịch bản, lời kể và phụ đề tiếng Việt, Đức, Anh, Thái, Tây Ban Nha và Pháp. Bấm **Tạo ảnh bìa** để tải 6 bản JPG của một chủ đề mẫu, hoặc **Xem các cảnh** để duyệt trước khi dựng. NovaCut dựng nhân vật, đạo cụ và máy quay bằng CPU, có thể xuất cả cảnh động GLB để chỉnh trong Blender. Xem [hướng dẫn, cách dùng Claude và giới hạn](WHATIF-3D.md).
+
 ## Tải về và mở NovaCut
 
 1. Trên [GitHub](https://github.com/lenguyentruongson99/novacut-ai-studio), chọn **Code → Download ZIP**. Giải nén **toàn bộ** vào thư mục có quyền ghi. Trên Windows, nên dùng đường dẫn ngắn như `C:\NovaCut`. Đừng mở tệp chạy ngay bên trong ZIP.
@@ -40,6 +44,8 @@ Muse nhận yêu cầu 5 giây mỗi cảnh. Với Veo, NovaCut yêu cầu 6 gi�
 
 ### Dùng tài khoản Muse hoặc Google Flow mà không cần API video
 
+**Gửi cảnh từ NovaCut sau khi đăng nhập.** Nếu dùng Chrome hoặc Edge trên máy tính, bạn có thể [cài tiện ích đi kèm](browser_bridge/README.md). Mở trang quản lý tiện ích, bật chế độ nhà phát triển và chọn **Tải tiện ích đã giải nén** với thư mục `browser_bridge`. Tải lại cả hai tab. Làm bước 1 và 2 bên dưới rồi mở dự án, chọn chế độ video và kiểm tra chi phí trên trang dịch vụ. Quay lại NovaCut, chọn cảnh, bấm **Tạo video cho cảnh này** và xác nhận. Dùng **Kiểm tra video** để tìm kết quả. Vẫn cần tải clip và nhập vào NovaCut trước khi ghép. Tiện ích đang thử nghiệm, tùy giao diện trang và quyền tài khoản. Nếu không nhận ra nút hoặc ô nhập, kiểm tra lịch sử tạo trên trang dịch vụ rồi dùng cách thủ công dưới đây.
+
 1. Chọn **Muse · Tài khoản web** hoặc **Veo · Google Flow trên web** ở **Cách dựng**. Bấm **Viết kịch bản cho Muse** hoặc **Viết kịch bản cho Google Flow**. Nếu đã có kịch bản, mở lại và chọn **Dùng tài khoản web**.
 2. Bấm **Đăng nhập Muse** hoặc **Đăng nhập Google Flow**. Đăng nhập tại [Muse](https://muse.ai/) hoặc [Google Flow](https://flow.google.com/) trong trình duyệt. Phiên đăng nhập ở lại trên trang của dịch vụ. NovaCut không yêu cầu mật khẩu hay cookie.
 3. Chọn cảnh, bấm **Sao chép mô tả**, dán trên trang vừa mở rồi tự tạo và tải clip về. Tính năng tạo video và số lượt dùng tùy tài khoản. Sau khi **Nhập clip** vào NovaCut, bấm **Tải ảnh cuối để tạo cảnh tiếp** và dùng ảnh này làm khung đầu trên trang tạo video nếu có hỗ trợ.
@@ -47,6 +53,25 @@ Muse nhận yêu cầu 5 giây mỗi cảnh. Với Veo, NovaCut yêu cầu 6 gi�
 5. Xem trước các cảnh rồi bấm **Ghép và xuất phim**. Tải MP4 và phụ đề khi hoàn tất. Chọn **Viết trên máy** nếu muốn dùng kịch bản có sẵn. Các giọng Microsoft Edge cần Internet.
 
 NovaCut nhận MP4 hoặc MOV, tối đa 512 MiB cho mỗi clip và 2 GiB cho một video cần chia. Với bốn mốc thời lượng có sẵn, mỗi cảnh nhập phải dài từ 2,5 đến 120 giây. Nên dùng clip gần 5 giây và cùng tỉ lệ khung hình để chuyển động tự nhiên.
+
+### Podcast đa ngôn ngữ từ 30 giây đến 90 phút
+
+Vào **Tạo phim AI → Podcast** để làm video luyện nghe với hai giọng đọc, tranh minh họa theo chương, chữ trên màn hình và khoảng nghỉ cho người nghe nhắc lại.
+
+1. **Thử trước** với *Chuyến tàu cuối*, B1, 10 phút 30 giây. Bấm **Viết kịch bản** để xem bốn chương, 96 lượt thoại của Mara và Jonas. Mẫu có các bản cắt 30 giây, 1, 2, 3, 5 và 10 phút. Lời Đức, Việt, Anh cùng tiêu đề mẫu ở mười ngôn ngữ có sẵn trên máy.
+2. **Viết tập riêng** bằng cách nhập ý tưởng hoặc mở **Gợi ý tập mới** để chọn trong 571 gợi ý theo chủ đề, trình độ A1–C1 và thời lượng. Đây là các đề bài, nhiều đề cùng tình huống với diễn biến khác nhau. Chọn Ollama đã cài hoặc kết nối AI đám mây. Mô hình viết theo chương và nhận tóm tắt, hai vai cùng các câu cuối của chương trước. AI đám mây có thể tính phí cho từng chương. Bạn cũng có thể chọn **Tự nhập kịch bản**, nhập mỗi dòng một lượt thoại hoặc mở tệp JSON đã lưu.
+3. **Minh họa và tiêu đề** dùng bốn tranh ở ga tàu nếu chưa chọn ảnh. Với câu chuyện khác, thêm tối đa tám ảnh tĩnh của bạn, ảnh đầu làm bìa. Chọn ngôn ngữ ảnh bìa độc lập với video, chỉnh từng tiêu đề nếu muốn rồi tạo JPG 1280 × 720. NovaCut tự bố trí chữ, không tự vẽ tranh mới cho mỗi ý tưởng.
+4. **Xuất bản** bằng cách chọn tiếng Đức, Việt, Anh, Pháp, Tây Ban Nha, Ý, Bồ Đào Nha, Nhật, Hàn hoặc Trung. Có thể tắt dòng phụ đề thứ hai. Khi đảo tiếng đọc thành ngôn ngữ phụ đề, tiếng gốc chuyển xuống dòng hai. Mỗi bản gồm JPG, JSON, SRT và MP4 H.264/AAC 720p. Tải kết quả ở **Lịch sử podcast** hoặc tìm thư mục `Podcast_…` trong thư mục video đã chỉnh sửa.
+
+#### Chọn giọng, nhịp đọc và ảnh bìa
+
+- **Hội thoại tự nhiên** điều chỉnh khoảng nghỉ theo lượt nói và giữ nhịp chuyển vai. Bật **Theo nhịp thoại · chỉ đọc một lượt** nếu muốn nghe như một cuộc trò chuyện. Thời lượng video lúc đó phụ thuộc vào lời đọc. Để giữ số phút đã chọn, bỏ dấu tích. Nếu đủ thời gian, tập sẽ phát lại để luyện tập. **Luyện nhắc lại** giữ cách đọc chậm và khoảng nghỉ của phiên bản trước.
+- **Nghe thử giọng** đọc tối đa bốn lượt đầu bằng ngôn ngữ đã chọn. NovaCut lưu bản thu cục bộ và dùng lại các câu phù hợp khi xuất video. Nếu đã đổi lời, giọng, chế độ hoặc cấp độ, hãy nghe thử lại. Video có thể điều chỉnh nhẹ tốc độ khi cần khớp thời lượng.
+- **Edge** là giọng mặc định. Cần Internet để gửi lời thoại đến Microsoft. Để dùng hai giọng tiếng Việt ngoại tuyến, chọn **Việt** trong nhóm video, bật **Đọc tiếng Việt trên máy** rồi bấm **Mở thiết lập VieNeu Turbo**. Nếu đã có Turbo, đóng hộp thoại và nghe thử. Nếu chưa có, chọn **Cài Turbo cho Podcast** và xác nhận tải VieNeu v3 Turbo cùng bộ giải mã MOSS. Đợi cài xong rồi chọn **Tiếng Việt** ở **Nghe thử bằng**. Chế độ **Luyện nhắc lại** cần cài thêm **Piper** với giọng nữ VAIS1000.
+- **Diễn cảm bằng OpenAI** là lựa chọn có phí, mặc định tắt. Dùng khóa API OpenAI trực tiếp trong **Kết nối AI** với quyền Realtime. Sau khi xác nhận, lời thoại cần thu được gửi tới OpenAI để tạo giọng AI Marin và Cedar. Cả nghe thử và xuất phim đều có thể tính phí. Nếu lời đọc trả về khác chữ, NovaCut dừng để bạn kiểm tra. Nên viết số bằng chữ. Mỗi lần chọn chế độ này đều cần xác nhận, kể cả khi mở lại lịch sử. Khi xuất bản hãy cho người nghe biết đây là giọng AI.
+- **Minh họa · Chữ xanh viền trắng** dùng ảnh toàn khung, huy hiệu cấp độ tròn bên trái và tiêu đề ở dưới. **Cổ điển** giữ nền tối với chữ trắng, vàng ở bên trái. Chọn ảnh đầu trong danh sách để đổi tranh bìa. Tiêu đề ngắn giúp người xem đọc rõ trên điện thoại. Kiểu minh họa dùng phông Montserrat kèm [giấy phép OFL](app/ai_creator/Montserrat-OFL.txt).
+
+Khi thiếu bản dịch, NovaCut gửi phần cần dịch đến Google Translate. Khi bị giới hạn dịch, thử lại sau hoặc tự điền bản dịch và tiêu đề. Máy cần phông chữ tương ứng cho tiếng Nhật, Trung, Hàn. Nếu thu âm bị gián đoạn, mở tập trong lịch sử và xuất lại để dùng các câu đã thu.
 
 ### Hoạt hình tiếng Đức có phụ đề Đức – Việt
 
@@ -93,7 +118,7 @@ Bạn có thể đóng tab trong lúc chạy. Giữ máy, NovaCut và Gateway ho
 
 - **Viết trên máy** dùng mẫu và dàn ý, không cần cài mô hình. Nếu đã có Ollama, mở **Công cụ GitHub → Ollama** để chọn mô hình đã tải. Lựa chọn lưu tại `workspace/ollama_model.txt` và được ưu tiên hơn `NOVACUT_OLLAMA_MODEL` trong `.env`. NovaCut gọi `127.0.0.1:11434/api/chat`. Chọn mô hình có thể trả về JSON tiếng Việt.
 - **Linh** dùng giọng tiếng Việt của macOS. NovaCut thử tạo một câu ngắn trên máy trước khi gửi cảnh. Nếu macOS chưa cài giọng hoặc không tạo được âm thanh, hãy chọn giọng khác.
-- **VieNeu** dùng giọng Hải Đăng nếu đã cài v3 Turbo ngoại tuyến. Trên máy mới, nút **Cài đặt** dùng v3 Nano với giọng Minh Quân.
+- **VieNeu-TTS** có hai lựa chọn cài đặt trong **Công cụ GitHub**. Nút **Cài đặt** ở mục **Thiết lập và mã nguồn** tải v3 Nano cho lời dẫn phim. Nút **Cài Turbo cho Podcast** tải riêng v3 Turbo và bộ giải mã MOSS. Gói tùy chọn này cần Internet và dung lượng ổ đĩa, giữ nguyên bản Nano đang có. Nếu máy đã có bản Turbo tương thích, NovaCut có thể dùng lại bản đó.
 - **Piper** đọc bằng giọng tiếng Việt `vi_VN-vais1000-medium` trên máy. Với bản cài riêng, cần tệp `.onnx` và `.onnx.json` cùng tên. Giọng cục bộ không tự chuyển sang nhà cung cấp trực tuyến nếu gặp lỗi.
 - Chỉ chế độ **Muse Pool · API** cần Muse Gateway. Khi chọn giọng Microsoft Edge hoặc dịch vụ AI trực tuyến, dữ liệu tương ứng được gửi đến nhà cung cấp đã chọn.
 
@@ -109,7 +134,7 @@ Mở **Tạo phim AI → Từ ý tưởng → Công cụ GitHub**. Dấu xanh ch
 | [IOPaint](https://github.com/Sanster/IOPaint) | Tô vùng cần xóa hoặc chọn ảnh mặt nạ | Cổng 8089 và mô hình LaMa |
 | [Upscayl](https://github.com/upscayl/upscayl) | Phóng to ảnh 2× hoặc 4× | GPU hỗ trợ Vulkan. Bản đi kèm dành cho Windows x64, Linux x64 và macOS từ 12.7 |
 | [Faster-Whisper](https://github.com/SYSTRAN/faster-whisper) | Nhận dạng lời thoại và tạo phụ đề | Đi kèm NovaCut, tải mô hình khi cần |
-| [VieNeu-TTS](https://github.com/pnnbao97/VieNeu-TTS) | Đọc lời dẫn cho từng cảnh | Chọn giọng trong Tùy chỉnh |
+| [VieNeu-TTS](https://github.com/pnnbao97/VieNeu-TTS) | Đọc lời dẫn phim và hội thoại Podcast tiếng Việt | Chọn **Cài Turbo cho Podcast** khi cần hai giọng trên máy |
 | [Piper](https://github.com/rhasspy/piper) | Đọc tiếng Việt bằng ONNX | Trình cài dùng [gói đang được duy trì](https://github.com/OHF-Voice/piper1-gpl) |
 | [Remotion](https://github.com/remotion-dev/remotion) | Dựng MP4 xem trước bằng chữ chuyển động, không có âm thanh | Node.js, npm và kịch bản đủ cảnh. Có thể dùng **Chỉ tạo prompt** trước |
 | [MoneyPrinterTurbo](https://github.com/harry0703/MoneyPrinterTurbo) | Dựng một video từ chủ đề với tư liệu Pexels, giọng Việt và phụ đề | API ở cổng 8080, cấu hình AI và khóa Pexels trong `config.toml` |

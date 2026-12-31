@@ -38,6 +38,8 @@ from .ai_creator.hypercut_engine import (
 )
 from .ai_creator.motion_engine import motion_capabilities
 from .ai_creator.film_api import router as film_router
+from .ai_creator.listening_api import router as listening_router
+from .ai_creator.whatif_api import router as whatif_router
 from .ai_creator.github_api import router as github_router
 from .ai_creator.muse_api import router as muse_router
 from .ai_creator.prompt_director import _translate_to_en, build_storyboard_prompts
@@ -228,6 +230,8 @@ app = FastAPI(
 )
 app.include_router(muse_router)
 app.include_router(film_router)
+app.include_router(listening_router)
+app.include_router(whatif_router)
 app.include_router(github_router)
 
 

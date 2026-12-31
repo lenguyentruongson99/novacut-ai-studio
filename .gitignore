@@ -22,6 +22,7 @@ workspace/bin/*
 Output_Files/
 .env
 *.mp4
+!static/whatif-demo.mp4
 *.mp3
 *.wav
 *.mkv
