@@ -39,6 +39,16 @@ VOICES = {
     "ko": ("ko-KR-SunHiNeural", "ko-KR-InJoonNeural"),
     "zh": ("zh-CN-XiaoxiaoNeural", "zh-CN-YunxiNeural"),
 }
+# Keep the podcast catalogue and its many cached lessons unchanged. The
+# What If narrator picker uses the current Edge short names, female first.
+WHATIF_VOICES = {
+    "vi": VOICES["vi"],
+    "de": ("de-DE-TanjaNeural", "de-DE-ChristophNeural"),
+    "en": VOICES["en"],
+    "th": ("th-TH-PremwadeeNeural", "th-TH-NiwatNeural"),
+    "es": VOICES["es"],
+    "fr": ("fr-FR-YvetteNeural", "fr-FR-YvesNeural"),
+}
 SPEED = {"A1": "-14%", "A2": "-9%", "B1": "-5%", "B2": "-2%", "C1": "+0%"}
 NATURAL_SPEED = {"A1": "-6%", "A2": "-3%", "B1": "+0%", "B2": "+0%", "C1": "+0%"}
 NAMES = {"de": "Deutsch", "vi": "Tiếng Việt", "en": "English", "es": "Español", "it": "Italiano",
@@ -252,11 +262,15 @@ async def _local_dialogue(jobs, duplicates, level, folder, ffmpeg, progress, can
 
 async def prepare_voices(episode: dict, lang: str, level: str, dest: Path,
                          progress=lambda done, total, note: None, cancel=lambda: False,
-                         *, local_vi: bool = False, natural: bool = True, expressive: bool = False) -> list[Path]:
+                         *, local_vi: bool = False, natural: bool = True, expressive: bool = False,
+                         whatif: bool = False) -> list[Path]:
     """Pre-render dialogue independently of the artwork. Unchanged lines share a cache key."""
     _check(cancel)
     lines = episode.get("lines")
-    if lang not in VOICES or level not in SPEED or not isinstance(lines, list) or not lines:
+    voices = WHATIF_VOICES if whatif else VOICES
+    if whatif and (expressive or local_vi):
+        raise ListeningError("Chọn giọng kể trực tuyến hoặc dùng bản thu trong What If 3D.")
+    if lang not in voices or level not in SPEED or not isinstance(lines, list) or not lines:
         raise ListeningError("Kiểm tra ngôn ngữ, trình độ và lời thoại của bài nghe.")
     speed = (NATURAL_SPEED if natural else SPEED)[level]
     local = local_vi and lang == "vi" and not expressive
@@ -270,13 +284,13 @@ async def prepare_voices(episode: dict, lang: str, level: str, dest: Path,
             raise ListeningError(f"Lượt {index} thiếu người nói hoặc nội dung.")
         text = _text(line["text"])
         role = line["speaker"]
-        voice = VOICES[lang][role == "male"]
+        voice = voices[lang][role == "male"]
         if expressive:
             voice = director.VOICES[role]
             instruction = director.direction(lines, index-1, lang, level)
             identity = json.dumps(["director-v1", director.MODEL, lang, level, voice, text, instruction])
         elif natural:
-            if lang == "vi":
+            if lang == "vi" and not whatif:
                 # Keep source text, on-screen spelling and subtitle files intact.
                 text = re.sub(r"\bJonas\b", "Yô nas", text, flags=re.I)
                 text = re.sub(r"\bMara\b", "Ma ra", text, flags=re.I)
@@ -333,7 +347,10 @@ async def prepare_voices(episode: dict, lang: str, level: str, dest: Path,
                 for attempt in range(3):
                     try:
                         async with lock if limited else nullcontext():
-                            await asyncio.wait_for(_speak(text, voice, speed, path, ffmpeg), 90)
+                            # What If shots have at most 200 characters. Recover
+                            # from a stalled stream sooner than for long lessons.
+                            timeout = (16, 22, 30)[attempt] if whatif else 90
+                            await asyncio.wait_for(_speak(text, voice, speed, path, ffmpeg), timeout)
                         break
                     except OSError as exc:
                         if exc.errno in (13, 28, 30):
@@ -341,14 +358,22 @@ async def prepare_voices(episode: dict, lang: str, level: str, dest: Path,
                     except Exception:
                         pass
                     if attempt == 2:
+                        if whatif:
+                            raise ListeningError(f"Edge chưa đọc được cảnh {index}. Thử dựng lại để dùng "
+                                                 "các câu đã lưu hoặc chọn Bản thu của tôi.") from None
                         raise ListeningError(f"Không tạo được giọng đọc lượt {index}. Kiểm tra kết nối Edge rồi "
                                              "tiếp tục để dùng lại các câu đã thu.") from None
                     limited = True
+                    if whatif:
+                        progress(done, len(lines), f"Đang thử lại giọng kể cảnh {index} · {attempt+2}/3")
                     await asyncio.sleep(1.5 * 2**attempt)
             done += duplicates[path]
-            progress(done, len(lines), "Đã có giọng đọc" if cached else "Đang thu lời thoại")
+            if whatif:
+                progress(done, len(lines), f"Đã có giọng kể {done}/{len(lines)} cảnh")
+            else:
+                progress(done, len(lines), "Đã có giọng đọc" if cached else "Đang thu lời thoại")
 
-    tasks = [asyncio.create_task(worker()) for _ in range(min(len(jobs), 3))]
+    tasks = [asyncio.create_task(worker()) for _ in range(min(len(jobs), 2 if whatif else 3))]
     try:
         await _watch(asyncio.gather(*tasks), cancel)
     finally:

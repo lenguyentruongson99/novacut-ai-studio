@@ -227,5 +227,5 @@ def draw_cover(image: Path, output: Path, lang: str, level: str, title: str, *, 
         _center(draw,(802,center),row,font,"#00bade",2 if lang in CJK else 0)
         y+=h+gap
     _center(draw,(802,599),PODCAST_TAGS[lang],_display_font(48,lang,850),"#ffffff",3,"#3e3039")
-    _center(draw,(802,660),"N O V A C U T",_display_font(28,"en",750),"#fff7e5",2,"#422f30")
+    _center(draw,(802,660),"dethitiengduc.net",_display_font(34,"en",750),"#fff7e5",2,"#322331")
     page.save(output,"JPEG",quality=95,subsampling=0,optimize=True)
