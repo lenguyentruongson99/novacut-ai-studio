@@ -45,6 +45,15 @@ def check():
         assert b"NovaCut" in get(port, "/")
         for route in ("/app.js", "/compact.css", "/api/config", "/api/creator/jobs", "/api/creator/muse/config"):
             assert get(port, route)
+        for asset in ("/whatif.js", "/whatif.css", "/whatif-poster.jpg", "/whatif-demo.mp4"):
+            assert len(get(port, asset)) > 1000, asset
+        info = json.loads(get(port, "/api/whatif/info"))
+        languages = {"vi", "de", "en", "th", "es", "fr"}
+        assert set(info["languages"]) == languages
+        assert all(len(info["voice_names"][lang]) == 2 for lang in languages)
+        assert len(info["titles"]) == 6
+        assert all(set(titles) == languages for titles in info["titles"].values())
+        print("What If 3D assets, six language options and voices OK", flush=True)
         subprocess.run(command, cwd=ROOT, env=env, check=True, timeout=20)
         assert proc.poll() is None and json.loads(get(port, "/api/instance")) == ident
         print("NovaCut HTTP, assets and second launch OK", flush=True)
