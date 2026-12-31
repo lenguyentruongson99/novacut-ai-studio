@@ -6,6 +6,10 @@ Tổ hợp sản xuất, tải, phiên dịch lồng tiếng, đọc kịch bả
 
 > **Phiên bản hiện tại: `v11.0.0` — DramaHub Pro** (9 phòng chức năng, phím tắt `Alt+1..9`).
 
+## Làm hoạt hình What If 3D
+
+Mở **Tạo phim AI → What If 3D**, chọn một chủ đề và bấm **Xuất phim**. Có kịch bản, lời kể và phụ đề tiếng Việt, Đức, Anh, Thái, Tây Ban Nha và Pháp. Bấm **Tạo ảnh bìa** để tải 6 bản JPG của một chủ đề mẫu, hoặc **Xem các cảnh** để duyệt trước khi dựng. NovaCut dựng nhân vật, đạo cụ và máy quay bằng CPU, có thể xuất cả cảnh động GLB để chỉnh trong Blender. Xem [hướng dẫn, cách dùng Claude và giới hạn](WHATIF-3D.md).
+
 ## Tải về và mở NovaCut
 
 1. Trên [GitHub](https://github.com/lenguyentruongson99/novacut-ai-studio), chọn **Code → Download ZIP**. Giải nén **toàn bộ** vào thư mục có quyền ghi. Trên Windows, nên dùng đường dẫn ngắn như `C:\NovaCut`. Đừng mở tệp chạy ngay bên trong ZIP.
