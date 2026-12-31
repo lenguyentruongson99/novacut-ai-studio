@@ -12,6 +12,7 @@
   <link rel="stylesheet" href="/github.css" />
   <link rel="stylesheet" href="/compact.css" />
   <link rel="stylesheet" href="/listening.css" />
+  <link rel="stylesheet" href="/whatif.css" />
 </head>
 <body>
   <div class="bg-glow bg-glow-pink"></div>
@@ -2250,6 +2251,7 @@
     <div id="ws-creator" class="ws-pane active" data-tab="c-plan">
       <nav class="creator-tabs" aria-label="Công cụ tạo phim">
         <button type="button" class="tab-btn active" data-ctab="c-plan" aria-controls="c-plan" aria-pressed="true">Từ ý tưởng</button>
+        <button type="button" class="tab-btn" data-ctab="c-whatif" aria-controls="c-whatif" aria-pressed="false">What If 3D</button>
         <button type="button" class="tab-btn" data-ctab="c-listening" aria-controls="c-listening" aria-pressed="false">Podcast</button>
         <button type="button" class="tab-btn" data-ctab="c-muse" aria-controls="c-muse" aria-pressed="false">Muse &amp; Veo 3.1</button>
         <button type="button" class="tab-btn" data-ctab="c-story" aria-controls="c-story" aria-pressed="false">Kịch bản</button>
@@ -2535,6 +2537,117 @@
         </div>
       </section>
 
+      <section id="c-whatif" class="ctab-pane card hidden" aria-labelledby="wiHeading">
+        <header class="wi-row">
+          <h2 id="wiHeading">Phim hoạt hình What If 3D</h2>
+          <button type="button" id="wiTest">Thử bóng nảy · 5 giây</button>
+        </header>
+        <div class="wi-layout">
+          <div>
+            <fieldset id="wiSetup">
+              <label for="wiIdea">Điều gì sẽ xảy ra nếu…</label>
+              <textarea rows="2" id="wiIdea" maxlength="1200">Nếu bạn có thể tắt trọng lực chỉ bằng một cái vỗ tay?</textarea>
+              <div id="wiThemes" class="wi-wrap" aria-label="Ý tưởng có sẵn"></div>
+              <div class="wi-fields">
+                <label>Nguồn kịch bản
+                  <select id="wiProvider"><option value="local">6 mẫu có sẵn</option><option value="ollama">Ollama trên máy</option><option value="cloud">AI đám mây</option></select>
+                </label>
+                <label>Ngôn ngữ
+                  <select id="wiLanguage">
+                    <option value="vi">Tiếng Việt</option><option value="de">Tiếng Đức</option><option value="en">Tiếng Anh</option>
+                    <option value="th">Tiếng Thái</option><option value="es">Tiếng Tây Ban Nha</option><option value="fr">Tiếng Pháp</option>
+                  </select>
+                </label>
+                <label>Thời lượng dự kiến
+                  <select id="wiSeconds"><option value="15">15 giây</option><option value="30">30 giây</option><option value="45">45 giây</option><option value="60">60 giây</option></select>
+                </label>
+              </div>
+              <p id="wiHint"></p>
+              <div class="wi-fields">
+                <label>Giọng kể
+                  <select id="wiVoice">
+                    <option value="female">Nữ · trực tuyến</option><option value="male">Nam · trực tuyến</option>
+                    <option id="wiPiper" value="piper" disabled hidden>Việt · Piper trên máy</option>
+                    <option value="recording">Bản thu của tôi</option><option value="silent">Không lời</option>
+                  </select>
+                </label>
+                <label>Khung hình
+                  <select id="wiRatio"><option value="9:16">9:16 · Dọc</option><option value="16:9">16:9 · Ngang</option><option value="1:1">1:1 · Vuông</option></select>
+                </label>
+                <label>Chất lượng
+                  <select id="wiQuality"><option>720p</option><option>1080p</option></select>
+                </label>
+              </div>
+              <label id="wiRecord" hidden>Chọn bản thu dài 1–180 giây, tối đa 24 MB
+                <input id="wiFile" type="file" accept="audio/*,.m4a,.flac,.aac,.ogg" />
+                <span id="wiRecorded"></span>
+              </label>
+              <p id="wiVoiceNote"></p>
+              <details>
+                <summary>Nhân vật và thương hiệu</summary>
+                <div class="wi-hero">
+                  <label>Tên nhân vật<input type="text" id="wiName" value="Milo" maxlength="40" /></label>
+                  <label>Áo<input type="color" id="wiShirt" value="#1aaead" /></label>
+                  <label>Tóc<input type="color" id="wiHair" value="#482a26" /></label>
+                  <label>Da<input type="color" id="wiSkin" value="#f3af83" /></label>
+                </div>
+                <label>Chữ trên phim và ảnh bìa<input type="text" id="wiBrand" maxlength="64" placeholder="Không bắt buộc" /></label>
+              </details>
+              <div class="wi-wrap wi-options">
+                <label><input type="checkbox" id="wiCaptions" checked /> Phụ đề trên phim</label>
+                <label><input type="checkbox" id="wiEffects" checked /> Hiệu ứng âm thanh</label>
+                <label><input type="checkbox" id="wiGlb" checked /> Cảnh Blender (.glb)</label>
+              </div>
+              <div class="wi-wrap wi-actions">
+                <button type="button" id="wiWrite">Viết kịch bản</button>
+                <button type="button" id="wiBoards">Xem các cảnh</button>
+                <button type="button" id="wiCovers">Tạo ảnh bìa</button>
+                <button type="button" id="wiPreview">Dựng nháp</button>
+                <button type="button" id="wiRender" class="wi-primary">Xuất phim</button>
+              </div>
+            </fieldset>
+            <p id="wiCoverNote">Mỗi phim có ảnh bìa riêng. Với kịch bản mẫu, bấm Tạo ảnh bìa để tải cả 6 ngôn ngữ.</p>
+            <div id="wiBusy" hidden>
+              <progress max="100" id="wiProgress" aria-label="Tiến độ dựng phim"></progress>
+              <button type="button" id="wiCancel" hidden>Dừng</button>
+            </div>
+            <p role="status" id="wiStatus" aria-live="polite"></p>
+          </div>
+          <aside>
+            <div id="wiScreen">
+              <video controls playsinline preload="none" poster="/whatif-poster.jpg" src="/whatif-demo.mp4" aria-label="Phim mẫu Vỗ tay là bay"></video>
+            </div>
+            <div class="wi-row"><strong id="wiTitle">Vỗ tay là bay!</strong><span id="wiMeta">Phim mẫu</span></div>
+            <div class="wi-wrap" id="wiFiles"></div>
+          </aside>
+        </div>
+        <div class="wi-row wi-divider">
+          <h3>Kịch bản <small id="wiTotal"></small></h3>
+          <div class="wi-wrap">
+            <button type="button" id="wiPrompt">Sao chép prompt cho Claude</button>
+            <button type="button" id="wiImport">Mở JSON</button>
+            <input type="file" id="wiJson" accept=".json,application/json" hidden />
+            <button type="button" id="wiSave" disabled>Lưu JSON</button>
+            <button type="button" id="wiAdd">Thêm cảnh</button>
+          </div>
+        </div>
+        <label id="wiManual" hidden>Chép yêu cầu này vào Claude, lưu kết quả thành tệp JSON rồi chọn Mở JSON.
+          <textarea id="wiPromptText" readonly rows="5"></textarea>
+        </label>
+        <p id="wiEmpty">Chọn ý tưởng rồi bấm Xuất phim để dựng ngay. Muốn chỉnh từng cảnh trước, hãy bấm Viết kịch bản.</p>
+        <fieldset id="wiEditor" hidden>
+          <label>Tiêu đề trên ảnh bìa<input type="text" maxlength="100" id="wiStoryTitle" /></label>
+          <details id="wiTranslations">
+            <summary>Ảnh bìa cho các ngôn ngữ khác</summary>
+            <p>Sửa tiêu đề cho từng ảnh. Xóa nội dung ở ô nào để bỏ qua ngôn ngữ đó. Ảnh bìa chính luôn được xuất.</p>
+            <div id="wiOtherTitles" class="wi-fields"></div>
+            <button id="wiMakeSet" type="button">Xuất bộ ảnh bìa</button>
+          </details>
+          <div id="wiShots"></div>
+        </fieldset>
+        <details id="wiHistory" class="wi-divider"><summary>Phim và bản nháp gần đây</summary><div id="wiJobs"></div></details>
+      </section>
+
       <section class="ctab-pane card hidden" id="c-listening" aria-labelledby="listenHeading">
         <header class="ls-row">
           <div>
@@ -2658,7 +2771,7 @@
                 </span>
                 <strong id="listenArtTitle">Der letzte Zug</strong>
                 <span id="listenArtSubtitle">Deutsch-Podcast</span>
-                <span class="ls-signature" aria-hidden="true">NOVACUT</span>
+                <span class="ls-signature">dethitiengduc.net</span>
               </div>
               <div id="listenImages" class="ls-images" hidden></div>
               <div class="ls-row">
@@ -4795,6 +4908,7 @@
   <script src="/web_film.js"></script>
   <script src="/plan.js"></script>
   <script src="/listening.js"></script>
+  <script src="/whatif.js"></script>
   <script src="/github.js"></script>
 </body>
 </html>

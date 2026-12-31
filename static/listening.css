@@ -119,7 +119,7 @@
 #listenArtFrame #listenArtTitle[data-size="long"] { font-size: 3.8cqw; }
 #listenArtFrame[data-layout="story"] #listenArtTitle[data-size] { font-size: var(--title-size,5.7cqw); }
 #listenArtSubtitle { top: 83.2%; font-size: 3.75cqw; font-weight: 850; }
-#listenArtFrame .ls-signature { top: 91.6%; font-size: 2.18cqw; font-weight: 750; letter-spacing: .27em; }
+#listenArtFrame .ls-signature { top: 91.6%; font-size: 2.66cqw; font-weight: 750; letter-spacing: normal; text-transform: none; }
 #listenArtFrame[data-layout="classic"]::before { background: linear-gradient(90deg,#061022eb, #06102296 45%,transparent 65%); }
 #listenArtFrame[data-layout="classic"] #listenBadge {
   top: 14%; left: 9%; width: 9%; aspect-ratio: 1.55; background: #ffd34a;

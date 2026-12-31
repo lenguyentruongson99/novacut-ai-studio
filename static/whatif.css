@@ -1,0 +1,88 @@
+/* Scoped to the creator tab. Keep the preview in view while editing on desktop. */
+#ws-creator[data-tab="c-whatif"] :is(#aiCreatorHistoryCard,#aiCreatorResultCard,#topGpuQuickBar) { display:none!important }
+#c-whatif {
+  --wi-line:#30425b; --wi-pad:#101d31; --wi-text:#eaf3ff; --wi-muted:#aec2db; --wi-sky:#82dcff;
+  font-size:13px; line-height:1.5; color:var(--wi-text); min-width:0; overflow-wrap:anywhere;
+}
+#c-whatif [hidden],#c-whatif p:empty,#c-whatif #wiFiles:empty { display:none!important }
+#c-whatif :is(p,h2,h3,fieldset) { margin:0 }
+#c-whatif h2 { font-size:clamp(19px,2.1vw,25px); letter-spacing:-.55px; line-height:1.3 }
+#c-whatif h3 { font-size:17px; display:flex; align-items:center; gap:10px }
+#c-whatif :is(small,p,#wiMeta,#wiRecorded) { color:var(--wi-muted); font-size:12.5px; font-weight:440 }
+#c-whatif fieldset { padding:0; min-width:0; border:none }
+#c-whatif :is(.wi-row,.wi-wrap,#wiBusy) { display:flex; align-items:center; flex-wrap:wrap; gap:8px }
+#c-whatif .wi-row { justify-content:space-between }
+#c-whatif .wi-layout { display:grid; gap:22px; grid-template-columns:minmax(0,1.35fr) minmax(300px,1fr); margin-top:17px }
+#c-whatif :is(.wi-layout>*,.wi-fields>*,.wi-hero>*) { min-width:0 }
+#c-whatif #wiSetup { display:grid; gap:10px }
+#c-whatif label { display:grid; gap:5px; font-weight:560; min-width:0 }
+#c-whatif :is(button,summary,select,a,input[type="color"]) { cursor:pointer }
+#c-whatif :is(button,select,textarea,input:not([type="checkbox"]),a) {
+  color:var(--wi-text); font:inherit; min-height:35px; min-width:0; margin:0; padding:6px 10px;
+  background:#0b1627; border:1px solid var(--wi-line); border-radius:8px; text-decoration:none;
+}
+#c-whatif :is(select,textarea,input:not([type="checkbox"])) { width:100%; font-weight:430 }
+#c-whatif textarea { resize:vertical; display:block; line-height:1.48 }
+#c-whatif #wiIdea { margin-top:-5px; font-size:16px; padding:10px 12px; min-height:68px }
+#c-whatif :is(a,button) { background:#152741; font-weight:570; line-height:1.3; display:inline-flex; align-items:center; justify-content:center }
+#c-whatif :is(button,a,summary):not(:disabled):hover { color:white; border-color:var(--wi-sky); background:#1b384e }
+#c-whatif :focus-visible { outline:2px solid var(--wi-sky); outline-offset:2px }
+#c-whatif button:disabled { opacity:.53; cursor:default }
+#c-whatif button.wi-primary { background:var(--wi-sky); color:#082036; border-color:transparent; font-weight:710 }
+#c-whatif button.wi-primary:not(:disabled):hover { background:#abebff; color:#071b30 }
+#c-whatif #wiThemes { gap:6px }
+#c-whatif #wiThemes button { min-height:28px; padding:4px 9px; font-size:12px; border-radius:20px; font-weight:510 }
+#c-whatif #wiThemes button[aria-pressed=true] { color:var(--wi-sky); border-color:#368ab4; background:#11324b }
+#c-whatif :is(.wi-fields,.wi-hero,.wi-tools) { display:grid; gap:10px; grid-template-columns:repeat(3,minmax(0,1fr)) }
+#c-whatif .wi-hero { grid-template-columns:2fr 1fr 1fr 1fr; margin-bottom:10px }
+#c-whatif input[type=color] { padding:3px; height:36px }
+#c-whatif summary { font-weight:580; padding-block:6px; color:var(--wi-sky); border-radius:5px }
+#c-whatif .wi-options { gap:6px 16px }
+#c-whatif .wi-options label { display:flex; align-items:center; font-size:12.5px; font-weight:490; cursor:pointer }
+#c-whatif input[type=checkbox] { accent-color:var(--wi-sky); margin:0; height:16px; width:16px }
+#c-whatif .wi-actions { margin-top:6px }
+#c-whatif .wi-actions button { flex:auto; padding:10px; min-height:40px }
+#c-whatif #wiBusy { margin-top:13px }
+#c-whatif progress { flex:1; min-width:0; height:9px; accent-color:var(--wi-sky) }
+#c-whatif #wiStatus { margin-top:9px; color:var(--wi-sky); font-size:13px }
+#c-whatif #wiStatus.wi-error { color:#ffada1 }
+#c-whatif aside { align-self:start; padding:11px; background:#091323; border:1px solid var(--wi-line); border-radius:14px }
+#c-whatif aside .wi-row { padding:11px 3px 0 }
+#c-whatif #wiScreen { background:#050b15; display:grid; place-items:center; overflow:hidden; border-radius:8px }
+#c-whatif :is(video,#wiScreen img) { width:100%; height:clamp(310px,54vh,480px); object-fit:contain; display:block }
+#c-whatif #wiScreen a { padding:0; border:0; width:100%; background:none; cursor:zoom-in }
+#c-whatif #wiFiles { margin-top:10px; gap:6px }
+#c-whatif #wiFiles a { padding:6px 9px; color:var(--wi-sky); font-size:12px; min-height:29px }
+#c-whatif .wi-divider { border-top:1px solid var(--wi-line); margin-top:20px; padding-top:14px }
+#c-whatif :is(#wiEmpty,#wiEditor,#wiShots) { margin-top:11px }
+#c-whatif #wiShots { display:grid; gap:10px }
+#c-whatif article { background:var(--wi-pad); padding:12px; border-radius:10px; display:grid; gap:10px; border:1px solid var(--wi-line) }
+#c-whatif .wi-tools { grid-template-columns:repeat(4,minmax(0,1.2fr)) minmax(84px,1fr) minmax(80px,1fr) }
+#c-whatif article button { min-height:31px; padding:4px 10px }
+#c-whatif article strong { color:var(--wi-sky) }
+#c-whatif #wiJobs>div { padding:10px 0; border-bottom:1px solid var(--wi-line) }
+@media(max-width:950px) {
+  #c-whatif .wi-layout { gap:14px; grid-template-columns:minmax(0,1fr) minmax(235px,.7fr) }
+  #c-whatif .wi-tools { grid-template-columns:repeat(3,minmax(0,1fr)) }
+}
+@media(max-width:750px) {
+  #c-whatif .wi-layout { grid-template-columns:minmax(0,1fr) }
+  #c-whatif .wi-actions { display:grid; grid-template-columns:1fr 1fr }
+  #c-whatif :is(.wi-tools,.wi-fields) { grid-template-columns:repeat(2,minmax(0,1fr)) }
+  #c-whatif .wi-fields label:first-child { grid-column:1/-1 }
+  #c-whatif :is(select,textarea,input:not([type="checkbox"])) { font-size:16px }
+  #c-whatif :is(.wi-actions button,select) { min-height:42px }
+}
+#c-whatif #wiCoverNote { margin-top: 10px }
+#c-whatif #wiTranslations { margin: 9px 0 12px }
+#c-whatif #wiOtherTitles { margin: 12px 0 }
+#c-whatif #wiCovers, #c-whatif #wiMakeSet { border-color:#337b9e; color:#97e0ff }
+#c-whatif #wiScreen.wi-gallery { grid-template-columns: repeat(2,minmax(0,1fr)); gap:7px; background:none }
+#c-whatif #wiScreen.wi-gallery a:only-child { grid-column:1/-1 }
+#c-whatif #wiScreen.wi-gallery img { width:100%; height:auto; aspect-ratio:16/9; object-fit:contain; border-radius:6px }
+#c-whatif #wiScreen.wi-gallery a { overflow:hidden }
+#c-whatif #wiScreen.wi-gallery a:hover { outline:2px solid var(--wi-sky); outline-offset:-2px }
+@media(max-width:750px) {
+  #c-whatif #wiRender { grid-column:1/-1 }
+}
+
